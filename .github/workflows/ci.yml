@@ -1,0 +1,175 @@
+# This file is part of Prime Capacitor
+# ci.yml
+# Author(s): Gabriel Mongefranco
+# Created: 2026-11-28
+# Last Modified: 2026-11-28
+# Summary: Builds and tests the library on every pull request and on every push
+#          to main: four compilers, sanitizers, the portable multiplication,
+#          the fuzz target, and the test vector file.
+# Notes: See README file for documentation and full license information.
+#
+# Copyright © 2026 Gabriel Mongefranco
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# The jobs only read the repository. They use no secrets and publish nothing.
+permissions:
+  contents: read
+
+# A newer commit on the same branch or pull request replaces the run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ### Build And Test On Each Compiler ###
+  build-and-test:
+    name: Build and test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu, GCC
+            os: ubuntu-latest
+            compiler-arguments: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          - name: Ubuntu, Clang
+            os: ubuntu-latest
+            compiler-arguments: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          # CMake picks the Visual Studio generator on Windows, which uses the MSVC compiler (cl).
+          - name: Windows, MSVC
+            os: windows-latest
+            compiler-arguments: ""
+          # CMake picks Apple's Clang on macOS.
+          - name: macOS, Apple Clang
+            os: macos-latest
+            compiler-arguments: ""
+    env:
+      COMPILER_ARGUMENTS: ${{ matrix.compiler-arguments }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure
+        # COMPILER_ARGUMENTS is left unquoted so that it splits into separate arguments.
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON $COMPILER_ARGUMENTS
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build --build-config Release --output-on-failure
+
+  ### Build And Test With Sanitizers ###
+  sanitizers:
+    name: Sanitizers (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GCC
+            compiler-arguments: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          - name: Clang
+            compiler-arguments: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+    env:
+      COMPILER_ARGUMENTS: ${{ matrix.compiler-arguments }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure
+        # COMPILER_ARGUMENTS is left unquoted so that it splits into separate arguments.
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+          -DPRIME_CAPACITOR_SANITIZERS=address,undefined
+          $COMPILER_ARGUMENTS
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  ### Build And Test The Portable Multiplication ###
+  portable-multiply:
+    name: Portable multiplication (Ubuntu, GCC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+          -DPRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  ### Run The Fuzz Target ###
+  fuzz:
+    name: Fuzz for 60 seconds (Ubuntu, Clang)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+          -DPRIME_CAPACITOR_BUILD_FUZZERS=ON
+          -DPRIME_CAPACITOR_SANITIZERS=address,undefined
+      - name: Build the fuzz programs
+        run: cmake --build build --parallel --target prime-capacitor-fuzz prime-capacitor-fuzz-standalone
+      - name: Run the fuzz target for 60 seconds
+        run: build/fuzz/prime-capacitor-fuzz -max_total_time=60 -print_final_stats=1
+      - name: Run the standalone fuzz program
+        run: build/fuzz/prime-capacitor-fuzz-standalone
+
+  ### Check The Test Vector File ###
+  test-vectors:
+    name: Test vector file is up to date
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the file with freshly generated test vectors
+        run: python3 tools/generate-test-vectors.py --check data/test-vectors.csv
