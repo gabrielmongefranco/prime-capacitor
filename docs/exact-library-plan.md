@@ -17,8 +17,10 @@ covers the design, the evidence behind each answer, the milestones, and the
 decisions still open. It is for the people who will build and review the library.
 The [roadmap](roadmap.md) describes the other three work areas.
 
-> **Planned:** nothing described on this page is built yet. The measurements near
-> the end come from scratch programs that are not in the repository.
+> **Status:** version 0.1 of the C++ library is built. It covers inputs below 2^64,
+> which is milestones 2 to 4 for C++. Everything about big integers and about the
+> other languages is still planned. The section "Version 0.1" near the end lists
+> what exists.
 
 ### Goals
 
@@ -166,19 +168,21 @@ Big-integer support comes after the 64-bit work is finished and verified.
 | R | Proposed as a wrapper around the C++ core | Up to 2^53 as ordinary numbers | R has no built-in 64-bit integer type. Open decision 5 covers larger inputs. |
 | Lua | Proposed for standard Lua 5.3 or later | Up to 2^63 - 1 | Lua integers are signed 64-bit values. Open decision 5 covers the choice between pure Lua and a C module. |
 
-#### Draft C interface
+#### C interface
 
-This sketch shows the shape of the interface. It is not final.
+Version 0.1 has these functions for the three operations. The searches return a
+status instead of true or false, so that a caller can tell "no result" apart from
+a null pointer and from an internal error. The [usage page](usage.md) lists the
+rest of the interface.
 
 ```c
-/* Draft interface for Prime Capacitor; signatures remain provisional. */
 bool pc_is_prime_u64(uint64_t n);
 
-/* Returns false when no prime above n fits in 64 bits. */
-bool pc_next_prime_u64(uint64_t n, uint64_t *result);
+/* Returns PC_NO_RESULT when no prime above n fits in 64 bits. */
+pc_status pc_next_prime_u64(uint64_t n, uint64_t *result);
 
-/* Returns false when there is no prime below n. */
-bool pc_prev_prime_u64(uint64_t n, uint64_t *result);
+/* Returns PC_NO_RESULT when there is no prime below n. */
+pc_status pc_prev_prime_u64(uint64_t n, uint64_t *result);
 ```
 
 ### Verification
