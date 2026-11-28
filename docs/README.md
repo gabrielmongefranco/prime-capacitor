@@ -1,19 +1,20 @@
 <!--
-This file is part of YOUR_PROJECT_TITLE
-Copyright © YOUR_YEAR Gabriel Mongefranco
+This file is part of Prime Capacitor
+Copyright © 2026 Gabriel Mongefranco
 Licensed under the GNU Free Documentation License v1.3 or later.
 See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license information.
 -->
 
-# YOUR_PROJECT_TITLE
+# Prime Capacitor
 
 ## Documentation
 
 [Back to project README](../README.md)
 
-Get started, learn how to use the project, and find solutions to common problems.
-For a closer look at how it works, explore the architecture and technical guides
-for developers and maintainers.
+Prime Capacitor explores fast, exact primality testing, searches for neighboring primes,
+and compact storage of prime numbers. This project is in early development.
+The guides below cover repository documentation and project instructions.
+A runnable prime library is not available yet.
 
 ### Guides
 
