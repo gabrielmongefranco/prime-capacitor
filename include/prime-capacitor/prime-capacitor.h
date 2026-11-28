@@ -1,0 +1,177 @@
+/*
+This file is part of Prime Capacitor
+prime-capacitor.h
+Author(s): Gabriel Mongefranco
+Created: 2026-11-28
+Last Modified: 2026-11-28
+Summary: C interface of the exact library: is prime, next prime, and previous
+         prime for unsigned 64-bit integers, plus the optional larger prime table.
+Notes: See README file for documentation and full license information.
+
+Copyright © 2026 Gabriel Mongefranco
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#ifndef PRIME_CAPACITOR_PRIME_CAPACITOR_H
+#define PRIME_CAPACITOR_PRIME_CAPACITOR_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* The library version. The build system reads these three numbers from here. */
+#define PRIME_CAPACITOR_VERSION_MAJOR 0
+#define PRIME_CAPACITOR_VERSION_MINOR 1
+#define PRIME_CAPACITOR_VERSION_PATCH 0
+
+/*
+ * Marks the functions that a shared library exports. PRIME_CAPACITOR_SHARED is
+ * defined by the build system when the library is built or used as a shared
+ * library; a static library needs no marking.
+ */
+#if defined(PRIME_CAPACITOR_SHARED)
+#  if defined(_WIN32)
+#    if defined(PRIME_CAPACITOR_BUILDING)
+#      define PRIME_CAPACITOR_API __declspec(dllexport)
+#    else
+#      define PRIME_CAPACITOR_API __declspec(dllimport)
+#    endif
+#  else
+#    define PRIME_CAPACITOR_API __attribute__((visibility("default")))
+#  endif
+#else
+#  define PRIME_CAPACITOR_API
+#endif
+
+/* The largest prime that fits in 64 bits: 2^64 - 59. No next prime is reported at or above it. */
+#define PC_LARGEST_PRIME_U64 UINT64_C(18446744073709551557)
+
+/*
+ * The largest table limit that pc_table_create accepts: 2^40. A table with this
+ * limit needs about 36.7 GB of memory, because a table uses one byte for every
+ * 30 integers.
+ */
+#define PC_TABLE_MAX_LIMIT UINT64_C(1099511627776)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Outcome of a call that can fail or that can have no answer. */
+typedef enum pc_status {
+    PC_OK = 0,               /* The call succeeded and the result was stored. */
+    PC_NO_RESULT = 1,        /* The answer does not exist or does not fit in 64 bits. */
+    PC_INVALID_ARGUMENT = 2, /* A required pointer was null. */
+    PC_LIMIT_TOO_LARGE = 3,  /* The table limit is above PC_TABLE_MAX_LIMIT or does not fit in memory addressing. */
+    PC_OUT_OF_MEMORY = 4,    /* The memory for a prime table could not be allocated. */
+    PC_INTERNAL_ERROR = 5    /* The library detected a defect in itself. Please report it. */
+} pc_status;
+
+/*
+ * Returns the library version as text, such as "0.1.0". The text is owned by
+ * the library and stays valid for the life of the program.
+ */
+PRIME_CAPACITOR_API const char *pc_version_string(void);
+
+/*
+ * Returns a short English sentence that describes a status and says what the
+ * caller can do about it. The text is owned by the library and stays valid for
+ * the life of the program. An unknown status value gets a generic sentence.
+ */
+PRIME_CAPACITOR_API const char *pc_status_message(pc_status status);
+
+/*
+ * Is prime. Returns true when n is prime. The answer is exact for every n.
+ * 0 and 1 are not prime. Inputs below 1,048,590 are looked up in the built-in
+ * prime table; larger inputs use the fixed-base test. The call cannot fail,
+ * allocates no memory, and is safe to use from several threads at once.
+ */
+PRIME_CAPACITOR_API bool pc_is_prime_u64(uint64_t n);
+
+/*
+ * Next prime. Stores the smallest prime greater than n in *result and returns
+ * PC_OK. The search is strict: the next prime after 7 is 11. For n below 2 the
+ * result is 2.
+ *
+ * Returns PC_NO_RESULT when n is PC_LARGEST_PRIME_U64 or more, because the next
+ * prime does not fit in 64 bits. Returns PC_INVALID_ARGUMENT when result is
+ * null. *result is changed only when the function returns PC_OK.
+ */
+PRIME_CAPACITOR_API pc_status pc_next_prime_u64(uint64_t n, uint64_t *result);
+
+/*
+ * Previous prime. Stores the largest prime less than n in *result and returns
+ * PC_OK. The search is strict: the previous prime before 7 is 5.
+ *
+ * Returns PC_NO_RESULT when n is 2 or less, because no smaller prime exists.
+ * Returns PC_INVALID_ARGUMENT when result is null. *result is changed only when
+ * the function returns PC_OK.
+ */
+PRIME_CAPACITOR_API pc_status pc_prev_prime_u64(uint64_t n, uint64_t *result);
+
+/*
+ * Strict mode. These three functions give the same answers as the functions
+ * above, but above the built-in prime table they prove primality with the
+ * bounded-base test instead of the fixed-base test. The bounded-base test tries
+ * every prime base up to 2 * ln(n)^2, so it is much slower for prime inputs.
+ * Use strict mode when the answer must not depend on the computed list of
+ * pseudoprimes that the fixed-base test relies on.
+ */
+PRIME_CAPACITOR_API bool pc_is_prime_strict_u64(uint64_t n);
+PRIME_CAPACITOR_API pc_status pc_next_prime_strict_u64(uint64_t n, uint64_t *result);
+PRIME_CAPACITOR_API pc_status pc_prev_prime_strict_u64(uint64_t n, uint64_t *result);
+
+/*
+ * A larger prime table that the caller creates and destroys. The table is
+ * read-only after creation, so several threads may use one table at once.
+ */
+typedef struct pc_table pc_table;
+
+/*
+ * Builds a prime table with an entry for every integer below the limit and
+ * stores it in *table. The limit is rounded up to a multiple of 30;
+ * pc_table_limit reports the value in use. The table uses one byte for every
+ * 30 integers: about 33 MB for a limit of 10^9 and 143 MB for 2^32. Building
+ * takes time in proportion to the limit.
+ *
+ * Returns PC_LIMIT_TOO_LARGE when limit is above PC_TABLE_MAX_LIMIT,
+ * PC_OUT_OF_MEMORY when the memory cannot be allocated, and
+ * PC_INVALID_ARGUMENT when table is null. *table is changed only when the
+ * function returns PC_OK. Destroy the table with pc_table_destroy.
+ *
+ * The limit decides how much memory and time the call uses. Check a limit that
+ * comes from an untrusted source before passing it in.
+ */
+PRIME_CAPACITOR_API pc_status pc_table_create(uint64_t limit, pc_table **table);
+
+/* Frees a table made by pc_table_create. A null pointer is accepted and ignored. */
+PRIME_CAPACITOR_API void pc_table_destroy(pc_table *table);
+
+/* Returns the table limit in use: every integer below it has an entry. A null table gives 0. */
+PRIME_CAPACITOR_API uint64_t pc_table_limit(const pc_table *table);
+
+/*
+ * The three operations with a caller-owned table. Inputs below the table limit
+ * are answered from the table, and other inputs are answered as by the
+ * functions without a table. The answers are always the same as theirs; only
+ * the speed differs. A null table is accepted and means "no larger table".
+ */
+PRIME_CAPACITOR_API bool pc_table_is_prime_u64(const pc_table *table, uint64_t n);
+PRIME_CAPACITOR_API pc_status pc_table_next_prime_u64(const pc_table *table, uint64_t n, uint64_t *result);
+PRIME_CAPACITOR_API pc_status pc_table_prev_prime_u64(const pc_table *table, uint64_t n, uint64_t *result);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* PRIME_CAPACITOR_PRIME_CAPACITOR_H */

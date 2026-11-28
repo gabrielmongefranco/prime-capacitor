@@ -32,7 +32,7 @@ Prime Capacitor explores fast, exact primality testing, searches for neighboring
 and compact storage of prime numbers.
 
 The first goal is a library that gives exact answers to three questions about an integer:
-whether it is prime, what the previous prime is, and what the next prime is. It will use a
+whether it is prime, what the previous prime is, and what the next prime is. It uses a
 prime table for small numbers and deterministic primality tests for larger ones.
 
 Planned work, in four areas:
@@ -45,15 +45,34 @@ Planned work, in four areas:
 
 ## Quick Start Guide
 
-This project is in early development. The repository currently contains documentation
-and source-file templates. A runnable prime library is not available yet.
+Version 0.1 is a C++17 library with a C interface. It answers the three questions for
+unsigned 64-bit integers and has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
+
+Build the library and run its tests:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Call it from C++:
+
+```cpp
+#include <prime-capacitor/prime-capacitor.hpp>
+
+bool answer = prime_capacitor::is_prime(97);        // true
+auto next = prime_capacitor::next_prime(7);         // 11
+auto previous = prime_capacitor::previous_prime(7); // 5
+```
 
 
 
 ## Documentation
 
-+ See the [documentation index](./docs/README.md) for all pages. Start with the [roadmap](./docs/roadmap.md)
-  and the [plan for the exact library](./docs/exact-library-plan.md).
++ See the [documentation index](./docs/README.md) for all pages: [usage](./docs/usage.md),
+  [architecture](./docs/architecture.md), [verification and benchmarks](./docs/verification.md),
+  the [roadmap](./docs/roadmap.md), and the [plan for the exact library](./docs/exact-library-plan.md).
 
 
 

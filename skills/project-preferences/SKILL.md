@@ -31,6 +31,24 @@ Follow the repository’s existing file and folder naming conventions when addin
 
 ### Setup and verification
 
+The C++ library needs a C++17 compiler and CMake 3.16 or later, and nothing else.
+Build and test from the repository folder:
+
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+    cmake --build build --parallel
+    ctest --test-dir build --output-on-failure
+
+Before finishing a change to `src/` or `include/`, also run the tests with
+`-DPRIME_CAPACITOR_SANITIZERS=address,undefined` and with
+`-DPRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY=ON`. Run the benchmark
+(`build/benchmarks/prime-capacitor-benchmark`) before and after any change meant to
+affect speed. The long checks are described in
+[verification and benchmarks](../../docs/verification.md).
+
+Public headers are in `include/prime-capacitor/`, the library sources in `src/`, and the
+programs in `tests/`, `benchmarks/`, `tools/`, and `fuzz/`. The `code-sample-*` files in
+`src/` are header templates and are not part of the library.
+
 ### Project constraints
 
 - Every answer the library returns is exact. Never return or document a "probably prime"
@@ -49,6 +67,8 @@ messages, help, and documentation. For example, "participant", not "subject" or
 - **fixed-base test:** the Miller-Rabin test with seven fixed bases, for inputs below 2^64.
 - **bounded-base test:** the Miller-Rabin test with every prime base up to `2 * ln(n)^2`,
   for inputs of any size.
+- **strict mode:** answering with the bounded-base test instead of the fixed-base test
+  above the prime table.
 - **next prime** and **previous prime:** the nearest prime above or below the input.
 - **work area:** one of the four parts of the project listed in the roadmap.
 - **reference implementation:** the Python version that defines the expected results.
