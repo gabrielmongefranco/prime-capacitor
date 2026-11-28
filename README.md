@@ -31,11 +31,16 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 Prime Capacitor explores fast, exact primality testing, searches for neighboring primes,
 and compact storage of prime numbers.
 
-Planned work:
+The first goal is a library that gives exact answers to three questions about an integer:
+whether it is prime, what the previous prime is, and what the next prime is. It will use a
+prime table for small numbers and deterministic primality tests for larger ones.
 
-+ Test whether an integer is prime.
-+ Find the previous or next prime.
-+ Compare compressed prime indexes for storage size and search speed.
+Planned work, in four areas:
+
++ Exact library: test whether an integer is prime, and find the previous or next prime.
++ Verified library: tie the primality test to a machine-checked proof.
++ Prime database: exact prime counts, and compressed prime indexes compared for storage size and search speed.
++ Research: study whether the next prime can be found in provably fast time.
 
 
 ## Quick Start Guide
@@ -47,7 +52,8 @@ and source-file templates. A runnable prime library is not available yet.
 
 ## Documentation
 
-+ See the [documentation index](./docs/README.md) for repository guides and documentation templates.
++ See the [documentation index](./docs/README.md) for all pages. Start with the [roadmap](./docs/roadmap.md)
+  and the [plan for the exact library](./docs/exact-library-plan.md).
 
 
 
@@ -56,6 +62,8 @@ and source-file templates. A runnable prime library is not available yet.
 
 + [primesieve](https://github.com/kimwalisch/primesieve): a reference project for generating primes.
 + [primecount](https://github.com/kimwalisch/primecount): a reference project for exact prime counting.
++ [Lean verification of the Riemann Hypothesis](https://leanprover-community.github.io/blog/posts/riemann-hypothesis/):
+  the statement certifying the 2026 formal proof that parts of this project rely on.
 
 
 

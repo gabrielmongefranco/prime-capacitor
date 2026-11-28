@@ -1,0 +1,254 @@
+<!--
+This file is part of Prime Capacitor
+Copyright © 2026 Gabriel Mongefranco
+Licensed under the GNU Free Documentation License v1.3 or later.
+See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license information.
+-->
+
+# Prime Capacitor
+
+## Roadmap
+
+[Back to project README](../README.md)
+
+Prime Capacitor is organized into four work areas. This page describes the goal of
+each one, the order they come in, and how each one uses the 2026 proof of the
+Riemann hypothesis. It is for maintainers and contributors who want to know where
+the project is going.
+
+> **Planned:** nothing described on this page is built yet. Each section will be
+> updated when its work area produces something that can be checked.
+
+### Work areas at a glance
+
+| Work area | Goal | Status |
+|---|---|---|
+| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | Planned in detail. See the [plan for the exact library](exact-library-plan.md). |
+| 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
+| 3. Prime database | Exact prime counts, "the k-th prime" queries, and compact storage of primes | Not started. Early measurements are on this page. |
+| 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
+
+### Order of work
+
+Work area 1 comes first because the others reuse it. Work area 3 extends its prime
+table and sieve to larger ranges. Work area 2 needs a finished algorithm to compare
+against. Work area 4 is reading and analysis, so it can run at any time without
+holding up the code.
+
+### The 2026 proof and its effect on this project
+
+On November 20, 2026, Levent Alpöge released a formal proof of the Riemann
+hypothesis (RH). It is written in Lean, a language in which a computer checks each
+logical step. The proof also covers the generalized Riemann hypothesis (GRH) for
+Dirichlet L-functions. The Lean and Mathlib communities certified the statement and
+the proof the next day.
+
+Many older results were proven "if RH is true" or "if GRH is true". Three of them
+matter here, and they no longer need that condition. In the formulas below, `ln` is
+the natural logarithm and `sqrt` is the square root.
+
+- **A primality test that is correct for every integer.** Eric Bach showed in 1990
+  that a composite number n always fails the Miller-Rabin test for some prime base
+  below `2 * ln(n)^2`. This project calls the test that tries all of those bases the
+  bounded-base test.
+- **A limit on the distance to the next prime.** Carneiro, Milinovich, and
+  Soundararajan showed in 2019 that there is always a prime between x and
+  `x + (22/25) * sqrt(x) * ln(x)`, for every x of at least 4.
+- **A limit on the error of a prime-count estimate.** The function li(x) estimates
+  how many primes there are up to x. Lowell Schoenfeld showed in 1976 that the
+  estimate is off by less than `sqrt(x) * ln(x) / (8 * pi)`, for every x of at
+  least 2,657.
+
+The proof leaves other things as they were.
+
+- Exact primality tests that work at any size already existed without RH. Two
+  examples are the Agrawal-Kayal-Saxena (AKS) test and elliptic curve primality
+  proving (ECPP).
+- No faster algorithm follows directly from the proof. It settles where the zeros
+  of the zeta function lie. It does not give a shortcut for locating one prime.
+- The distance limit above is far wider than real gaps between primes. Near 10^100
+  it allows a search range of about 2 x 10^52 integers.
+
+### Work area 1: exact library
+
+The first work area is a library that answers three questions exactly: whether an
+integer is prime, what the previous prime is, and what the next prime is. It uses a
+prime table for small inputs and deterministic primality tests for larger ones. The
+[plan for the exact library](exact-library-plan.md) has the design, the milestones,
+and the open decisions.
+
+### Work area 2: verified library
+
+The goal is a primality test whose correctness is proven in a proof assistant. The
+result then does not depend on trusting a paper proof or a large computation.
+
+#### Existing outside work
+
+An independent project, [grh-miller](https://github.com/amrehan/grh-miller),
+released version 1.0.0 on November 23, 2026. Its release notes describe these
+results:
+
+- A Lean 4 proof of Bach's theorem with the constant 2, which holds without
+  conditions because of the 2026 proof.
+- A proven statement that every odd composite n has a Miller-Rabin witness below
+  `2 * ln(n)^2`.
+- A verified program for the test, which checks at most 4,050 bases for 64-bit
+  inputs.
+- A proof inside the Lean kernel that 2^64 - 59 is prime, which takes about 37
+  seconds.
+
+The same notes mention [PseudoPrimeLean](https://github.com/mizar/PseudoPrimeLean),
+which formalizes a sharper bound with GRH as an assumption.
+
+This project has not yet reviewed the code, the license, or the claims of either
+project.
+
+#### Remaining work
+
+1. Review grh-miller: read the formal statements, rebuild the proof, and record the
+   license.
+2. Check that testing only prime bases, as work area 1 does, follows from the
+   formal statement. Write the argument down and formalize it if that is practical.
+3. State and prove the search results. The value that "next prime" returns is
+   prime, and no prime lies between the input and that value. The same holds for
+   "previous prime".
+4. Compare the verified test with the work area 1 versions on the shared test
+   vectors.
+5. Decide whether to contribute to the outside project or keep separate proof
+   files in this repository.
+
+#### Limits
+
+A proof about a Lean program does not prove the C++, Python, or other versions of
+the library. Shared test vectors connect them, and testing can miss errors. Formal
+verification of the C++ code is out of scope.
+
+### Work area 3: prime database
+
+The goal is exact answers to two more questions, for ranges larger than a table in
+memory can cover: how many primes there are up to x, and what the k-th prime is.
+This work area also covers compact ways to store primes.
+
+#### Approach
+
+Store the exact prime count at regular checkpoints. To answer a query, start from
+the nearest checkpoint and sieve the short block between the checkpoint and the
+query. For the k-th prime, use li(x) and its proven error limit to choose the block
+to start in.
+
+#### Known costs
+
+- Sieving a block near x needs every prime up to `sqrt(x)`. Near 2^64 that is all
+  203,280,221 primes below 2^32.
+- The checkpoints must be computed once. That means counting primes across the
+  whole range the database covers.
+- [primesieve](https://github.com/kimwalisch/primesieve) and
+  [primecount](https://github.com/kimwalisch/primecount) already do this work well.
+  Whether to build on them or write new code is an open decision. Check their
+  licenses before reusing any code.
+
+#### Storage formats measured so far
+
+Early measurements compared ways to store every prime below 10^9, which is
+50,847,534 primes, so that exact lookups are still possible.
+
+| Encoding | Size | Bits per prime |
+|---|---|---|
+| Decimal text, one prime per line | 502 MB | 79.0 |
+| Elias-Fano code, size taken from its formula | 44.5 MB | 7.0 |
+| Dictionary of repeated digit chunks, best layout | 41.9 MB | 6.6 |
+| Bitmap with one bit for each number not divisible by 2, 3, or 5 | 33.3 MB | 5.2 |
+| Gaps between primes, compressed with xz | 28.3 MB | 4.5 |
+| The same bitmap, compressed with xz | 23.9 MB | 3.8 |
+| Coin-flip estimate for that bitmap | 23.4 MB | 3.7 |
+| Coin-flip estimate after also removing multiples of 7, 11, 13, 17, and 19 | 18.8 MB | 3.0 |
+
+The coin-flip estimate is the smallest size possible if each remaining bit were an
+independent random bit with the same share of ones.
+
+The digit-chunk dictionary is an exact index and is 12 times smaller than text. It
+is larger than the plain bitmap. Sharing stops after two digits: two-digit endings
+had 2,887,919 distinct patterns across 10,000,000 blocks, and all 1,000,000
+three-digit patterns were distinct.
+
+The compressed bitmap came within 2% of its coin-flip estimate. A model that used
+the previous 16 candidates to predict the next one improved on coin flips by 0.05%.
+These results suggest that little structure is left to use once divisibility by
+small primes is removed. They cover these methods at this range only, and they do
+not prove that no better method exists.
+
+A table of every prime below 2^64 is not practical. The bitmap would take about
+615 petabytes, and the coin-flip estimate is still about 200 petabytes.
+
+These numbers come from scripts that are not in the repository yet. Treat them as
+preliminary until the scripts are added and the runs are repeated.
+
+#### First steps
+
+1. Add the measurement scripts to the repository so the numbers above can be
+   reproduced.
+2. Repeat the storage comparison at larger ranges, where gap-based formats are
+   expected to become smaller than the bitmap.
+3. Choose the checkpoint spacing by measuring query time against storage size.
+
+### Work area 4: research on next-prime search
+
+The question is whether the next prime after a number with k digits can be found by
+a method that is guaranteed to finish in time polynomial in k. This work area is
+reading and analysis. It may not produce a result.
+
+#### Current knowledge
+
+- In practice the search is fast. Primes near n are about `ln(n)` apart on average,
+  and the largest gap between primes below 2^64 is 1,550.
+- A proof about the worst case is missing. The distance limit that follows from RH
+  grows like `sqrt(n)`, which is not polynomial in the number of digits.
+- A gap limit of the size Harald Cramér conjectured, about `ln(n)^2`, would be
+  enough. It is unproven. It is also not known to be required, because a method
+  could skip long stretches without primes in some other way.
+- A related problem asks for a deterministic method that finds a prime between
+  N and 2N in time polynomial in `ln(N)`. The Polymath4 paper studied this problem
+  and discussed an existing method taking roughly `sqrt(N)` time.
+
+#### First steps
+
+1. Collect the readable accounts of the 2026 proof. The page of
+   [collected links on the Riemann hypothesis claims](https://mathandcobb.org/rh-claims/)
+   tracks them.
+2. Record any explicit statement they contain about primes in short intervals.
+3. Write the findings as a notes page under `/docs`.
+
+### Conclusion
+
+You now know the four work areas and their status. For the design and milestones
+of the current work, read the [plan for the exact library](exact-library-plan.md).
+
+### Additional resources
+
+- [Plan for the exact library](exact-library-plan.md)
+- [Documentation index](README.md)
+- [Lean verification of the Riemann Hypothesis](https://leanprover-community.github.io/blog/posts/riemann-hypothesis/):
+  the statement from the Lean and Mathlib communities certifying the 2026 proof.
+- [Wikipedia article on Alpöge's proof of the Riemann hypothesis](https://en.wikipedia.org/wiki/Alp%C3%B6ge's_proof_of_the_Riemann_hypothesis)
+- [Collected links on the Riemann hypothesis claims](https://mathandcobb.org/rh-claims/):
+  guides, verification reports, and talks about the proof.
+- [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8):
+  Bach's 1990 paper.
+- [Fourier optimization and prime gaps](https://arxiv.org/pdf/1708.04122): the
+  paper by Carneiro, Milinovich, and Soundararajan with the distance limit.
+- Lowell Schoenfeld, "Sharper bounds for the Chebyshev functions theta(x) and
+  psi(x). II", Mathematics of Computation 30 (1976), pages 337 to 360.
+- [Wikipedia article on the AKS primality test](https://en.wikipedia.org/wiki/AKS_primality_test)
+- [grh-miller](https://github.com/amrehan/grh-miller): Lean 4 formalization of
+  Bach's theorem and a verified primality test.
+- [PseudoPrimeLean](https://github.com/mizar/PseudoPrimeLean): Lean formalization
+  of a sharper bound under GRH.
+- [primesieve](https://github.com/kimwalisch/primesieve): a fast prime generator.
+- [primecount](https://github.com/kimwalisch/primecount): a fast exact prime
+  counter.
+- [Paper on searching for large prime gaps](https://www.arxiv.org/pdf/2012.03771):
+  it summarizes the exhaustive prime gap search below 2^64.
+- [Deterministic methods to find primes](https://arxiv.org/pdf/1009.3956): the
+  Polymath4 paper.
+
+[Back to project README](../README.md)

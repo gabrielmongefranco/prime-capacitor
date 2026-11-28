@@ -13,11 +13,14 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 Prime Capacitor explores fast, exact primality testing, searches for neighboring primes,
 and compact storage of prime numbers. This project is in early development.
-The guides below cover repository documentation and project instructions.
+The guides below cover the project plan, repository documentation, and project instructions.
 A runnable prime library is not available yet.
 
 ### Guides
 
+- [Roadmap](roadmap.md): the four work areas, their order, and their status.
+- [Plan for the exact library](exact-library-plan.md): design, milestones, and open decisions
+  for the first work area.
 - [Documentation template](doc-template.md): starting structure for a knowledge base page.
 - [Skill authoring examples](skill-examples.md): optional recipes for common project types.
 
