@@ -21,6 +21,10 @@ licensing, testing, or authorization rules.
 
 ### Purpose and scope
 
+Prime Capacitor gives exact answers about prime numbers. The work is organized into the
+four work areas in the [roadmap](../../docs/roadmap.md). The current work is the
+[plan for the exact library](../../docs/exact-library-plan.md).
+
 ### Environment and structure
 
 Follow the repository’s existing file and folder naming conventions when adding new files.
@@ -29,11 +33,27 @@ Follow the repository’s existing file and folder naming conventions when addin
 
 ### Project constraints
 
+- Every answer the library returns is exact. Never return or document a "probably prime"
+  result as an answer.
+
 ### Terms
 
 List the one name this project uses for each concept, and use it in the interface,
 messages, help, and documentation. For example, "participant", not "subject" or
 "patient".
+
+- **exact answer:** a result that is proven correct.
+- **prime table:** a bitmap of the primes below a limit. Not "prime database", which is
+  the name of work area 3.
+- **table limit:** the number below which the prime table has an entry.
+- **fixed-base test:** the Miller-Rabin test with seven fixed bases, for inputs below 2^64.
+- **bounded-base test:** the Miller-Rabin test with every prime base up to `2 * ln(n)^2`,
+  for inputs of any size.
+- **next prime** and **previous prime:** the nearest prime above or below the input.
+- **work area:** one of the four parts of the project listed in the roadmap.
+- **reference implementation:** the Python version that defines the expected results.
+- **test vectors:** the shared file of inputs and expected results that every language
+  version must pass.
 
 ### Project skills
 

@@ -1,0 +1,332 @@
+<!--
+This file is part of Prime Capacitor
+Copyright © 2026 Gabriel Mongefranco
+Licensed under the GNU Free Documentation License v1.3 or later.
+See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license information.
+-->
+
+# Prime Capacitor
+
+## Plan for the exact library
+
+[Back to project README](../README.md)
+
+This page is the plan for the first work area: a library that tells whether an
+integer is prime and finds the previous and next prime, with exact answers. It
+covers the design, the evidence behind each answer, the milestones, and the
+decisions still open. It is for the people who will build and review the library.
+The [roadmap](roadmap.md) describes the other three work areas.
+
+> **Planned:** nothing described on this page is built yet. The measurements near
+> the end come from scratch programs that are not in the repository.
+
+### Goals
+
+- Give exact answers. The library never returns "probably prime".
+- Answer quickly, with a table lookup for small inputs and a deterministic test
+  for larger ones.
+- State what the correctness of each answer rests on, so users can judge it.
+- Run in many places: a C++ core with a C interface, and versions for Python,
+  JavaScript, Rust, R, and Lua.
+
+### Out of scope
+
+- Counting primes or finding the k-th prime. That is work area 3 in the
+  [roadmap](roadmap.md).
+- Factoring integers.
+- Work with secret values. The code is not written to run in constant time, so do
+  not use it on numbers that must stay secret, such as cryptographic keys.
+
+### Operations
+
+| Operation | Result | Special cases |
+|---|---|---|
+| Is prime | True when n is prime | 0, 1, and negative numbers are not prime. |
+| Next prime | The smallest prime greater than n | For n below 2 the result is 2. The 64-bit version reports "no result" for n of 18,446,744,073,709,551,557 or more, because the next prime does not fit in 64 bits. |
+| Previous prime | The largest prime less than n | There is no result for n of 2 or less. |
+
+The two searches use strict comparisons, so the next prime after 7 is 11. Open
+decision 1 covers this choice.
+
+### Design
+
+The library has two ways to answer: look the number up in a prime table, or run a
+primality test. Small inputs use the table, and larger inputs use a test.
+
+#### Prime table
+
+The prime table is a bitmap of the primes below a table limit. It stores one byte
+for every 30 integers. Each bit stands for one of the 8 numbers in that block that
+are not divisible by 2, 3, or 5.
+
+- A small table is always present. The proposed table limit is 2^20, which takes
+  about 35 KB.
+- A larger table is optional, and the caller chooses its limit. A limit of 10^9
+  takes 33 MB, and a limit of 2^32 takes 143 MB.
+- A sieve builds the table in memory when it is first needed. Packages do not ship
+  table data, and the first version does not write tables to disk.
+- Inside the table, "is prime" is one lookup, and the two searches scan for the
+  nearest bit that is set.
+
+#### Fixed-base test for inputs below 2^64
+
+Above the table limit, inputs below 2^64 use the Miller-Rabin test with seven fixed
+bases: 2, 325, 9375, 28178, 450775, 9780504, and 1795265022. This set gives the
+correct answer for every input below 2^64.
+
+- Trial division by a few small primes runs first and rejects most composite
+  numbers.
+- The test multiplies two 64-bit numbers into a 128-bit result. Standard C++ has
+  no 128-bit type, so the core has three code paths: the `unsigned __int128` type
+  in GCC and Clang, intrinsics in MSVC, and a portable fallback. Tests cover all
+  three.
+- For inputs below 4,759,123,141 the three bases 2, 7, and 61 are enough. Using
+  them is an optional speedup.
+- The searches step through the numbers not divisible by 2, 3, or 5 and test each
+  one. The largest gap between primes below 2^64 is 1,550, so a search that goes
+  further than that stops and reports an internal error.
+
+#### Bounded-base test for inputs of any size
+
+The bounded-base test is the Miller-Rabin test with every prime base up to
+`2 * ln(n)^2`, where `ln` is the natural logarithm. Eric Bach proved in 1990 that
+this test is correct if the generalized Riemann hypothesis (GRH) is true. The 2026
+proof of GRH for Dirichlet L-functions removes that condition.
+
+The test has two uses in this library:
+
+1. It proves primality for integers of 2^64 and above.
+2. It is an independent check on the fixed-base test. The test suite uses it, and
+   the library offers it as an optional strict mode for 64-bit inputs.
+
+The number of bases grows with the size of the input. The table shows the count
+for the largest input of each size.
+
+| Input size | Value of `2 * ln(n)^2` | Prime bases to try |
+|---|---|---|
+| 64 bits | 3,935 | 546 |
+| 128 bits | 15,743 | 1,836 |
+| 256 bits | 62,973 | 6,316 |
+| 512 bits | 251,895 | 22,194 |
+| 1,024 bits | 1,007,582 | 79,060 |
+| 2,048 bits | 4,030,331 | 285,150 |
+
+A sharper result may cut the number of bases roughly in half. Lamzouri, Li, and
+Soundararajan showed in 2015 that, under GRH, bases up to `ln(n)^2` are enough when
+n is at least 3,000 and has no prime factor below `ln(n)^2`. Read the conditions of
+that theorem closely before the library relies on it.
+
+#### Evidence behind each answer
+
+| Method | Inputs | Correctness rests on |
+|---|---|---|
+| Prime table | Below the table limit | The sieve of Eratosthenes, which has an elementary proof, and tests of this implementation |
+| Fixed-base test | Below 2^64 | A complete list of base-2 pseudoprimes below 2^64, computed by Jan Feitsma and arranged by William Galway |
+| Bounded-base test | Any size | Bach's theorem and the 2026 proof of GRH. The GRH proof is checked in Lean. An outside project reports a Lean proof of Bach's theorem, which this project has not yet reviewed. |
+| Search limit of 1,550 | Below 2^64 | An exhaustive search for prime gaps below 2^64 |
+
+The pseudoprime list was checked in 2009 with independently written code that used
+the same algorithm, and the work was never formally published. The seven-base set
+is widely used and no error is known. The bounded-base test rests on different
+evidence, which is why this plan uses it as a second check.
+
+#### Big integers
+
+Big-integer support comes after the 64-bit work is finished and verified.
+
+- Python and JavaScript have big integers built in. C++ does not, so the core
+  needs a backend. Open decision 4 covers that choice.
+- "Is prime" runs trial division and then the bounded-base test. Almost every
+  composite number fails at the first base, so composites are rejected quickly.
+- "Next prime" sieves a window of candidates and tests the survivors with base 2.
+  The first survivor that passes then goes through the full bounded-base test. A
+  candidate that fails a later base is composite, and the search continues. Every
+  number skipped on the way is proven composite, either by the sieve or by a
+  failed test.
+- The search always ends because primes are unbounded. For n of at least 3,
+  set `x = n + 1`. There is a prime in the interval from x to
+  `x + (22/25) * sqrt(x) * ln(x)`, including its endpoints, for every x of at least 4.
+  Starting at n + 1 ensures that the result is greater than n. Handle smaller
+  inputs separately. This bound was proven in 2019 on the condition that the
+  Riemann hypothesis (RH) is true; the 2026 proof removes the condition.
+  Observed gaps are much smaller than that limit.
+- Cost grows quickly with size, because both the number of bases and the cost of
+  each base grow. The plan includes a benchmark against an existing implementation
+  of elliptic curve primality proving (ECPP), so the documentation can say when
+  another tool is the better choice.
+
+#### Languages
+
+| Language | Role | Exact input range | Notes |
+|---|---|---|---|
+| C++17 | Core library, with a C interface that other languages can call | Below 2^64 first, big integers later | No required dependencies |
+| Python | Reference implementation and a pure Python package | Any size | Has built-in big integers. Defines the expected results. |
+| JavaScript | Pure package for browsers and Node.js | Any size, through BigInt | Ordinary numbers are exact only up to 2^53 - 1, so larger inputs must be BigInt values. |
+| Rust | Native version | Below 2^64 first, big integers later | Has a built-in 128-bit integer type |
+| R | Proposed as a wrapper around the C++ core | Up to 2^53 as ordinary numbers | R has no built-in 64-bit integer type. Open decision 5 covers larger inputs. |
+| Lua | Proposed for standard Lua 5.3 or later | Up to 2^63 - 1 | Lua integers are signed 64-bit values. Open decision 5 covers the choice between pure Lua and a C module. |
+
+#### Draft C interface
+
+This sketch shows the shape of the interface. It is not final.
+
+```c
+/* Draft interface for Prime Capacitor; signatures remain provisional. */
+bool pc_is_prime_u64(uint64_t n);
+
+/* Returns false when no prime above n fits in 64 bits. */
+bool pc_next_prime_u64(uint64_t n, uint64_t *result);
+
+/* Returns false when there is no prime below n. */
+bool pc_prev_prime_u64(uint64_t n, uint64_t *result);
+```
+
+### Verification
+
+Each item below becomes an automated test.
+
+- Edge values: 0, 1, 2, 3, and the values next to 2^32, 2^53, 2^63, and 2^64.
+- Every integer below 2^32: the fixed-base test must agree with a sieve.
+- Table and test: both must give the same answer wherever both apply.
+- Fixed-base and bounded-base tests: both must give the same answer on random
+  64-bit inputs and on known hard inputs.
+- Every base-2 strong pseudoprime below 2^64 from the Feitsma and Galway list: the
+  fixed-base test must reject each one. The list has 31,894,014 of them.
+- Known prime gaps, including the gap of 1,550 after 18,361,375,334,787,046,697.
+- Shared test vectors: one file of inputs and expected results, produced by the
+  reference implementation, that every language version must pass.
+- Invalid input: every language version must reject non-integers and out-of-range
+  values with a clear error.
+- C++ builds run with sanitizers for memory errors and undefined behavior, and
+  with a fuzzer.
+
+### Security and limits
+
+- Treat every input as untrusted. Each language version checks type and range
+  before doing any work, and rejects values it cannot represent exactly.
+- The limit for the larger table is checked against a maximum. A failed memory
+  request is reported as an error.
+- Big-integer calls accept a maximum input size. A service that takes numbers
+  from users then cannot be made to run for hours by one huge input.
+- The code is not constant time. See "Out of scope".
+- The first version has no network access, reads no files, and writes no files.
+- The core has no required dependencies. Any optional dependency is reviewed for
+  maintenance status and known vulnerabilities before it is added.
+
+### Preliminary measurements
+
+These numbers come from scratch C++ programs built with `g++ -O2` and run on one
+shared processor core. They show rough sizes only. Times are in nanoseconds (ns)
+or microseconds.
+
+| Operation | Time per call |
+|---|---|
+| Is prime, table lookup, inputs below 10^6 | 4 ns |
+| Is prime, table lookup, inputs below 2^32 | 13 ns |
+| Is prime, fixed-base test, random inputs below 2^32 | 68 ns |
+| Is prime, fixed-base test, primes below 2^32 | About 800 ns |
+| Is prime, fixed-base test, random odd 64-bit inputs | 159 ns |
+| Is prime, fixed-base test, primes just below 2^64 | 1.7 microseconds |
+| Is prime, bounded-base test, primes just below 2^64 | 126 microseconds |
+| Next prime, table scan, inputs below 2^32 | 48 ns |
+| Next prime, fixed-base test, inputs below 2^32 | 1.3 microseconds |
+| Next prime, fixed-base test, random 64-bit inputs | 3.2 microseconds |
+
+- The table lookup times are averages over a batch. A single lookup in a large
+  table that is not in the processor cache will be slower.
+- Building the table for a limit of 2^32 took about 10 seconds.
+- The table and the fixed-base test agreed on 5,000,000 random inputs below 2^32.
+- The fixed-base and bounded-base tests agreed on 300,000 random odd 64-bit inputs
+  and on 20,000 primes just below 2^64.
+
+### Milestones
+
+1. **Reference implementation.** Write the Python version of all three operations
+   for integers of any size, and produce the shared test vectors. Done when the
+   vectors cover the edge values and known hard inputs, and a separate sieve
+   confirms every expected result that falls below its limit.
+2. **C++ core for inputs below 2^64.** Build the fixed-base test, the three
+   multiply code paths, the two searches, and the C interface. Done when the core
+   passes the test vectors on GCC, Clang, and MSVC, with sanitizers on where the
+   compiler supports them.
+3. **Prime table and benchmarks.** Build the small table, the optional larger
+   table, and the benchmark programs. Done when the benchmarks are in the
+   repository and the measurements on this page are replaced by ones that anyone
+   can reproduce.
+4. **Full verification.** Run the complete comparison below 2^32, the pseudoprime
+   list check, the bounded-base check, and fuzzing. Done when all of them run from
+   one documented command and pass.
+5. **JavaScript and Rust versions.** Done when both pass the test vectors and
+   reject invalid input.
+6. **Big integers.** Add the bounded-base path to the reference implementation
+   first and then to the other versions, and run the ECPP benchmark. Done when
+   every version passes the big-integer test vectors and the documentation states
+   measured costs by input size.
+7. **Packages and wrappers.** Publish packages for PyPI, npm, and crates.io, add
+   the R and Lua versions, and write a usage page. Done when a new user can
+   install each package and run the three operations by following the usage page.
+
+### Open decisions
+
+Each item gives a recommendation. The project owner makes the final choice.
+
+1. **Strict or inclusive searches.** Strict searches never return the input
+   itself. Inclusive searches return the input when it is prime. Recommendation:
+   strict, which matches the behavior of the GMP library.
+2. **Size of the small table.** Recommendation: a limit of 2^20, confirmed by
+   measurement in milestone 3.
+3. **Ownership of the larger table.** One shared table for the whole process is
+   simpler to call. A table object that the caller creates and frees is safer with
+   threads and easier to test. Recommendation: a table object.
+4. **Big-integer backend for C++.** The choices are GMP as an optional dependency
+   or a small fixed-width implementation in this repository. Recommendation:
+   optional GMP, decided at milestone 6.
+5. **R and Lua.** Each can be a wrapper around the core or a native port.
+   Recommendation: a wrapper for R, and a pure Lua port limited to 2^63 - 1 if its
+   speed is acceptable. Decide at milestone 7.
+6. **Default test for 64-bit inputs.** Recommendation: the fixed-base test by
+   default, with the bounded-base test as an optional strict mode. For a prime
+   near 2^64 the strict mode took roughly 70 times as long in early measurements.
+7. **Package names.** Prime Capacitor is the project name. Confirm package
+   identifiers and their availability before publishing.
+8. **License and wide use.** The repository is licensed under the GNU General
+   Public License (GPL), version 3 or later. Under that license, software that
+   includes the library and is distributed must also be released under the GPL.
+   That can limit adoption by projects that use other licenses. If wide use is a
+   goal, the owner may want to review the license before the first release. This
+   plan does not change it.
+
+### Conclusion
+
+You now have the design, the evidence each answer rests on, and the order of the
+work. The next step is milestone 1. Settle open decision 1 first, because it
+changes the expected results in the test vectors.
+
+### Additional resources
+
+- [Roadmap](roadmap.md)
+- [Documentation index](README.md)
+- [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8):
+  Bach's 1990 paper with the `2 * ln(n)^2` bound.
+- [Conditional bounds for the least quadratic non-residue and related problems](https://arxiv.org/pdf/1309.3595):
+  the paper by Lamzouri, Li, and Soundararajan with the sharper bound.
+- [Lean verification of the Riemann Hypothesis](https://leanprover-community.github.io/blog/posts/riemann-hypothesis/):
+  the statement from the Lean and Mathlib communities certifying the 2026 proof.
+- [grh-miller](https://github.com/amrehan/grh-miller): the outside Lean project
+  that reports a proof of Bach's theorem.
+- [Site that records the best known Miller-Rabin base sets](https://miller-rabin.appspot.com/):
+  the source of the seven-base set.
+- [Article on deterministic Miller-Rabin](https://www.jeremykun.com/2026/04/07/deterministic-miller-rabin):
+  a readable explanation of fixed base sets.
+- [Tables of pseudoprimes and related data](https://www.cecm.sfu.ca/Pseudoprimes):
+  the Feitsma and Galway list of base-2 pseudoprimes below 2^64.
+- [Strengthening the Baillie-PSW primality test](https://arxiv.org/pdf/2006.14425):
+  a paper that gives the counts of base-2 pseudoprimes below 2^64.
+- [Note on the history of the pseudoprime list](https://pari.math.u-bordeaux.fr/archives/pari-dev-1008/msg00000.html):
+  a mailing list message describing how the list was checked.
+- [Paper on searching for large prime gaps](https://www.arxiv.org/pdf/2012.03771):
+  it summarizes the exhaustive prime gap search below 2^64.
+- [Fourier optimization and prime gaps](https://arxiv.org/pdf/1708.04122): the
+  paper with the distance limit used for big integers.
+
+[Back to project README](../README.md)
