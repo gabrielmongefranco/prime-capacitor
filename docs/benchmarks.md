@@ -18,7 +18,11 @@ and keeps room for the factoring functions planned in issue
 anyone who wants to know what the library costs before using it.
 
 All times are per call. They were measured on 2026-11-29 on a shared cloud
-computer with 4 cores and an Intel Xeon processor, built with GCC 13.3. Every
+computer with 4 cores and an Intel Xeon processor, built with GCC 13.3. The
+processor has the AVX-512 IFMA (integer fused multiply-add) instructions, which
+the library uses to test 8 bases at once when it proves a large prime. On a
+processor without them, large primes take 5 to 6.4 times as long, as the
+[effect of IFMA](#effect-of-ifma) section shows. Every
 row uses one core, except the rows for several threads. Your numbers will differ. To measure your own
 computer, build the library and run:
 
@@ -44,9 +48,9 @@ Every answer is exact. "Prime input" means the time to prove that a number is pr
 | Operation | 64 bits | 128 bits | 256 bits | 512 bits | 1,024 bits |
 |---|---:|---:|---:|---:|---:|
 | Is prime, composite input | 49 ns | 0.74 µs | 2.3 µs | 5.8 µs | 43 µs |
-| Is prime, prime input | 0.85 µs | 3.4 ms | 33 ms | 0.50 s | 10 s |
-| Next prime | 1.4 µs | 3.4 ms | 34 ms | 0.49 s | 9.6 s ¹ |
-| Previous prime | 1.5 µs | 3.4 ms | 32 ms | 0.49 s | 10 s ¹ |
+| Is prime, prime input | 0.85 µs | 0.53 ms | 5.8 ms | 98 ms | 2.0 s |
+| Next prime | 1.4 µs | 0.57 ms | 5.8 ms | 100 ms | 1.8 s ¹ |
+| Previous prime | 1.5 µs | 0.57 ms | 6.0 ms | 103 ms | 2.1 s ¹ |
 
 ¹ Measured once with a separate timing program, from 2^1024, because the
 benchmark leaves out 1,024-bit searches.
@@ -55,16 +59,16 @@ benchmark leaves out 1,024-bit searches.
 xychart-beta
     title "Seconds to prove that a number is prime"
     x-axis "Size of the number in bits" [256, 384, 512, 768, 1024]
-    y-axis "Seconds" 0 --> 12
-    bar [0.033, 0.18, 0.50, 3.0, 10]
+    y-axis "Seconds" 0 --> 2.5
+    bar [0.0058, 0.035, 0.098, 0.58, 2.0]
 ```
 
 The chart shows the same times as the table and the [usage page](usage.md):
-0.033 seconds at 256 bits, 0.18 at 384, 0.50 at 512, 3.0 at 768, and 10 at 1,024.
+0.0058 seconds at 256 bits, 0.035 at 384, 0.098 at 512, 0.58 at 768, and 2.0 at 1,024.
 Rejecting a composite number stays under a tenth of a millisecond at every size
 up to 1,024 bits, so almost all the time is spent proving primes. Doubling the
-size of a prime makes the proof take 10 to 22 times as long, and the factor grows
-with the size. A 2,048-bit prime took 3.7 minutes on one core.
+size of a prime makes the proof take 11 to 22 times as long, and the factor grows
+with the size. A 2,048-bit prime took 44 seconds on one core.
 
 ### Several threads
 
@@ -75,13 +79,51 @@ computer's 4 processors.
 
 | Number | 1 thread | 4 threads | Speed-up |
 |---|---:|---:|---:|
-| 2^512 - 569 | 0.54 s | 0.22 s | 2.5 times |
-| 2^1024 - 105 | 10 s | 3.2 s | 3.1 times |
-| 2^2048 - 1557 ² | 223 s | 58 s | 3.9 times |
+| 2^512 - 569 | 0.10 s | 0.028 s | 3.7 times |
+| 2^1024 - 105 | 2.0 s | 0.54 s | 3.7 times |
+| 2^2048 - 1557 ² | 44 s | 11 s | 3.9 times |
 
 ² Measured with a separate timing program, because the benchmark leaves out
-2,048-bit primes. An earlier call with 4 threads took 79 seconds, so times with
-several threads vary more on a shared computer.
+2,048-bit primes. Each time is the best of 3 calls. Times with several threads
+vary more on a shared computer: one call of the benchmark with 4 threads on
+2^512 - 569 took 0.036 seconds.
+
+### Effect of IFMA
+
+The first time it proves a large prime, the library checks whether the
+processor has the AVX-512 IFMA instructions. If it does, the proof of a prime
+of up to 53,194 bits tests 8 bases at once with them. Otherwise the library
+tests 4 bases at a time with 64-bit multiplication. The answers are the same
+either way. Only the time changes.
+
+The table compares the two on the same computer. "IFMA off" comes from a build
+with `-DCMAKE_CXX_FLAGS=-DPRIME_CAPACITOR_NO_IFMA`, which leaves the IFMA code
+out. The rows for 2,048 bits come from a separate timing program, and the
+other rows from the benchmark.
+
+| Number | Threads | IFMA on | IFMA off | Speed-up |
+|---|---:|---:|---:|---:|
+| Primes from random starts, 128 bits | 1 | 0.53 ms | 3.4 ms | 6.4 times |
+| Primes from random starts, 256 bits | 1 | 5.8 ms | 33 ms | 5.8 times |
+| Primes from random starts, 512 bits | 1 | 98 ms | 0.50 s | 5.1 times |
+| 2^512 - 569 | 1 | 0.10 s | 0.55 s | 5.3 times |
+| 2^512 - 569 | 4 | 0.028 s | 0.15 s | 5.4 times |
+| 2^1024 - 105 | 1 | 2.0 s | 10 s | 5.0 times |
+| 2^1024 - 105 | 4 | 0.54 s | 2.7 s | 5.0 times |
+| 2^2048 - 1557 | 1 | 44 s | 223 s ³ | 5.0 times |
+| 2^2048 - 1557 | 4 | 11 s | 57 s | 5.0 times |
+
+³ One call, because a call takes almost 4 minutes. The other times for 2,048
+bits are the best of 2 or 3 calls.
+
+IFMA does not change the time to reject a composite number, because base 2 is
+always tested first with 64-bit multiplication. The Mersenne and Proth tests
+use their own arithmetic and do not use the IFMA code either. In both builds,
+the composite rows and the Mersenne and Proth rows gave about the same times,
+mostly within 3 percent. Comparing the best run of each, the largest gap was
+for 2^9941 - 1: 54 ms with IFMA and 68 ms without it. Single runs on this
+shared computer also vary: in the same build, 2^4423 - 1 took 5.1 ms in one run
+and 14 ms in another.
 
 ### Mersenne and Proth numbers
 
@@ -96,11 +138,11 @@ row times one call of `is_prime` on one core.
 | 2^4423 - 1 | 4,423 bits | 5.1 ms |
 | 2^9941 - 1 | 9,941 bits | 53 ms |
 | 2^19937 - 1 | 19,937 bits | 0.42 s |
-| 2^44497 - 1 | 44,497 bits | 4.7 s ³ |
-| 2^86243 - 1 | 86,243 bits | 34 s ³ |
+| 2^44497 - 1 | 44,497 bits | 4.7 s ⁴ |
+| 2^86243 - 1 | 86,243 bits | 34 s ⁴ |
 | 3 * 2^3189 + 1 | 3,191 bits | 5.0 ms |
 
-³ Measured with a separate timing program, because the benchmark leaves out
+⁴ Measured with a separate timing program, because the benchmark leaves out
 Mersenne primes above 19,937 bits.
 
 ### Prime counts
@@ -115,17 +157,17 @@ values.
 | `count_primes(10^11)` | 0.10 s | 4,118,054,813 |
 | `count_primes(10^12)` | 0.59 s | 37,607,912,018 |
 | `count_primes(10^13)` | 2.8 s | 346,065,536,839 |
-| `count_primes(10^14)` | 22 s ⁴ | 3,204,941,750,802 |
+| `count_primes(10^14)` | 22 s ⁵ | 3,204,941,750,802 |
 | `nth_prime(10^9)` | 36 ms | 22,801,763,489 |
 | `nth_prime(10^10)` | 0.21 s | 252,097,800,623 |
 | `nth_prime(10^11)` | 1.2 s | 2,760,727,302,517 |
-| `nth_prime(10^12)` | 7.1 s ⁴ | 29,996,224,275,833 |
+| `nth_prime(10^12)` | 7.1 s ⁵ | 29,996,224,275,833 |
 | `count_primes_between`, 10^6 numbers from 10^12 | 2.8 ms | 36,249 |
 | `count_primes_between`, 10^9 numbers from 10^12 | 1.7 s | 36,190,991 |
 | `count_primes_between`, last 10^6 numbers below 2^64 | 3.9 s | 22,475 |
-| `count_primes_between`, last 10^9 numbers below 2^64 | 15 s ⁴ | 22,537,866 |
+| `count_primes_between`, last 10^9 numbers below 2^64 | 15 s ⁵ | 22,537,866 |
 
-⁴ Measured with a separate timing program, because the benchmark leaves it out.
+⁵ Measured with a separate timing program, because the benchmark leaves it out.
 
 The time of `count_primes` grows about 5 to 8 times for each tenfold increase
 in x. Near 2^64, `count_primes_between` spends about 4 seconds collecting every
@@ -152,18 +194,21 @@ for the factoring functions that issue
 
 | RSA key size | Size of each prime | Prove one prime | Find the next prime | Factor the key |
 |---|---:|---:|---:|---|
-| 1,024 bits | 512 bits | 0.50 s | 0.49 s | Not available |
-| 2,048 bits | 1,024 bits | 10 s | 9.6 s | Not available |
-| 3,072 bits | 1,536 bits | not measured ⁵ | not measured ⁵ | Not available |
-| 4,096 bits | 2,048 bits | 3.7 minutes ⁶ | 3.6 minutes ⁶ | Not available |
+| 1,024 bits | 512 bits | 98 ms | 100 ms | Not available |
+| 2,048 bits | 1,024 bits | 2.0 s | 1.8 s | Not available |
+| 3,072 bits | 1,536 bits | 12 s ⁶ | 11 s ⁶ | Not available |
+| 4,096 bits | 2,048 bits | 44 s ⁷ | 42 s ⁷ | Not available |
 
-⁵ The library accepts numbers of up to 131,072 bits, but `from_decimal` stops at
-1,024 bits unless the caller raises the limit. From the measured sizes, a proof
-would take an estimated 1 minute at 1,536 bits.
+⁶ Measured on one core with a separate timing program: the proof of
+2^1536 - 3453, the largest prime below 2^1536, as the best of 3 calls, and one
+search for the next prime from 2^1536. With 4 threads, the proof took 3.1
+seconds. The library accepts numbers of up to 131,072 bits, but `from_decimal`
+stops at 1,024 bits unless the caller raises the limit.
 
-⁶ Measured once on one core with a separate timing program: the proof of
-2^2048 - 1557, and the search for the next prime from 2^2048. With 4 threads,
-the proof took 58 seconds.
+⁷ Measured on one core with a separate timing program: the proof of
+2^2048 - 1557, as the best of 3 calls, and one search for the next prime from
+2^2048. With 4 threads, the proof took 11 seconds. Without IFMA, the proof took
+3.7 minutes on one core and 57 seconds with 4 threads.
 
 - The library proves that a number is prime. It does not factor numbers, so it
   does not make RSA keys easier to break.

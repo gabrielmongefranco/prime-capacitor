@@ -48,6 +48,11 @@ Run these commands from the repository folder.
    ctest --test-dir build --output-on-failure
    ```
 
+The tests run their quick tier by default, which takes about 13 seconds in an
+optimized build on a computer with 4 cores. To run the long tier, which adds
+the large sweeps, configure with `-DPRIME_CAPACITOR_LONG_TESTS=ON`. The
+[verification page](verification.md#quick-and-long-tiers) describes both tiers.
+
 The library file is `build/libprime-capacitor.a` on Linux and macOS. To build a
 shared library instead, add `-DBUILD_SHARED_LIBS=ON` to the first command.
 
@@ -58,25 +63,46 @@ shared library instead, add `-DBUILD_SHARED_LIBS=ON` to the first command.
 | `PRIME_CAPACITOR_BUILD_TESTS` | `ON` | Builds the test programs. |
 | `PRIME_CAPACITOR_BUILD_BENCHMARKS` | `ON` | Builds the benchmark program. |
 | `PRIME_CAPACITOR_BUILD_TOOLS` | `ON` | Builds the full verification tool. |
+| `PRIME_CAPACITOR_LONG_TESTS` | `OFF` | Makes the tests that have a long tier run it, and adds a longer run of the verification tool. The long tier does every quick check and adds the large sweeps. |
 | `PRIME_CAPACITOR_BUILD_FUZZERS` | `OFF` | Builds the fuzz target. It needs Clang. |
 | `PRIME_CAPACITOR_SANITIZERS` | empty | Builds with the listed sanitizers, such as `address,undefined`. GCC and Clang only. |
-| `PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY` | `OFF` | Uses the portable 128-bit multiplication on every compiler, and leaves out the MULX, ADCX, and ADOX loop described below, so you can test the code that a compiler without a 128-bit type would run. |
+| `PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY` | `OFF` | Uses the portable 128-bit multiplication on every compiler, and leaves out the MULX, ADCX, and ADOX loop and the AVX-512 IFMA code described below, so you can test the code that a compiler without a 128-bit type would run. |
 | `PRIME_CAPACITOR_WARNINGS_AS_ERRORS` | `OFF` | Stops the build on any compiler warning. |
 | `PRIME_CAPACITOR_ENABLE_THREADS` | `ON` when CMake finds a thread library | Lets the tests for large numbers use several threads when you ask for them. A program that links the static library then needs the thread library too, as the section on the C interface explains. With `OFF`, the library does not use threads, and a thread count above 1 runs on the calling thread. |
 
 The first three options default to `OFF` when another CMake project includes
 this one.
 
-On x86-64 with GCC or Clang, the large-number arithmetic includes a multiply
-loop in inline assembly that uses the MULX, ADCX, and ADOX instructions. The
-library checks when it runs whether the processor has them, and uses the
-portable loop when it does not. Each instruction of the loop is written in
-both AT&T and Intel assembly syntax, so the loop builds with `-masm=intel` as
-well, however the flag is set. To leave the loop out, define
-`PRIME_CAPACITOR_NO_ADX` when you build the library:
+On x86-64 with GCC or Clang, and 64-bit pointers, the large-number arithmetic
+has two faster paths. The library checks when it runs whether the processor
+can use each one, so the same build works on any x86-64 processor.
+
+- **MULX, ADCX, and ADOX.** A multiply loop in inline assembly that uses these
+  instructions, on processors with the BMI2 and ADX features. Otherwise the
+  library uses the portable loop. Each instruction of the loop is written in
+  both AT&T and Intel assembly syntax, so the loop builds with `-masm=intel` as
+  well, however the flag is set.
+- **AVX-512 IFMA.** Code that tests 8 Miller-Rabin bases at once in 512-bit
+  registers, on processors with AVX-512F, AVX-512 IFMA, and AVX-512VL, when the
+  operating system saves those registers. It proves large primes about 5 times
+  as fast. It is used for the bases after base 2 on numbers of up to 53,194
+  bits. Base 2, the tests for Mersenne and Proth numbers, and numbers below
+  2^64 do not use it. The [architecture page](architecture.md#arithmetic-with-avx-512-ifma)
+  explains the details.
+
+To leave a path out, define its macro when you build the library. The
+Microsoft compiler builds neither path, so these macros matter only with GCC
+and Clang.
+
+| Macro | Effect |
+|---|---|
+| `PRIME_CAPACITOR_NO_ADX` | Leaves out the MULX, ADCX, and ADOX loop. On a processor with IFMA, the bases after base 2 still use the IFMA code. |
+| `PRIME_CAPACITOR_NO_IFMA` | Leaves out the AVX-512 IFMA code. The bases then run on the MULX, ADCX, and ADOX loop, or on the portable loop. |
+
+For example, this build runs the portable large-number loops for every base:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DPRIME_CAPACITOR_NO_ADX
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=-DPRIME_CAPACITOR_NO_ADX -DPRIME_CAPACITOR_NO_IFMA"
 ```
 
 ### Use from another CMake project
@@ -229,22 +255,27 @@ millisecond. A prime takes much longer, because every prime base up to
 `ln(n)^2` must be tried. The next and previous prime cost about the same as
 one prime, because the search ends with one. These times come from one core of a shared
 cloud computer with an Intel Xeon processor and GCC 13.3, measured on 2026-11-29.
+That processor has the AVX-512 IFMA instructions, which the library uses when
+they are present. Without them, primes of 128 bits and more take 5 to 6.4
+times as long, as the [benchmarks page](benchmarks.md#effect-of-ifma) shows.
 
 | Size of the number | Is prime, prime input | Is prime, composite input | Next prime |
 |---|---|---|---|
-| 128 bits | 3.4 ms | under 0.1 ms | 3.4 ms |
-| 256 bits | 33 ms | under 0.1 ms | 34 ms |
-| 384 bits | 0.18 s | under 0.1 ms | 0.17 s |
-| 512 bits | 0.50 s | under 0.1 ms | 0.49 s |
-| 768 bits | 3.0 s | under 0.1 ms | 2.8 s |
-| 1,024 bits | 10 s | under 0.1 ms | 9.6 s |
-| 2,048 bits | 3.7 minutes | 0.24 ms | 3.6 minutes |
+| 128 bits | 0.53 ms | under 0.1 ms | 0.57 ms |
+| 256 bits | 5.8 ms | under 0.1 ms | 5.8 ms |
+| 384 bits | 35 ms | under 0.1 ms | 31 ms |
+| 512 bits | 98 ms | under 0.1 ms | 100 ms |
+| 768 bits | 0.58 s | under 0.1 ms | 0.49 s |
+| 1,024 bits | 2.0 s | under 0.1 ms | 1.8 s |
+| 2,048 bits | 44 s | 0.19 ms | 42 s |
 
-Doubling the size of a prime makes it take 10 to 22 times as long, and the
+Doubling the size of a prime makes it take 11 to 22 times as long, and the
 factor grows with the size. A 4,096-bit prime was not measured. By the same
-growth it would take more than an hour on one core. The bounded-base test stays exact
+growth it would take about a quarter of an hour on one core, and more than an
+hour without IFMA. The bounded-base test stays exact
 at every size up to 131,072 bits, because it makes its list of bases in chunks
-with 64-bit values. Above about 4,096 bits it takes hours for a prime, so the
+with 64-bit values. Above about 4,096 bits a prime takes from many minutes to
+many hours, so the
 tests for Mersenne and Proth numbers are the practical way to prove a prime
 that large. Even a composite number can take minutes near 131,072 bits:
 2^131071 + 3, which has no prime factor below 1,000, took 5.9 minutes to reject
@@ -410,9 +441,15 @@ thread library for you.
 
 A result variable is changed only when the status is `PC_OK`.
 
-In C++, the searches throw `prime_capacitor::InternalError` in the one case
-that maps to `PC_INTERNAL_ERROR`: a search that passes the largest gap between
-64-bit primes without finding a prime. A correct build never does that.
+In C++, `prime_capacitor::InternalError` is the exception that maps to
+`PC_INTERNAL_ERROR`. The library throws it when it finds a defect in itself,
+such as a search that passes the largest gap between 64-bit primes without
+finding a prime. On a processor with AVX-512 IFMA, the test of a large number
+also throws it if the IFMA code and the 64-bit arithmetic give different
+results for the same base. A correct build never does either. If you get this
+error, report it as a GitHub issue with the input. If the message names the
+IFMA code, you can keep working by building the library with
+`PRIME_CAPACITOR_NO_IFMA` defined.
 
 ### Threads
 
@@ -449,19 +486,21 @@ pc_status status = pc_is_prime_decimal_threads(digits, strlen(digits), 1024, 4, 
 - The largest count is 64 (`maximum_thread_count`, `PC_MAX_THREAD_COUNT`). A
   larger count throws `std::invalid_argument` in C++ and returns
   `PC_INVALID_ARGUMENT` in C.
-- Base 2 and the next four bases always run on the calling thread. Nearly every
-  composite number fails one of them, so it never starts a thread. Numbers below
-  2^64 always run on the calling thread.
+- Base 2 and the first group of bases always run on the calling thread. The
+  group holds the next 4 bases, or 8 on a processor with AVX-512 IFMA. Nearly
+  every composite number fails one of them, so it never starts a thread.
+  Numbers below 2^64 always run on the calling thread.
 - The call starts its threads and stops them before it returns. If the system
   cannot start a thread, the call uses the threads it has.
 - A library built with `-DPRIME_CAPACITOR_ENABLE_THREADS=OFF` runs every count
   on the calling thread. `pc_threads_supported()` returns `false` then.
 
-On a shared cloud computer with 4 cores, measured on 2026-11-29, a 512-bit prime
-took 0.54 seconds with 1 thread and 0.22 seconds with 4 threads. A 1,024-bit
-prime took 10 seconds with 1 thread and 3.2 seconds with 4 threads. A 2,048-bit
-prime took 223 seconds with 1 thread and 58 to 79 seconds with 4 threads. The
-[benchmarks page](benchmarks.md) has the full table.
+On a shared cloud computer with 4 cores and the AVX-512 IFMA instructions,
+measured on 2026-11-29, a 512-bit prime took 0.10 seconds with 1 thread and
+0.028 seconds with 4 threads. A 1,024-bit prime took 2.0 seconds with 1 thread
+and 0.54 seconds with 4 threads. A 2,048-bit prime took 44 seconds with 1
+thread and 11 seconds with 4 threads. The [benchmarks page](benchmarks.md) has
+the full table, and the times without IFMA.
 
 ### Limits
 
@@ -477,7 +516,7 @@ You can now build the library, call the three operations from C++ or C, and
 choose between standard and strict mode. To learn how the answers are computed
 and what their correctness rests on, read the
 [architecture page](architecture.md). For measured speed and the checks behind
-this version, read the [verification and benchmarks page](verification.md).
+the library, read the [verification and benchmarks page](verification.md).
 
 ### Additional resources
 

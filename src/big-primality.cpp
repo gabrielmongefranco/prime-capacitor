@@ -32,6 +32,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <algorithm>
 #include <cstring>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -44,6 +45,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "big-arithmetic.hpp"
 #include "big-primality.hpp"
+#include "ifma-arithmetic.hpp"
 #include "primality-tests.hpp"
 #include "prime-table.hpp"
 #include "small-tables.hpp"
@@ -192,6 +194,11 @@ public:
     /// counting the calling thread. The answer is the same for every
     /// thread_count and chunk_size, because n passes only when every base
     /// passes.
+    ///
+    /// The bases run on the arithmetic that choose_base_kernel picks: the
+    /// scalar arithmetic in groups of four, or the IFMA kernels in groups of
+    /// eight. With the IFMA kernels, the first group is also run with the
+    /// scalar arithmetic, and the two must agree.
     bool passes_odd_prime_bases(std::uint64_t bound, unsigned thread_count, std::size_t chunk_size) {
         // Each multiplication by the base divides by 2^64, and every later
         // squaring squares that factor too. A step at exponent bit j is
@@ -203,6 +210,19 @@ public:
         Words correction = two_to_odd_part_;
         for (int round = 0; round < 6; ++round) {
             modulus_.square(correction.data(), correction.data());
+        }
+
+        // ### Choose The Arithmetic For The Bases ###
+        // The IFMA constants are prepared only here, after base 2 has passed,
+        // so the many candidates of a search that fail base 2 never pay for
+        // them. Every thread shares them read-only.
+        static_assert(bounded_base_limit_for_bit_length(maximum_ifma_bits) < (std::uint64_t{1} << 51),
+                      "the IFMA kernels need every base below 2^51");
+        const BaseKernel kernel = choose_base_kernel(bit_length_of_words(modulus_.modulus(), modulus_.size()));
+        group_size_ = lanes_of(kernel);
+        if (kernel == BaseKernel::ifma) {
+            ifma_modulus_.emplace(modulus_);
+            ifma_correction_ = IfmaModulus::correction_for_bases(modulus_, two_to_odd_part_);
         }
 
         OddPrimeGenerator generator(3, bound);
@@ -218,17 +238,17 @@ public:
     }
 
 private:
-    /// The number of bases that share one loop over the exponent bits.
-    static constexpr std::size_t group_size = BigMontgomery::maximum_lanes;
-
-    static_assert(bounded_base_chunk_size % group_size == 0, "a chunk must hold a whole number of groups");
+    static_assert(bounded_base_chunk_size % lanes_of(BaseKernel::scalar) == 0 &&
+                      bounded_base_chunk_size % lanes_of(BaseKernel::ifma) == 0,
+                  "a chunk must hold a whole number of groups for every kernel");
 
     /// Tests one chunk of bases, as passes_odd_prime_bases describes. When
     /// first_chunk is true, its first group runs on the calling thread before
-    /// any other thread starts.
+    /// any other thread starts, and with the IFMA kernels it is also run with
+    /// the scalar arithmetic as a check.
     bool passes_chunk(const std::vector<std::uint64_t>& bases, const Words& correction, bool first_chunk,
                       unsigned thread_count) {
-        const std::size_t group_count = (bases.size() + group_size - 1) / group_size;
+        const std::size_t group_count = (bases.size() + group_size_ - 1) / group_size_;
         std::size_t next_group = 0;
         std::size_t end_group = first_chunk ? std::min<std::size_t>(1, group_count) : 0;
         const auto next_serial_group = [&next_group, &end_group]() noexcept {
@@ -236,7 +256,8 @@ private:
         };
 
         // ### First Group On The Calling Thread ###
-        if (end_group > 0 && !passes_groups(modulus_, bases, correction, end_group, next_serial_group)) {
+        if (end_group > 0 &&
+            !passes_groups(modulus_, bases, correction, end_group, next_serial_group, ifma_modulus_.has_value())) {
             return false;
         }
 
@@ -258,46 +279,119 @@ private:
 
     bool exponent_bit(std::size_t bit) const noexcept { return ((odd_part_[bit / 64] >> (bit % 64)) & 1u) != 0; }
 
-    /// Tests groups of bases, using modulus for all arithmetic. next_group()
-    /// returns the index of the next group to test, or a value of at least
-    /// group_count when no group is left. Returns false as soon as a base
-    /// fails, and true when no group is left and every base tested passed.
+    /// Tests groups of bases, using modulus for the scalar arithmetic.
+    /// next_group() returns the index of the next group to test, or a value
+    /// of at least group_count when no group is left. Returns false as soon as
+    /// a base fails, and true when no group is left and every base tested
+    /// passed. With compare_with_scalar, each group that the IFMA kernels ran
+    /// is run again with the scalar arithmetic, and a difference throws
+    /// InternalError.
     ///
-    /// Group g holds the bases at indexes 4g to 4g + 3. The squarings of its
-    /// bases share one loop over the exponent bits, so they run side by side.
-    /// Several threads can run this at once when each has its own modulus.
+    /// Group g holds the bases at indexes g * group_size_ to
+    /// (g + 1) * group_size_ - 1. The powers of its bases share one loop over
+    /// the exponent bits, so they run side by side. Several threads can run
+    /// this at once when each has its own modulus. They share the IFMA
+    /// constants, which are read-only, and each makes its own workspace.
     template <typename NextGroup>
     bool passes_groups(const BigMontgomery& modulus, const std::vector<std::uint64_t>& bases, const Words& correction,
-                       std::size_t group_count, NextGroup&& next_group) const {
-        std::vector<Words> values(group_size, Words(modulus.size()));
-        Word* lanes[group_size];
-        for (std::size_t lane = 0; lane < group_size; ++lane) {
+                       std::size_t group_count, NextGroup&& next_group, bool compare_with_scalar = false) const {
+        // One word more than n, because the IFMA results are below 2n.
+        std::vector<Words> values(group_size_, Words(modulus.size() + 1));
+        std::vector<Word*> lanes(group_size_);
+        for (std::size_t lane = 0; lane < group_size_; ++lane) {
             lanes[lane] = values[lane].data();
         }
+        std::vector<Word> group_bases(group_size_);
+        std::optional<IfmaWorkspace> workspace;
+        if (ifma_modulus_) {
+            workspace.emplace(*ifma_modulus_);
+        }
         for (std::size_t group = next_group(); group < group_count; group = next_group()) {
-            const std::size_t first = group * group_size;
+            const std::size_t first = group * group_size_;
             // A short last group repeats its last base, which changes nothing.
-            Word group_bases[group_size];
-            for (std::size_t lane = 0; lane < group_size; ++lane) {
+            for (std::size_t lane = 0; lane < group_size_; ++lane) {
                 group_bases[lane] = bases[std::min(first + lane, bases.size() - 1)];
-                values[lane] = modulus.one();
             }
-            for (std::size_t bit = odd_part_bits_; bit-- > 0;) {
-                modulus.square_lanes<group_size>(lanes);
-                if (exponent_bit(bit)) {
-                    for (std::size_t lane = 0; lane < group_size; ++lane) {
-                        modulus.multiply_small(lanes[lane], group_bases[lane]);
-                    }
+            if (ifma_modulus_) {
+                ifma_modulus_->power_of_small_bases(group_bases.data(), odd_part_.data(), odd_part_bits_,
+                                                    ifma_correction_.data(), lanes.data(), *workspace);
+                // The comparisons in finishes need values below n.
+                for (Word* lane : lanes) {
+                    modulus.finish(lane, lane);
                 }
+                if (compare_with_scalar) {
+                    check_with_scalar_arithmetic(modulus, group_bases, correction, values);
+                }
+            } else {
+                scalar_powers(modulus, group_bases, correction, lanes);
             }
-            for (std::size_t lane = 0; lane < group_size; ++lane) {
-                modulus.multiply(lanes[lane], correction.data(), lanes[lane]);
-                if (!finishes(modulus, values[lane])) {
+            for (Words& value : values) {
+                if (!finishes(modulus, value)) {
                     return false;
                 }
             }
         }
         return true;
+    }
+
+    /// lanes[l] = group_bases[l]^odd_part in Montgomery form, below n, for
+    /// each lane of a group, with the scalar arithmetic.
+    ///
+    /// The squarings of four bases share one loop, as square_lanes allows, so
+    /// a group of eight runs as two sets of four. Each multiplication by a
+    /// base divides by 2^64, and the multiplication by correction at the end
+    /// removes those factors, as passes_odd_prime_bases explains.
+    void scalar_powers(const BigMontgomery& modulus, const std::vector<Word>& group_bases, const Words& correction,
+                       const std::vector<Word*>& lanes) const {
+        constexpr std::size_t width = BigMontgomery::maximum_lanes;
+        for (std::size_t first = 0; first < group_size_; first += width) {
+            Word* const* set = lanes.data() + first;
+            for (std::size_t lane = 0; lane < width; ++lane) {
+                std::copy(modulus.one().begin(), modulus.one().end(), set[lane]);
+            }
+            for (std::size_t bit = odd_part_bits_; bit-- > 0;) {
+                modulus.square_lanes<width>(set);
+                if (exponent_bit(bit)) {
+                    for (std::size_t lane = 0; lane < width; ++lane) {
+                        modulus.multiply_small(set[lane], group_bases[first + lane]);
+                    }
+                }
+            }
+            for (std::size_t lane = 0; lane < width; ++lane) {
+                modulus.multiply(set[lane], correction.data(), set[lane]);
+            }
+        }
+    }
+
+    /// Runs one group again with the scalar arithmetic and throws
+    /// InternalError when any base gets a different power from the one in
+    /// ifma_values.
+    ///
+    /// Both kinds of arithmetic give the fully reduced Montgomery form of
+    /// base^odd_part, so they must agree word for word. The first group of
+    /// every number is checked this way, so a defect that affects every base,
+    /// such as a lane that uses the wrong base, stops the test with an error
+    /// instead of letting a composite number pass. Such a defect could come
+    /// from the IFMA kernels, the compiler, or the processor. The check costs
+    /// one group of bases with the scalar arithmetic, which is a small part
+    /// of the test of a prime.
+    void check_with_scalar_arithmetic(const BigMontgomery& modulus, const std::vector<Word>& group_bases,
+                                      const Words& correction, const std::vector<Words>& ifma_values) const {
+        const std::size_t k = modulus.size();
+        std::vector<Words> expected(group_size_, Words(k + 1));
+        std::vector<Word*> expected_lanes(group_size_);
+        for (std::size_t lane = 0; lane < group_size_; ++lane) {
+            expected_lanes[lane] = expected[lane].data();
+        }
+        scalar_powers(modulus, group_bases, correction, expected_lanes);
+        for (std::size_t lane = 0; lane < group_size_; ++lane) {
+            if (compare_words(expected[lane].data(), ifma_values[lane].data(), k) != 0) {
+                throw InternalError("Prime Capacitor's AVX-512 IFMA arithmetic and its scalar arithmetic gave "
+                                    "different results for the same Miller-Rabin base. This is a defect in the "
+                                    "library. Please report it. To keep working, build the library with "
+                                    "PRIME_CAPACITOR_NO_IFMA defined.");
+            }
+        }
     }
 
 #if defined(PRIME_CAPACITOR_THREADS)
@@ -420,6 +514,12 @@ private:
     unsigned twos_ = 0;
     Words value_;           // The value of the test in progress, in Montgomery form.
     Words two_to_odd_part_; // 2^odd_part in Montgomery form, from the base-2 test.
+
+    // The arithmetic for the bases after base 2, set by passes_odd_prime_bases
+    // before any extra thread starts and only read afterwards.
+    std::size_t group_size_ = lanes_of(BaseKernel::scalar); // The number of bases that run side by side.
+    std::optional<IfmaModulus> ifma_modulus_;               // Set when the IFMA kernels run the bases.
+    Words ifma_correction_;                                 // The correction for ifma_modulus_.
 };
 
 } // namespace

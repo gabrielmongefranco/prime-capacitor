@@ -10,7 +10,8 @@ Summary: Tests the exact tests for Mersenne numbers and Proth numbers against
          bounded-base test, including Fermat numbers, perfect squares and
          base-2 Fermat pseudoprimes of Proth form, and numbers of neither
          form. Also tests the arithmetic modulo a Mersenne number where it
-         wraps around.
+         wraps around. The quick tier sweeps smaller exponents; --long sweeps
+         every Mersenne exponent up to 4,423 and checks F14.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -50,6 +51,7 @@ namespace {
 using prime_capacitor::BigInteger;
 using prime_capacitor::Mode;
 using test_support::ReferenceWords;
+using test_support::TierValue;
 
 // ### Known Values ###
 
@@ -57,7 +59,15 @@ using test_support::ReferenceWords;
 // published list of Mersenne prime exponents (OEIS A000043).
 constexpr std::size_t mersenne_prime_exponents[] = {89, 107, 127, 521, 607, 1279, 2203, 2281, 3217, 4253, 4423};
 constexpr std::size_t first_mersenne_exponent = 65;
-constexpr std::size_t last_mersenne_exponent = 4423;
+
+// Each TierValue below holds the setting for the quick tier, then for the long
+// tier. The quick tier checks every listed prime of each form, and sweeps
+// every exponent up to a smaller limit.
+
+// Every 2^p - 1 from first_mersenne_exponent to this value is checked. The
+// time grows with about the cube of the exponent, and the long tier, which
+// goes to the last listed exponent, takes about 0.75 seconds.
+constexpr TierValue<std::size_t> last_swept_mersenne_exponent{2300, 4423};
 
 // Every m up to 3,189 for which 3 * 2^m + 1 is prime (OEIS A002253, which
 // also lists m = 1, where 7 is below the tests).
@@ -65,23 +75,27 @@ constexpr std::size_t proth_prime_exponents[] = {2,   5,   6,   8,   12,  18,  3
                                                  201, 209, 276, 353, 408, 438, 534, 2208, 2816, 3168, 3189};
 
 // Every m from 2 to this value is checked for 3 * 2^m + 1.
-constexpr std::size_t last_checked_proth_exponent = 700;
+constexpr TierValue<std::size_t> last_checked_proth_exponent{450, 700};
 
 // Values of up to this many bits are also checked with the bounded-base test,
-// which takes about half a second for a prime of this size.
-constexpr std::size_t bounded_base_cross_check_bits = 500;
+// which takes about half a second for a prime of 500 bits without the IFMA
+// kernels.
+constexpr TierValue<std::size_t> bounded_base_cross_check_bits{256, 500};
 
 // Every 2^p - 1 with a prime p up to this value is also checked with the
 // Lucas-Lehmer test written in this file. Its reference arithmetic is much
-// slower than the library's, so it stops at this exponent.
-constexpr std::size_t last_reference_lucas_lehmer_exponent = 1300;
+// slower than the library's, so it stops at this exponent. The check count is
+// the number of primes from 67 to that exponent: 107 up to 700 and 193 up to
+// 1,300.
+constexpr TierValue<std::size_t> last_reference_lucas_lehmer_exponent{700, 1300};
+constexpr TierValue<std::size_t> reference_lucas_lehmer_test_count{107, 193};
 
 // The Fermat numbers 2^(2^j) + 1 from F1 to F4 are prime, and those from F5
-// to F14 are composite. F13 has 8,193 bits and takes about 0.1 second; F14
-// has 16,385 bits and takes about 0.7 second, so it is checked with is_prime
-// only.
+// to F14 are composite. F13 has 8,193 bits and takes about 0.1 second for
+// each of the four calls of a full check; F14 has 16,385 bits and takes about
+// 0.7 second, so it is checked with is_prime only, in the long tier.
 constexpr std::size_t first_composite_fermat_index = 5;
-constexpr std::size_t last_fully_checked_fermat_index = 13;
+constexpr TierValue<std::size_t> last_fully_checked_fermat_index{12, 13};
 constexpr std::size_t largest_fermat_index = 14;
 
 // Composite numbers k * 2^m + 1 with k odd and k < 2^m that pass the Fermat
@@ -213,28 +227,29 @@ void check_is_prime(const std::string& name, const BigInteger& n, bool expected)
 
 // ### Mersenne Numbers ###
 
-/// Every 2^p - 1 from p = 65 to 4,423 against the published list. Composite
-/// exponents are answered at once, and prime ones by the Lucas-Lehmer test.
-/// Prime exponents up to 1,300 are also checked with the reference
-/// Lucas-Lehmer test, and values up to 500 bits with the bounded-base test.
+/// Every 2^p - 1 from p = 65 to the last swept exponent against the published
+/// list. Composite exponents are answered at once, and prime ones by the
+/// Lucas-Lehmer test. Prime exponents up to the reference limit are also
+/// checked with the reference Lucas-Lehmer test, and small values with the
+/// bounded-base test.
 void test_mersenne_numbers() {
     std::size_t reference_test_count = 0;
-    for (std::size_t exponent = first_mersenne_exponent; exponent <= last_mersenne_exponent; ++exponent) {
+    const std::size_t last_exponent = last_swept_mersenne_exponent.value();
+    for (std::size_t exponent = first_mersenne_exponent; exponent <= last_exponent; ++exponent) {
         const std::string name = "2^" + std::to_string(exponent) + " - 1";
         const BigInteger n = mersenne_number(exponent);
         const bool expected = contains(mersenne_prime_exponents, exponent);
         CHECK_EQUAL_AT(name, prime_capacitor::is_prime(n), expected);
         const bool prime_exponent = prime_capacitor::is_prime(static_cast<std::uint64_t>(exponent));
-        if (prime_exponent && exponent <= last_reference_lucas_lehmer_exponent) {
+        if (prime_exponent && exponent <= last_reference_lucas_lehmer_exponent.value()) {
             CHECK_EQUAL_AT(name, passes_reference_lucas_lehmer_test(exponent), expected);
             ++reference_test_count;
         }
-        if (exponent <= bounded_base_cross_check_bits) {
+        if (exponent <= bounded_base_cross_check_bits.value()) {
             CHECK_EQUAL_AT(name, prime_capacitor::is_prime_bounded_base(n), expected);
         }
     }
-    // The primes from 67 to 1,297: the 211 primes up to 1,300 less the 18 up to 61.
-    CHECK_EQUAL(reference_test_count, std::size_t{193});
+    CHECK_EQUAL(reference_test_count, reference_lucas_lehmer_test_count.value());
 
     // The reference test also gives the known answers for small exponents.
     for (const std::size_t exponent : {3u, 5u, 7u, 13u, 17u, 19u, 31u, 61u}) {
@@ -254,18 +269,20 @@ void test_mersenne_numbers() {
 
 // ### Proth Numbers ###
 
-/// 3 * 2^m + 1 for every m from 2 to 700, and the listed primes above 700.
+/// 3 * 2^m + 1 for every m from 2 to the last checked exponent, and the
+/// listed primes above it.
 void test_proth_numbers_with_k_3() {
-    for (std::size_t m = 2; m <= last_checked_proth_exponent; ++m) {
+    const std::size_t last_exponent = last_checked_proth_exponent.value();
+    for (std::size_t m = 2; m <= last_exponent; ++m) {
         const BigInteger n = proth_number(3, m);
         const bool expected = contains(proth_prime_exponents, m);
         CHECK_EQUAL_AT(proth_name(3, m), prime_capacitor::is_prime(n), expected);
-        if (n.bit_length() <= bounded_base_cross_check_bits) {
+        if (n.bit_length() <= bounded_base_cross_check_bits.value()) {
             CHECK_EQUAL_AT(proth_name(3, m), prime_capacitor::is_prime_bounded_base(n), expected);
         }
     }
     for (const std::size_t m : proth_prime_exponents) {
-        if (m > last_checked_proth_exponent) {
+        if (m > last_exponent) {
             check_is_prime(proth_name(3, m), proth_number(3, m), true);
         }
     }
@@ -275,7 +292,7 @@ void test_proth_numbers_with_k_3() {
 void test_other_proth_numbers() {
     const std::uint32_t multipliers[] = {1, 5, 7, 9, 13, 1023, 65535, 4294967295u};
     for (const std::uint32_t k : multipliers) {
-        for (std::size_t m = 64; m <= bounded_base_cross_check_bits - 32; m += 7) {
+        for (std::size_t m = 64; m <= bounded_base_cross_check_bits.value() - 32; m += 7) {
             const BigInteger n = proth_number(k, m);
             CHECK_EQUAL_AT(proth_name(k, m), prime_capacitor::is_prime(n), prime_capacitor::is_prime_bounded_base(n));
         }
@@ -294,11 +311,15 @@ void test_fermat_numbers() {
         check_is_prime(name, n, true);
         CHECK_EQUAL_AT(name, prime_capacitor::is_prime_bounded_base(n), true);
     }
-    for (std::size_t index = first_composite_fermat_index; index <= last_fully_checked_fermat_index; ++index) {
+    for (std::size_t index = first_composite_fermat_index; index <= last_fully_checked_fermat_index.value();
+         ++index) {
         check_is_prime("F" + std::to_string(index), proth_number(1, std::size_t{1} << index), false);
     }
     // The Proth test proves F14 composite without finding a factor.
-    CHECK_EQUAL_AT("F14", prime_capacitor::is_prime(proth_number(1, std::size_t{1} << largest_fermat_index)), false);
+    if (test_support::long_tier()) {
+        CHECK_EQUAL_AT("F14", prime_capacitor::is_prime(proth_number(1, std::size_t{1} << largest_fermat_index)),
+                       false);
+    }
 }
 
 /// Composite numbers of Proth form that pass the Fermat test with base 2.
@@ -351,7 +372,7 @@ void test_fermat_pseudoprimes_of_proth_form() {
     // the Fermat test with base 2 and have no factor below 1,024.
     CHECK_EQUAL_AT(large_name, prime_capacitor::detail::decide_proth_number(large.words().data(), large.words().size()),
                    std::optional<bool>(false));
-    for (std::size_t index = 6; index <= last_fully_checked_fermat_index; ++index) {
+    for (std::size_t index = 6; index <= last_fully_checked_fermat_index.value(); ++index) {
         const BigInteger fermat = proth_number(1, std::size_t{1} << index);
         CHECK_EQUAL_AT("F" + std::to_string(index),
                        prime_capacitor::detail::decide_proth_number(fermat.words().data(), fermat.words().size()),
@@ -508,6 +529,6 @@ void run_tests() {
 
 } // namespace
 
-int main() {
-    return test_support::run("test-special-forms", run_tests);
+int main(int argument_count, char** arguments) {
+    return test_support::run("test-special-forms", argument_count, arguments, run_tests);
 }

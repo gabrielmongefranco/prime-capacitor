@@ -17,8 +17,8 @@ covers the design, the evidence behind each answer, the milestones, and the
 decisions still open. It is for the people who will build and review the library.
 The [roadmap](roadmap.md) describes the other three work areas.
 
-> **Status:** version 0.4 of the C++ library is built. It covers inputs below 2^64
-> and large numbers of up to 131,072 bits. Version 0.3 added the first prime
+> **Status:** the C++ library is built. It covers inputs below 2^64
+> and large numbers of up to 131,072 bits. It also has the first prime
 > counting functions from work area 3 of the [roadmap](roadmap.md). The other
 > languages and the reference implementation are still planned. The section "Status of the C++ library" near
 > the end lists what exists.
@@ -145,8 +145,8 @@ evidence, which is why this plan uses it as a second check.
 
 #### Big integers
 
-Version 0.2 of the C++ library added large numbers. Version 0.4 raises the
-largest size from 4,096 to 131,072 bits.
+The C++ library handles large numbers of up to 131,072 bits. An earlier
+release stopped at 4,096 bits.
 
 - Python and JavaScript have big integers built in. C++ does not, so the core
   has its own small implementation in `src/big-integer.cpp` and
@@ -159,7 +159,10 @@ largest size from 4,096 to 131,072 bits.
   practical way to prove a prime above about 4,096 bits.
 - The bounded-base test makes its list of bases in chunks with 64-bit values,
   so it stays exact at every size up to 131,072 bits. Callers can spread it
-  over several threads; the answer is the same for every thread count.
+  over several threads, and the answer is the same for every thread count. On
+  x86-64 processors with the AVX-512 IFMA instructions, it tests 8 bases at
+  once, which made primes of 128 to 2,048 bits about 5 times as fast on the
+  test computer.
 - "Next prime" sieves a range of candidates with the odd primes below 4,096 and
   tests the survivors with base 2. The first survivor that passes then goes
   through the full bounded-base test. A candidate that fails a later base is
@@ -193,7 +196,7 @@ largest size from 4,096 to 131,072 bits.
 
 #### C interface
 
-Version 0.1 has these functions for the three operations. The searches return a
+The C interface has these functions for the three operations. The searches return a
 status instead of true or false, so that a caller can tell "no result" apart from
 a null pointer and from an internal error. The [usage page](usage.md) lists the
 rest of the interface.
@@ -276,20 +279,21 @@ the command that repeats them.
 
 ### Status of the C++ library
 
-Version 0.1 was the C++ core for inputs below 2^64. Version 0.2 added large
-numbers of up to 4,096 bits, and version 0.3 added prime counts. Version 0.4
-uses the sharper `ln(n)^2` bound, adds the tests for Mersenne and Proth
-numbers and the optional use of several threads, and raises the size limit to
-131,072 bits.
+The first release was the C++ core for inputs below 2^64. Later releases added
+large numbers of up to 4,096 bits and then prime counts. The library now also
+uses the sharper `ln(n)^2` bound, has the tests for Mersenne and Proth numbers
+and the optional use of several threads, accepts large numbers of up to
+131,072 bits, and uses the AVX-512 IFMA instructions on processors that have
+them.
 
 | Milestone | Status |
 |---|---|
 | 1. Reference implementation | Not started. It will live in its own repository. Until then, the scripts `tools/generate-test-vectors.py` and `tools/generate-big-test-vectors.py` produce the test vectors. They are independent of the C++ code. |
-| 2. C++ core for inputs below 2^64 | Done in version 0.1. The tests pass with GCC, Clang, the Microsoft compiler, and Apple Clang, and with sanitizers on GCC and Clang. |
-| 3. Prime table and benchmarks | Done in version 0.1. |
-| 4. Full verification | Done in version 0.1. The [verification page](verification.md) lists the runs. |
+| 2. C++ core for inputs below 2^64 | Done in the first release. The tests pass with GCC, Clang, the Microsoft compiler, and Apple Clang, and with sanitizers on GCC and Clang. |
+| 3. Prime table and benchmarks | Done in the first release. |
+| 4. Full verification | Done in the first release. The [verification page](verification.md) lists the runs. |
 | 5. JavaScript and Rust versions | Not started. |
-| 6. Big integers | Done for C++ in version 0.2, and extended to 131,072 bits in version 0.4. Not started for the other versions. The ECPP benchmark has not been run. |
+| 6. Big integers | Done for C++, up to 4,096 bits at first and now up to 131,072 bits. Not started for the other versions. The ECPP benchmark has not been run. |
 | 7. Packages and wrappers | Not started. |
 
 The other language versions will be separate repositories that reuse
@@ -313,7 +317,7 @@ Each item gives a recommendation. The project owner makes the final choice.
    threads and easier to test. Recommendation: a table object.
 4. **Big-integer backend for C++.** The choices are GMP as an optional dependency
    or a small implementation in this repository. The earlier recommendation was
-   optional GMP. Version 0.2 uses a small implementation in this repository
+   optional GMP. The library uses a small implementation in this repository
    instead. It keeps the core free of dependencies, and it could be built and
    tested on every platform in the continuous integration workflow. GMP is
    still possible later as an optional, faster backend.
@@ -335,7 +339,7 @@ Each item gives a recommendation. The project owner makes the final choice.
 ### Conclusion
 
 You now have the design, the evidence each answer rests on, and the order of the
-work. Version 0.4 covers the C++ core for inputs below 2^64 and large numbers of
+work. The C++ library covers inputs below 2^64 and large numbers of
 up to 131,072 bits. The next steps are the reference implementation and the other
 language versions.
 

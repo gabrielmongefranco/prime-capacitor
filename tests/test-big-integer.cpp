@@ -583,11 +583,14 @@ void test_comparisons() {
         BigInteger::power_of_two(maximum_big_integer_bits - 1),
         BigInteger::from_words(all_bits_set(maximum_big_integer_bits / 64)),
     };
+    // The failure messages name the values by their places in the list,
+    // because the largest have about 39,000 decimal digits.
     for (std::size_t i = 0; i < ascending.size(); ++i) {
         for (std::size_t j = 0; j < ascending.size(); ++j) {
             const BigInteger& a = ascending[i];
             const BigInteger& b = ascending[j];
-            const std::string pair = a.to_decimal() + " and " + b.to_decimal();
+            const std::string pair =
+                "values " + std::to_string(i) + " and " + std::to_string(j) + " of the ascending list";
             CHECK_EQUAL_AT(pair, sign_of(a.compare(b)), i < j ? -1 : (i == j ? 0 : 1));
             CHECK_EQUAL_AT(pair, a == b, i == j);
             CHECK_EQUAL_AT(pair, a != b, i != j);

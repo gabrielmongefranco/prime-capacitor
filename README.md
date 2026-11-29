@@ -20,8 +20,8 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 
+Copyright © 2026 Gabriel Mongefranco. Based on @DepressionCenter/EFDC-Repo-Template (GPLv3/FDL).
 -->
-> <sub>Copyright © 2026 Gabriel Mongefranco. Based on [@DepressionCenter/EFDC-Repo-Template](https://github.com/DepressionCenter/EFDC-Repo-Template) (GPLv3/FDL).</sub>
 
 
 # Prime Capacitor
@@ -45,7 +45,7 @@ Planned work, in four areas:
 
 ## Quick Start Guide
 
-Version 0.4 is a C++17 library with a C interface. It answers the three questions for
+The exact library is written in C++17 and has a C interface. It answers the three questions for
 unsigned 64-bit integers and for larger numbers of up to 131,072 bits. It also counts
 primes and finds the n-th prime. It has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
 
@@ -78,14 +78,15 @@ auto next_large = prime_capacitor::next_prime(large);  // 2^128 + 51
 xychart-beta
     title "Seconds to prove that a number is prime"
     x-axis "Size of the number in bits" [256, 384, 512, 768, 1024]
-    y-axis "Seconds" 0 --> 12
-    bar [0.033, 0.18, 0.50, 3.0, 10]
+    y-axis "Seconds" 0 --> 2.5
+    bar [0.0058, 0.035, 0.098, 0.58, 2.0]
 ```
 
-Proving that a number is prime takes 0.033 seconds at 256 bits, 0.18 at 384, 0.50
-at 512, 3.0 at 768, and 10 at 1,024, on one core of a cloud computer. Rejecting a
-composite number takes under a tenth of a millisecond at every size in the chart, and a 64-bit
-number takes about a microsecond. The library proves primes but does not factor
+Proving that a number is prime takes 0.0058 seconds at 256 bits, 0.035 at 384, 0.098
+at 512, 0.58 at 768, and 2.0 at 1,024, on one core of a cloud computer whose
+processor has the AVX-512 IFMA instructions. Without them it takes 5 to 6 times
+as long. Rejecting a composite number takes under a tenth of a millisecond at
+every size in the chart, and a 64-bit number takes about a microsecond. The library proves primes but does not factor
 numbers, so it does not make RSA keys easier to break. See the
 [benchmarks page](./docs/benchmarks.md) for every table, including room for the
 planned factoring functions.
@@ -143,6 +144,33 @@ See the [contributor history](https://github.com/gabrielmongefranco/prime-capaci
   based on [EFDC-Repo-Template](https://github.com/DepressionCenter/EFDC-Repo-Template),
   provides the repository structure, documentation templates, and project instructions.
   Software is licensed under GNU GPL v3.0 or later; documentation is licensed under GNU FDL v1.3 or later.
++ The C++ library uses no third-party libraries. It needs only the C++17 standard library and,
+  when threads are turned on, the thread library of the operating system.
++ The fuzz target in `fuzz/` uses [libFuzzer](https://llvm.org/docs/LibFuzzer.html) from the
+  LLVM project, which ships with Clang. The continuous integration workflow uses the GitHub
+  Action [actions/checkout](https://github.com/actions/checkout).
++ [The On-Line Encyclopedia of Integer Sequences (OEIS)](https://oeis.org) provides the published
+  values that the tests check against: Mersenne prime exponents
+  ([A000043](https://oeis.org/A000043)), exponents m for which 3 * 2^m + 1 is prime
+  ([A002253](https://oeis.org/A002253)), prime counts ([A006880](https://oeis.org/A006880)),
+  and the 10^k-th primes ([A006988](https://oeis.org/A006988)).
++ The list of base-2 Fermat pseudoprimes below 2^64, computed by Jan Feitsma and arranged by
+  William Galway, is the evidence that the fixed-base test is exact below 2^64. The verification
+  tool reads it in its optional pseudoprime check, and the test vector script relies on it.
++ The fixed-base test uses the seven Miller-Rabin bases that Jim Sinclair found in 2011, and,
+  below 4,759,123,141, the bases 2, 7, and 61 with the limit from Gerhard Jaeschke's 1993 paper
+  "On strong pseudoprimes to several bases". The
+  [site that records the best known Miller-Rabin base sets](https://miller-rabin.appspot.com/)
+  lists both.
++ The 64-bit searches use the largest gap between primes below 2^64, 1,550, as a safety limit.
+  It comes from an exhaustive search by others, which the
+  [paper on searching for large prime gaps](https://www.arxiv.org/pdf/2012.03771) summarizes.
++ The prime counts use the counting method that Lucy Hedgehog described in 2013, and the
+  n-th prime uses Lowell Schoenfeld's 1976 limit on the error of the estimate li(x).
++ [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8)
+  by Eric Bach, and [Conditional bounds for the least quadratic non-residue and related problems](https://arxiv.org/abs/1309.3595)
+  by Youness Lamzouri, Xiannan Li, and Kannan Soundararajan, give the limits on the bases
+  that the bounded-base test tries.
 
 
 

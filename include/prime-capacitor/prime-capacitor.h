@@ -241,8 +241,10 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
  * for numbers of any size up to PC_BIG_INTEGER_MAX_BITS bits. Inputs below
  * 2^64 are answered as by the 64-bit functions. Inputs of 2^64 and above are
  * proven prime with the bounded-base test, which takes much longer for a
- * prime than for a composite number, and longer for a larger number: about
- * 10 seconds for a 1,024-bit prime, and hours above about 4,096 bits.
+ * prime than for a composite number, and longer for a larger number. On one
+ * core, a 1,024-bit prime takes about 2 seconds on a processor with the
+ * AVX-512 IFMA instructions and about 10 seconds without them. Above about
+ * 4,096 bits a prime takes from many minutes to many hours.
  *
  * pc_is_prime_decimal and pc_is_prime_decimal_threads also have fast exact
  * tests for two special forms, which cost about as much as one base of the

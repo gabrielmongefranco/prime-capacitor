@@ -8,7 +8,9 @@ Summary: Tests the prime counts and the n-th prime: published values of
          pi(10^k) and of the 10^k-th prime, counts against a simple sieve and
          against a prime table, range counts against is_prime near 2^32,
          2^53, 2^63, and 2^64, positions next to the end of the built-in
-         table, and the errors for inputs that are out of range.
+         table, and the errors for inputs that are out of range. The quick
+         tier uses smaller inputs; --long adds the largest published values,
+         the range near 2^63, and the full sizes of the sweeps.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -42,6 +44,7 @@ namespace {
 using prime_capacitor::count_primes;
 using prime_capacitor::count_primes_between;
 using prime_capacitor::nth_prime;
+using test_support::TierValue;
 using NumberRange = std::pair<std::uint64_t, std::uint64_t>;
 
 // ### Known Values ###
@@ -59,6 +62,7 @@ struct PublishedValue {
 
 // pi(10^k), the number of primes up to 10^k, for k = 0 to 13 (OEIS A006880).
 // pi(10^14) takes about 20 seconds, so the verification tool checks it instead.
+// The quick tier checks the inputs up to largest_quick_published_count.
 constexpr PublishedValue published_prime_counts[] = {
     {1u, 0u},
     {10u, 4u},
@@ -77,7 +81,8 @@ constexpr PublishedValue published_prime_counts[] = {
     {two_to_32, 203280221u},
 };
 
-// The 10^k-th prime for k = 0 to 11 (OEIS A006988).
+// The 10^k-th prime for k = 0 to 11 (OEIS A006988). The quick tier checks the
+// positions up to largest_quick_published_position.
 constexpr PublishedValue published_nth_primes[] = {
     {1u, 2u},
     {10u, 29u},
@@ -105,44 +110,65 @@ constexpr std::uint64_t largest_prime = 18446744073709551557u;
 
 // ### Test Configuration ###
 
+// Each TierValue holds the setting for the quick tier, then for the long tier.
+// The quick tier keeps every kind of check and every boundary, with fewer or
+// smaller inputs.
+
+// The published values above these inputs take from 0.2 to 3 seconds each in
+// an optimized build, so only the long tier checks them.
+constexpr TierValue<std::uint64_t> largest_quick_published_count{100000000000u, UINT64_MAX};
+constexpr TierValue<std::uint64_t> largest_quick_published_position{1000000000u, UINT64_MAX};
+
 // The simple sieve in this test covers every integer up to this value.
 constexpr std::uint64_t reference_limit = 3000000;
 
 // Every x up to this value is compared with the sieve. Each call costs time in
 // proportion to x, about 30 to 90 microseconds near the table limit, so the
 // rest of the sieve's range is covered by windows and pseudo-random samples.
-constexpr std::uint64_t every_small_x_limit = 20000;
-constexpr std::uint64_t table_window = 2000;
-constexpr std::size_t random_small_x_count = 4000;
+constexpr TierValue<std::uint64_t> every_small_x_limit{5000, 20000};
+constexpr TierValue<std::uint64_t> table_window{300, 2000};
+constexpr TierValue<std::size_t> random_small_x_count{1000, 4000};
 
 // count_primes is compared with a PrimeTable of this limit at this many
 // pseudo-random inputs. One in four is spread evenly below the limit. The
-// others have a pseudo-random number of bits from 1 to 30, so that inputs of
-// every size are covered, and the test stays fast: a count near 10^9 takes
-// about 3 milliseconds.
-constexpr std::uint64_t random_count_bound = 1000000000;
-constexpr std::size_t random_count_samples = 2000;
-constexpr unsigned random_count_largest_bit_length = 30;
+// others have a pseudo-random number of bits up to the largest bit length, so
+// that inputs of every size are covered. Reading the table takes most of the
+// time: about 0.2 seconds for 10^8 and 2 seconds for 10^9.
+constexpr TierValue<std::uint64_t> random_count_bound{100000000, 1000000000};
+constexpr TierValue<std::size_t> random_count_samples{1000, 2000};
+constexpr TierValue<unsigned> random_count_largest_bit_length{27, 30};
 
 // count_primes_between is compared with the sieve on ranges around the table
 // limit and on pseudo-random ranges below reference_limit.
 constexpr std::uint64_t range_window = 15;
-constexpr std::size_t random_range_count = 1000;
+constexpr TierValue<std::size_t> random_range_count{300, 1000};
 
 // The number of integers on each side of 2^32, 2^53, and 2^63 that are counted
 // one by one with is_prime, and the number counted at the top of the 64-bit
 // range. A range near 2^63 or 2^64 first collects the primes up to its square
 // root, which takes several seconds, so each of those regions gets one call.
+// The quick tier keeps the region at the top, which is the only one whose
+// primes up to the square root include the largest gap between primes below
+// 2^32, and leaves out the region near 2^63, which runs the same code.
 constexpr std::uint64_t half_width_near_powers = 100000;
 constexpr std::uint64_t width_at_top = 200000;
 
+// The number of sub-ranges near 2^53. Each call there first collects the
+// primes up to about 95 million, which takes about a tenth of a second.
+constexpr TierValue<std::size_t> sub_ranges_near_two_to_53{1, 2};
+
+// nth_prime is compared with the sieve at every position up to this one. Each
+// position n below the end of the built-in table steps through the n primes
+// before it.
+constexpr TierValue<std::uint64_t> every_small_position_limit{500, 2000};
+
 // nth_prime is checked at this many pseudo-random positions up to this bound.
 constexpr std::uint64_t random_position_bound = 50000000;
-constexpr std::size_t random_position_count = 50;
+constexpr TierValue<std::size_t> random_position_count{20, 50};
 
 // The positions next to the end of the built-in table that are compared with
-// the sieve, on each side.
-constexpr std::uint64_t position_window = 100;
+// the sieve, on each side. Each one steps through about 82,000 primes.
+constexpr TierValue<std::uint64_t> position_window{10, 100};
 
 constexpr std::uint64_t random_seed = 0x5EED00C0FFEE2026u;
 
@@ -213,10 +239,14 @@ std::string exception_thrown_by(Operation&& operation) {
 
 void check_published_values() {
     for (const PublishedValue& known : published_prime_counts) {
-        CHECK_EQUAL_AT(known.input, count_primes(known.input), known.answer);
+        if (known.input <= largest_quick_published_count.value()) {
+            CHECK_EQUAL_AT(known.input, count_primes(known.input), known.answer);
+        }
     }
     for (const PublishedValue& known : published_nth_primes) {
-        CHECK_EQUAL_AT(known.input, nth_prime(known.input), known.answer);
+        if (known.input <= largest_quick_published_position.value()) {
+            CHECK_EQUAL_AT(known.input, nth_prime(known.input), known.answer);
+        }
     }
 
     // The limits of the C++ interface are the limits of the C interface.
@@ -233,18 +263,19 @@ void check_counts_against_sieve(const std::vector<std::uint32_t>& counts) {
         CHECK_EQUAL_AT(x, count_primes(x), std::uint64_t{counts[static_cast<std::size_t>(x)]});
     };
 
-    for (std::uint64_t x = 0; x <= every_small_x_limit; ++x) {
+    for (std::uint64_t x = 0; x <= every_small_x_limit.value(); ++x) {
         check_x(x);
     }
     // Both sides of the built-in table limit, where the method changes.
-    for (std::uint64_t x = table_limit - table_window; x <= table_limit + table_window; ++x) {
+    const std::uint64_t window = table_window.value();
+    for (std::uint64_t x = table_limit - window; x <= table_limit + window; ++x) {
         check_x(x);
     }
-    for (std::uint64_t x = reference_limit - table_window; x <= reference_limit; ++x) {
+    for (std::uint64_t x = reference_limit - window; x <= reference_limit; ++x) {
         check_x(x);
     }
     test_support::RandomGenerator generator(random_seed);
-    for (std::size_t sample = 0; sample < random_small_x_count; ++sample) {
+    for (std::size_t sample = 0; sample < random_small_x_count.value(); ++sample) {
         check_x(generator.next_below(reference_limit + 1));
     }
 }
@@ -257,22 +288,24 @@ void check_counts_against_sieve(const std::vector<std::uint32_t>& counts) {
 /// divisible by 2, 3, or 5 are looked up; the primes 2, 3, and 5 are added
 /// separately.
 void check_counts_against_table() {
+    const std::uint64_t bound = random_count_bound.value();
     test_support::RandomGenerator generator(random_seed ^ 1u);
     std::vector<std::uint64_t> inputs;
-    for (std::size_t sample = 0; sample < random_count_samples; ++sample) {
+    for (std::size_t sample = 0; sample < random_count_samples.value(); ++sample) {
         if (sample % 4 == 0) {
-            inputs.push_back(generator.next_below(random_count_bound));
+            inputs.push_back(generator.next_below(bound));
         } else {
-            const unsigned bits = 1 + static_cast<unsigned>(generator.next_below(random_count_largest_bit_length));
-            inputs.push_back(generator.next_with_bits(bits) % random_count_bound);
+            const unsigned bits =
+                1 + static_cast<unsigned>(generator.next_below(random_count_largest_bit_length.value()));
+            inputs.push_back(generator.next_with_bits(bits) % bound);
         }
     }
-    inputs.push_back(random_count_bound - 1);
+    inputs.push_back(bound - 1);
     inputs.push_back(table_limit);
     inputs.push_back(table_limit - 1);
     std::sort(inputs.begin(), inputs.end());
 
-    const prime_capacitor::PrimeTable table(random_count_bound);
+    const prime_capacitor::PrimeTable table(bound);
     constexpr std::uint64_t residues[] = {1, 7, 11, 13, 17, 19, 23, 29};
     const auto primes_in_block_up_to = [&table, &residues](std::uint64_t block, std::uint64_t last_residue) {
         std::uint64_t count = 0;
@@ -352,7 +385,7 @@ void check_ranges_against_sieve(const std::vector<std::uint32_t>& counts) {
 
     // Pseudo-random ranges: half are short, half can reach across the whole sieve.
     test_support::RandomGenerator generator(random_seed ^ 2u);
-    for (std::size_t sample = 0; sample < random_range_count; ++sample) {
+    for (std::size_t sample = 0; sample < random_range_count.value(); ++sample) {
         const std::uint64_t low = generator.next_below(reference_limit + 1);
         const std::uint64_t longest = sample % 2 == 0 ? 1000 : reference_limit - low;
         const std::uint64_t high = std::min(reference_limit, low + generator.next_below(longest + 1));
@@ -384,7 +417,10 @@ void check_ranges_against_counts() {
     CHECK_EQUAL(count_primes_between(1, ten_million), primes_up_to_ten_million);
     CHECK_EQUAL(count_primes_between(2, ten_million), primes_up_to_ten_million);
     CHECK_EQUAL(count_primes_between(3, ten_million), primes_up_to_ten_million - 1);
-    CHECK_EQUAL(count_primes_between(0, 100000000u), std::uint64_t{5761455u});
+    // The range up to 10^7 already spans several segments of the sieve.
+    if (test_support::long_tier()) {
+        CHECK_EQUAL(count_primes_between(0, 100000000u), std::uint64_t{5761455u});
+    }
 }
 
 /// Compares count_primes_between with is_prime on every integer of a region,
@@ -412,10 +448,11 @@ void check_region_against_is_prime(std::uint64_t low, std::uint64_t high, std::s
 
 void check_ranges_against_is_prime() {
     check_region_against_is_prime(two_to_32 - half_width_near_powers, two_to_32 + half_width_near_powers, 200);
-    // Near 2^53 each call first collects the primes up to about 95 million,
-    // which takes about a tenth of a second, so few sub-ranges are checked.
-    check_region_against_is_prime(two_to_53 - half_width_near_powers, two_to_53 + half_width_near_powers, 2);
-    check_region_against_is_prime(two_to_63 - half_width_near_powers, two_to_63 + half_width_near_powers, 0);
+    check_region_against_is_prime(two_to_53 - half_width_near_powers, two_to_53 + half_width_near_powers,
+                                  sub_ranges_near_two_to_53.value());
+    if (test_support::long_tier()) {
+        check_region_against_is_prime(two_to_63 - half_width_near_powers, two_to_63 + half_width_near_powers, 0);
+    }
     // The last width_at_top integers below 2^64. The largest prime among them
     // is 18,446,744,073,709,551,557.
     check_region_against_is_prime(largest_value - width_at_top + 1, largest_value, 0);
@@ -449,11 +486,11 @@ void check_nth_prime(const std::vector<bool>& is_prime) {
     CHECK_EQUAL(nth_prime(primes_in_built_in_table + 1), first_prime_above_table);
     CHECK_EQUAL(nth_prime(primes_in_built_in_table + 2), *prime_capacitor::next_prime(first_prime_above_table));
 
-    for (std::uint64_t n = 1; n <= 2000; ++n) {
+    for (std::uint64_t n = 1; n <= every_small_position_limit.value(); ++n) {
         check_position(n);
     }
-    for (std::uint64_t n = primes_in_built_in_table - position_window; n <= primes_in_built_in_table + position_window;
-         ++n) {
+    const std::uint64_t window = position_window.value();
+    for (std::uint64_t n = primes_in_built_in_table - window; n <= primes_in_built_in_table + window; ++n) {
         check_position(n);
     }
     check_position(primes.size());
@@ -461,7 +498,7 @@ void check_nth_prime(const std::vector<bool>& is_prime) {
     // Pseudo-random positions up to random_position_bound. The result must be
     // prime, with exactly n primes up to it and n - 1 primes below it.
     test_support::RandomGenerator generator(random_seed ^ 3u);
-    for (std::size_t sample = 0; sample < random_position_count; ++sample) {
+    for (std::size_t sample = 0; sample < random_position_count.value(); ++sample) {
         const std::uint64_t n = 1 + generator.next_below(random_position_bound);
         const std::uint64_t p = nth_prime(n);
         CHECK_AT(n, prime_capacitor::is_prime(p));
@@ -517,6 +554,6 @@ void run_tests() {
 
 } // namespace
 
-int main() {
-    return test_support::run("test-prime-count", run_tests);
+int main(int argument_count, char** arguments) {
+    return test_support::run("test-prime-count", argument_count, arguments, run_tests);
 }

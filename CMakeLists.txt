@@ -41,6 +41,10 @@ else()
 endif()
 
 option(PRIME_CAPACITOR_BUILD_TESTS "Build the test programs" ${PRIME_CAPACITOR_IS_TOP_LEVEL})
+# The tests run a quick tier of checks by default, which suits every commit.
+# ON makes the tests that have a long tier run it instead. The long tier does
+# every quick check and adds the large sweeps; see tests/CMakeLists.txt.
+option(PRIME_CAPACITOR_LONG_TESTS "Run the long tier of the tests, with the large sweeps" OFF)
 option(PRIME_CAPACITOR_BUILD_BENCHMARKS "Build the benchmark program" ${PRIME_CAPACITOR_IS_TOP_LEVEL})
 option(PRIME_CAPACITOR_BUILD_TOOLS "Build the full verification tool" ${PRIME_CAPACITOR_IS_TOP_LEVEL})
 option(PRIME_CAPACITOR_BUILD_FUZZERS "Build the fuzz target (needs Clang with libFuzzer)" OFF)
@@ -118,6 +122,7 @@ add_library(prime-capacitor
     src/big-integer.cpp
     src/big-primality.cpp
     src/c-interface.cpp
+    src/ifma-arithmetic.cpp
     src/primality-tests.cpp
     src/prime-count.cpp
     src/prime-table.cpp

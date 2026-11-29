@@ -8,7 +8,8 @@ Summary: Arithmetic on numbers stored as arrays of 64-bit words, lowest word
          first: carries, comparison, small remainders, full squares, and
          Montgomery multiplication modulo a large odd number. On x86-64
          processors with the BMI2 and ADX features, the inner loops use MULX,
-         ADCX and ADOX.
+         ADCX and ADOX. Also holds the processor checks for those features and
+         for the AVX-512 IFMA kernels in ifma-arithmetic.cpp.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -40,12 +41,30 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 // only for x86-64 with GCC or Clang. It also needs 64-bit pointers, because it
 // addresses memory with 64-bit registers, so the x32 ABI (-mx32) leaves it
 // out. Defining PRIME_CAPACITOR_NO_ADX removes it, which lets the tests cover
-// the portable loops on any processor. PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY
-// removes it too, so that option runs only portable code: the portable
-// 64-by-64-bit product and the portable loops that use it.
+// the portable loops on any processor. On a processor with AVX-512 IFMA, the
+// bases after base 2 also need PRIME_CAPACITOR_NO_IFMA to run on those loops.
+// PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY removes it too, so that option runs
+// only portable code: the portable 64-by-64-bit product and the portable loops
+// that use it.
 #if defined(__x86_64__) && defined(__LP64__) && (defined(__GNUC__) || defined(__clang__)) && \
     !defined(PRIME_CAPACITOR_NO_ADX) && !defined(PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY)
 #  define PRIME_CAPACITOR_ADX_KERNEL 1
+#endif
+
+// The AVX-512 IFMA kernels in ifma-arithmetic.cpp are written with compiler
+// intrinsics inside functions that carry GCC-style target attributes, which
+// GCC and Clang support. They are built for the same targets as the ADX
+// kernel, x86-64 with 64-bit pointers, so the x32 ABI leaves them out too and
+// both kernels have the same set of supported builds. Defining
+// PRIME_CAPACITOR_NO_IFMA removes them, which lets the tests cover the ADX and
+// portable loops on a processor with IFMA. PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY
+// removes them too.
+// TODO: Build the IFMA kernels with the Microsoft compiler too. It has the
+// same intrinsics, but no target attributes, and it reads the processor
+// features with __cpuidex and _xgetbv instead of inline assembly.
+#if defined(__x86_64__) && defined(__LP64__) && (defined(__GNUC__) || defined(__clang__)) && \
+    !defined(PRIME_CAPACITOR_NO_IFMA) && !defined(PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY)
+#  define PRIME_CAPACITOR_IFMA_KERNEL 1
 #endif
 
 namespace prime_capacitor::detail {
@@ -137,9 +156,9 @@ inline std::uint32_t remainder_of_words(const Word* words, std::size_t count, st
     return static_cast<std::uint32_t>(remainder);
 }
 
-// ### Row Kernel for x86-64 with ADX ###
+// ### Processor Features on x86-64 ###
 
-#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+#if defined(PRIME_CAPACITOR_ADX_KERNEL) || defined(PRIME_CAPACITOR_IFMA_KERNEL)
 
 /// The four registers that the CPUID instruction writes.
 struct CpuidResult {
@@ -161,6 +180,62 @@ inline CpuidResult run_cpuid(unsigned leaf, unsigned subleaf) noexcept {
                      : "a"(leaf), "c"(subleaf));
     return result;
 }
+
+#endif // PRIME_CAPACITOR_ADX_KERNEL || PRIME_CAPACITOR_IFMA_KERNEL
+
+#if defined(PRIME_CAPACITOR_IFMA_KERNEL)
+
+/// True when the processor offers AVX-512F, AVX-512 IFMA, and AVX-512VL, and
+/// the operating system saves the vector registers that they use.
+///
+/// The processor features alone are not enough: an operating system that does
+/// not save the 512-bit registers on a thread switch would let one thread
+/// overwrite another thread's values. CPUID leaf 1 reports OSXSAVE when the
+/// operating system enables XGETBV, and XGETBV(0) returns the register states
+/// that it saves: bit 1 for SSE, bit 2 for AVX, and bits 5, 6, and 7 for the
+/// AVX-512 mask registers and the two halves of the 512-bit register file.
+/// XGETBV takes no written operands, so the line reads the same in AT&T and
+/// Intel syntax, as run_cpuid does.
+inline bool processor_has_ifma() noexcept {
+    if (run_cpuid(0, 0).eax < 7) {
+        return false;
+    }
+    const bool os_uses_xsave = (run_cpuid(1, 0).ecx & (1u << 27)) != 0;
+    if (!os_uses_xsave) {
+        return false; // XGETBV would fault, so it must not run.
+    }
+    unsigned saved_low = 0;
+    unsigned saved_high = 0;
+    __asm__ volatile("xgetbv" : "=a"(saved_low), "=d"(saved_high) : "c"(0u));
+    static_cast<void>(saved_high); // The states that the check needs are all in the low half.
+    const unsigned needed_states = (1u << 1) | (1u << 2) | (1u << 5) | (1u << 6) | (1u << 7);
+    if ((saved_low & needed_states) != needed_states) {
+        return false;
+    }
+    const unsigned ebx = run_cpuid(7, 0).ebx;
+    const bool has_avx512f = (ebx & (1u << 16)) != 0;
+    const bool has_avx512ifma = (ebx & (1u << 21)) != 0;
+    const bool has_avx512vl = (ebx & (1u << 31)) != 0;
+    return has_avx512f && has_avx512ifma && has_avx512vl;
+}
+
+#endif // PRIME_CAPACITOR_IFMA_KERNEL
+
+/// True when the IFMA kernels are built in and this processor can run them.
+/// The processor is checked once, on the first call. The C++ language makes
+/// that first check safe when several threads call at once.
+inline bool ifma_kernels_available() noexcept {
+#if defined(PRIME_CAPACITOR_IFMA_KERNEL)
+    static const bool available = processor_has_ifma();
+    return available;
+#else
+    return false;
+#endif
+}
+
+// ### Row Kernel for x86-64 with ADX ###
+
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
 
 /// True when the processor offers BMI2 (MULX) and ADX (ADCX and ADOX). The
 /// library is built for the baseline x86-64 instruction set, so this is
@@ -501,6 +576,21 @@ public:
         }
     }
 
+    /// Stores value mod n, where value has k + 1 words and is below 2n.
+    /// result has k words and may be the same array as value. The IFMA
+    /// kernels leave their results below 2n, and this gives the fully reduced
+    /// value that comparisons need.
+    void finish(const Word* value, Word* result) const noexcept {
+        const std::size_t k = size();
+        const bool reduce_once = value[k] != 0 || compare_words(value, modulus_.data(), k) >= 0;
+        for (std::size_t i = 0; i < k; ++i) {
+            result[i] = value[i];
+        }
+        if (reduce_once) {
+            subtract_words(result, modulus_.data(), k);
+        }
+    }
+
 private:
     /// Divides the 2k-word number in the scratch memory by R modulo n and
     /// stores the result. The number must be below n * R.
@@ -545,18 +635,6 @@ private:
             }
         }
         finish(product + k, result);
-    }
-
-    /// Stores value mod n, where value has k + 1 words and is below 2n.
-    void finish(const Word* value, Word* result) const noexcept {
-        const std::size_t k = size();
-        const bool reduce_once = value[k] != 0 || compare_words(value, modulus_.data(), k) >= 0;
-        for (std::size_t i = 0; i < k; ++i) {
-            result[i] = value[i];
-        }
-        if (reduce_once) {
-            subtract_words(result, modulus_.data(), k);
-        }
     }
 
     std::vector<Word> modulus_;

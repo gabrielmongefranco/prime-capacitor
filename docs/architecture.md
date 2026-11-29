@@ -11,7 +11,7 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../README.md)
 
-This page describes how version 0.4 of the C++ library is built: its parts, the
+This page describes how the C++ library is built: its parts, the
 path an input takes through them, and the reasons for the main design choices.
 It also states what the correctness of each answer rests on. It is for
 maintainers, reviewers, and anyone who wants to judge the answers.
@@ -28,7 +28,8 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Arithmetic | `src/montgomery.hpp`, `src/bit-operations.hpp` | Multiplication modulo n and the 128-bit product |
 | Small tables | `src/small-tables.hpp` | The primes below 4,096, the trial division constants, and the bitmap layout |
 | Large numbers | `include/prime-capacitor/big-integer.hpp`, `src/big-integer.cpp` | The `BigInteger` class: reading and writing decimal text, and simple arithmetic |
-| Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above, and the arithmetic on arrays of words |
+| Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above, the arithmetic on arrays of words, and the checks of the processor features |
+| IFMA arithmetic | `src/ifma-arithmetic.cpp`, `src/ifma-arithmetic.hpp` | Montgomery arithmetic that uses the AVX-512 IFMA instructions to test 8 bases at once, and the choice between it and the 64-bit arithmetic |
 | Special forms | `src/special-forms.cpp`, `src/special-forms.hpp` | The Lucas-Lehmer test for Mersenne numbers and Proth's theorem for Proth numbers |
 | Prime counts | `src/prime-count.cpp` | The count of primes up to x, the count in a range, and the n-th prime |
 
@@ -177,8 +178,8 @@ The test makes its list of prime bases in chunks, and holds each base and the
 limit as 64-bit values, so it stays exact at every size up to 131,072 bits.
 The number of bases grows almost as fast as the square of the bit count:
 41,816 at 1,024 bits and 543,589 at 4,096 bits. Above about 4,096 bits a prime
-takes hours, so the tests for special forms are the practical way to prove a
-prime that large.
+takes from many minutes to many hours, so the tests for special forms are the
+practical way to prove a prime that large.
 
 #### Tests for special forms
 
@@ -205,12 +206,16 @@ detecting the form can only send a number to the bounded-base test.
 The searches for the next and previous prime do not use these tests, because
 almost none of their candidates has a special form.
 
+#### Searches for large primes
+
 The searches sieve a range of odd candidates with every odd prime below 4,096.
 The range holds 4 times as many odd numbers as the number has bits, which is
 several times the average gap between primes of that size. The survivors are
 tested with base 2, and the first one that passes goes through the rest of the
 bounded-base test. Remainders by the sieve primes are computed once and then
 updated as the search moves to the next range.
+
+#### Speed of the large-number tests
 
 These choices make the large-number tests faster:
 
@@ -226,14 +231,18 @@ These choices make the large-number tests faster:
   2^64 instead of by the Montgomery constant. The extra factor is the same for
   every base of one number, and it equals a power of 2 that the base 2 test
   has already computed, so one multiplication at the end corrects it.
-- **Four bases side by side.** The squarings of four bases run in one loop, so
-  the processor can overlap their multiplications.
+- **Four bases side by side.** With the 64-bit arithmetic, the squarings of
+  four bases run in one loop, so the processor can overlap their
+  multiplications.
+- **Eight bases at once with AVX-512 IFMA.** On a processor with the AVX-512
+  IFMA (integer fused multiply-add) instructions, the bases after base 2 run in
+  groups of 8 instead, as the next section describes.
 - **Several threads, when the caller asks.** The functions for large numbers
-  take an optional thread count. Base 2 and the first group of four bases
-  always run on the calling thread, because nearly every composite number
-  fails there, so a composite number almost never starts a thread. The other
-  groups go to the threads one at a time from a shared counter, so a thread
-  that finishes early takes the next group. Each thread has its own copy of
+  take an optional thread count. Base 2 and the first group of bases, 4 bases
+  or 8 with IFMA, always run on the calling thread, because nearly every
+  composite number fails there, so a composite number almost never starts a
+  thread. The other groups go to the threads one at a time from a shared
+  counter, so a thread that finishes early takes the next group. Each thread has its own copy of
   the Montgomery constants and working memory. A thread that finds a failing
   base sets a flag, and the other threads stop before their next group. The
   answer is the same for every thread count, because n is prime only when
@@ -241,6 +250,50 @@ These choices make the large-number tests faster:
 
 The library uses no outside big-number package. Open decision 4 in the
 [plan for the exact library](exact-library-plan.md) explains why.
+
+#### Arithmetic with AVX-512 IFMA
+
+The IFMA instructions multiply 52-bit numbers in every 64-bit lane of a vector
+register at once. The library uses them only for the Miller-Rabin bases after
+base 2 in the bounded-base test.
+
+- **Layout.** Each of the 8 lanes of a 512-bit register holds the value for
+  one base, split into pieces of 52 bits. The modulus and the exponent are the
+  same in every lane. The values stay below twice the modulus during the
+  exponentiation. At the end the 64-bit code converts each result back to
+  64-bit words, reduces it below the modulus, and does the remaining
+  squarings and the comparisons with 1 and n - 1, so both kinds of arithmetic
+  end in the same code. The arrays that the IFMA code reads and writes as
+  whole registers, including the copies of the modulus, start on 64-byte
+  boundaries, so that no 512-bit load or store spans two cache lines.
+- **Choice at run time.** The library is built for the baseline x86-64
+  instruction set, so it checks the processor when it first needs the IFMA
+  code. The CPUID instruction must report AVX-512F, AVX-512 IFMA, and
+  AVX-512VL, and the XGETBV instruction must show that the operating system
+  saves the 512-bit registers when it switches between threads. If either
+  check fails, the bases run on the 64-bit arithmetic in groups of 4. The
+  result of the check is kept for the rest of the program.
+- **Builds that include it.** The IFMA code is built only with GCC or Clang for
+  x86-64 with 64-bit pointers, so the Microsoft compiler and the x32 ABI leave
+  it out. The macros `PRIME_CAPACITOR_NO_IFMA` and
+  `PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY` also leave it out. The
+  [usage page](usage.md) shows how to set them.
+- **Check against the 64-bit arithmetic.** For every number, the first group of
+  8 bases also runs on the 64-bit arithmetic, and the two results must agree
+  word for word. A difference throws `InternalError`. A defect that affects
+  every base, in the IFMA code, the compiler, or the processor, therefore stops
+  the test with an error instead of letting a composite number pass. The check
+  costs one group of bases, which is a small part of the time for a prime of
+  256 bits or more.
+- **Parts that do not use it.** Base 2 always runs on the 64-bit arithmetic,
+  so rejecting a composite number and the base 2 tests of search candidates
+  take the same time with or without IFMA. Numbers below 2^64, the tests for
+  Mersenne and Proth numbers, and the prime counts do not use it either. A
+  number of more than 53,194 bits uses the 64-bit arithmetic, because above
+  that size the sums of products in the IFMA code could exceed 64 bits.
+- **Speed.** On the test computer, primes of 128 to 2,048 bits were proven 5
+  to 6.4 times as fast with IFMA as without it. The
+  [benchmarks page](benchmarks.md#effect-of-ifma) has the table.
 
 ### Prime counts
 
@@ -303,6 +356,10 @@ tested. It is not a formal proof of the C++ code. The
 
 - The C++ functions that can fail throw exceptions. The C interface catches
   every exception and returns a status code.
+- `InternalError` means that the library found a defect in itself, such as a
+  search that passed the largest gap between 64-bit primes, or IFMA results
+  that differ from the 64-bit arithmetic. A correct build on a working
+  processor never throws it.
 - "Is prime" cannot fail and allocates no memory.
 - The library keeps no state that changes after the built-in table is built.
   The C++ language guarantees that the table is built once even if several

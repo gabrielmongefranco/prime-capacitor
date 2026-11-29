@@ -4,7 +4,8 @@
 # Created: 2026-11-28
 # Last Modified: 2026-11-29
 # Summary: Builds the full verification tool, which runs the long checks of the
-#          library, and registers a short run of it as a test.
+#          library, and registers a short run of it as a test, and a longer
+#          run when PRIME_CAPACITOR_LONG_TESTS is ON.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -49,20 +50,36 @@ set_target_properties(prime-capacitor-storage PROPERTIES CXX_EXTENSIONS OFF)
 
 ### Smoke Test ###
 
-# CMAKE_TESTING_ENABLED is set by enable_testing(), so the test is registered
-# only in builds that have tests. The short run uses small limits. It checks
-# that the tool runs and that its checks pass on a small range; the full checks
-# take minutes and are run by hand. --count applies to random, big-small, and
-# big-random. Values of up to 128 bits, Mersenne numbers up to 2^1279 - 1, and
-# Proth numbers k * 2^m + 1 with m up to 200 keep the large-number checks to a
-# few seconds in a Release build. The counts
-# check covers powers of ten up to 10^10 and two ranges: the last 100,000
-# integers below 2^64 and a range that starts at a pseudo-random 63-bit value.
-# Together they take a few seconds.
+# CMAKE_TESTING_ENABLED is set by enable_testing(), so the tests are
+# registered only in builds that have tests. The smoke test belongs to the
+# quick tier, which runs on every commit. It uses small limits to check that
+# the tool runs and that its checks pass on a small range, in under a second
+# in a Release build. --count applies to random, big-small, and big-random.
+# Values of up to 128 bits, Mersenne numbers up to 2^1279 - 1, and Proth
+# numbers k * 2^m + 1 with m up to 200 keep the large-number checks short.
+# The counts check is left out, because its first range, the last 100,000
+# integers below 2^64, takes about 4 seconds; test-prime-count covers those
+# integers in the quick tier.
 if(CMAKE_TESTING_ENABLED)
     add_test(NAME prime-capacitor-verify-smoke
-        COMMAND prime-capacitor-verify random bounded exhaustive big-small big-random mersenne proth counts
-            --limit 1000000 --count 100000 --bits 128 --maximum-exponent 1279 --maximum-proth-exponent 200
-            --maximum-power 10 --ranges 2)
+        COMMAND prime-capacitor-verify random bounded exhaustive big-small big-random mersenne proth
+            --limit 1000000 --count 20000 --bits 128 --maximum-exponent 1279 --maximum-proth-exponent 200)
     set_tests_properties(prime-capacitor-verify-smoke PROPERTIES TIMEOUT 300 LABELS "verify")
+endif()
+
+### Long Run ###
+
+# PRIME_CAPACITOR_LONG_TESTS adds a longer run to the long tier. It runs every
+# check that needs no download, with larger limits: the counts check covers
+# pi(10^k) up to 10^12, the 10^k-th prime up to 10^10, and 8 ranges of 100,000
+# integers, the first of them at the top of the 64-bit range. It takes about
+# 15 seconds in a Release build on four processors, and the counts check can
+# use up to about 1.6 GB of memory. The full checks, with the default limits,
+# take minutes and are run by hand.
+if(CMAKE_TESTING_ENABLED AND PRIME_CAPACITOR_LONG_TESTS)
+    add_test(NAME prime-capacitor-verify-long
+        COMMAND prime-capacitor-verify gaps random bounded exhaustive big-small big-random mersenne proth counts
+            --limit 100000000 --count 200000 --bits 256 --maximum-exponent 2281 --maximum-proth-exponent 400
+            --maximum-power 12 --ranges 8)
+    set_tests_properties(prime-capacitor-verify-long PROPERTIES TIMEOUT 3600 LABELS "verify;long")
 endif()

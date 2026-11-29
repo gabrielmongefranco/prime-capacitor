@@ -24,48 +24,96 @@ rests on.
 
 ### Automated tests
 
-These run with `ctest` in about 60 seconds in an optimized build with GCC 13.3
-on a 4-core cloud computer, one test at a time, measured on 2026-11-29. Most of
-that time is spent in `test-prime-count` and `test-big-vectors`, which take 17
-and 14 seconds, and in `test-threads`, which takes 8 seconds. The [usage page](usage.md) has the build commands.
+The tests run with `ctest`. By default each test runs its quick tier. With GCC
+13.3, in an optimized build on a 4-core cloud computer with the AVX-512 IFMA
+instructions, the quick tier took about 13 seconds, one test at a time,
+measured on 2026-11-29. Most of that time is spent in `test-prime-count`,
+which takes 6 seconds. No other test takes more than 1.4 seconds. The
+[usage page](usage.md) has the build commands.
 
-| Test | Coverage |
-|---|---|
-| `test-arithmetic` | The three multiplication paths, Montgomery arithmetic against a slow independent version, trial division constants, and the bitmap layout |
-| `test-datasets` | Every integer from 0 through 100,000, against the [datasets](datasets.md) |
-| `test-vectors` | All 7,133 test vectors below 2^64, in standard and strict mode, through C++ and C |
-| `test-big-vectors` | The 423 test vectors for large numbers. Rows of up to 320 bits get every check; larger rows get is prime and a sample of searches. |
-| `test-edge-values` | 0 through 3, values next to 2^32, 2^53, 2^63, and 2^64, the largest 64-bit prime, the gap of 1,550, and the end of the built-in table |
-| `test-prime-table` | Tables with 12 different limits against a simple sieve, prime counts, and the errors for limits that are too large |
-| `test-cross-check` | The fixed-base test, the bounded-base test, and the table against each other, and against a reference test written only for the tests |
-| `test-mersenne` | Every Mersenne number 2^p - 1 for p up to 128, and for p of 257, 521, and 607, against a Lucas-Lehmer test written for the tests; the primes next to each power of two from 2^21 to 2^64 |
-| `test-tricky-composites` | Composite numbers that fool weaker tests: numbers that pass every prime base up to 31, 37, or 41, Carmichael numbers, squares of primes, and products such as p(2p - 1). Each is proven composite by multiplying its factors back. |
-| `test-prime-count` | Prime counts and the n-th prime against published values up to 10^13 and the 10^11-th prime, against an independent sieve, and against `is_prime` on every number near 2^32, 2^53, 2^63, and the top of the 64-bit range |
-| `test-big-integer` | Reading and writing decimal text, arithmetic, and every kind of invalid input, including a ten-million-digit number that must be rejected quickly |
-| `test-special-forms` | The tests for Mersenne numbers and Proth numbers against the published lists of such primes, an independent Lucas-Lehmer test written with slow reference arithmetic, and the bounded-base test. It includes Fermat numbers, perfect squares, base-2 Fermat pseudoprimes of Proth form below and above 2^64, a Proth number that a small prime base divides, and numbers of neither form. It also checks the arithmetic modulo a Mersenne number where it wraps around. |
-| `test-threads` | The same answers for every thread count on primes, composite numbers, and strong pseudoprimes of 78 to 700 bits, through C++ and C, plus the checks of the thread count and searches near 2^512 with four threads. The bounded-base test also runs with only 4 to 12 bases at a time, so numbers of a few hundred bits reach the later chunks of bases and leave fewer groups of bases than threads. |
-| `test-size-limits` | The largest number of 131,072 bits is read, written, and tested, one bit more is refused, `from_decimal` still refuses 1,025 bits by default, and the C buffer holds the largest number in decimal |
-| `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers |
-| Smoke tests | Short runs of the benchmark program and of the verification tool |
+| Test | Coverage in the quick tier | Added by the long tier |
+|---|---|---|
+| `test-arithmetic` | The three multiplication paths, Montgomery arithmetic against a slow independent version, trial division constants, and the bitmap layout | No long tier |
+| `test-datasets` | Every integer from 0 through 100,000, against the [datasets](datasets.md) | No long tier |
+| `test-vectors` | All 7,133 test vectors below 2^64, in standard and strict mode, through C++ and C | No long tier |
+| `test-big-vectors` | The 423 test vectors for large numbers, except the 3 primes of 512 and 513 bits. Rows of up to 160 bits get every check, and searches run on rows of up to 256 bits. | Every check on rows of up to 320 bits, searches up to 512 bits, and the 3 primes of 512 and 513 bits |
+| `test-edge-values` | 0 through 3, values next to 2^32, 2^53, 2^63, and 2^64, the largest 64-bit prime, the gap of 1,550, and the end of the built-in table | No long tier |
+| `test-prime-table` | Tables with 11 different limits, up to 3,000,000, against a simple sieve, prime counts, and the errors for limits that are too large | A table with a limit of 10,000,019 |
+| `test-cross-check` | The fixed-base test, the bounded-base test, and the table against each other, and against a reference test written only for the tests: every integer below 300,000, every integer within 50,000 of 1,048,590 and of 2,000,000, and pseudo-random inputs of every bit length | Every integer below 2,000,000, more pseudo-random inputs, and more searches |
+| `test-mersenne` | Every Mersenne number 2^p - 1 for p up to 128, and for p of 257, 521, and 607, against a Lucas-Lehmer test written for the tests; the primes next to each power of two from 2^21 to 2^64 | No long tier |
+| `test-tricky-composites` | Composite numbers that fool weaker tests: numbers that pass every prime base up to 31, 37, or 41, Carmichael numbers, squares of primes, and products such as p(2p - 1). Each is proven composite by multiplying its factors back. | No long tier |
+| `test-prime-count` | Prime counts and the n-th prime against published values up to 10^11 and the 10^9-th prime, against an independent sieve, and against `is_prime` on every number near 2^32, 2^53, and the top of the 64-bit range | Published values up to 10^13 and the 10^11-th prime, the numbers near 2^63, and more x values, ranges, and positions |
+| `test-big-integer` | Reading and writing decimal text, arithmetic, and every kind of invalid input, including a ten-million-digit number that must be rejected quickly | No long tier |
+| `test-special-forms` | The tests for Mersenne numbers and Proth numbers against the published lists of such primes, an independent Lucas-Lehmer test written with slow reference arithmetic for exponents up to 700, and the bounded-base test on numbers of up to 256 bits. It includes Fermat numbers up to F12, perfect squares, base-2 Fermat pseudoprimes of Proth form below and above 2^64, a Proth number that a small prime base divides, and numbers of neither form. It also checks the arithmetic modulo a Mersenne number where it wraps around. | The Mersenne sweep up to 4,423 instead of 2,300, the reference Lucas-Lehmer test up to 1,300, the bounded-base comparison up to 500 bits, more Proth numbers, the full check of F13, and F14 |
+| `test-threads` | The same answers for every thread count on composite numbers and strong pseudoprimes of 78 to 701 bits and on primes of up to 521 bits, through C++ and C, plus the checks of the thread count and searches near 2^512 with four threads. The bounded-base test also runs with only 4 to 20 bases at a time, so numbers of a few hundred bits reach the later chunks of bases and leave fewer groups of bases than threads. | The primes next to 2^512, 2^607 - 1, and 2^700 - 1113, and larger primes for every thread count |
+| `test-ifma-arithmetic` | The AVX-512 IFMA code against the 64-bit arithmetic, step by step and for whole exponentiations, on moduli of 65 to 1,300 bits, at 4,200 bits, and at the largest size of 53,194 bits, including the edge values 0, n - 1, and 2n - 1. It also runs the bounded-base test with each kind of arithmetic forced, with several chunk sizes and thread counts. On a processor without IFMA it prints that the comparison was skipped. | Every modulus size up to 4,200 bits, and primes from the test vectors of up to 192 bits instead of 128 |
+| `test-size-limits` | The largest number of 131,072 bits is read, written, and tested, one bit more is refused, `from_decimal` still refuses 1,025 bits by default, and the C buffer holds the largest number in decimal | No long tier |
+| `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers | No long tier |
+| Smoke tests | Short runs of the benchmark program and of the verification tool | A longer run of the verification tool, `prime-capacitor-verify-long` |
 
-The continuous integration workflow runs the tests on every pull request in
-these configurations.
+#### Quick and long tiers
 
-- GCC and Clang on Ubuntu, the Microsoft compiler on Windows, and Apple Clang
-  on macOS, with compiler warnings treated as errors.
+The quick tier runs on every commit. It reaches every code path and keeps the
+known hard inputs: strong pseudoprimes, Carmichael numbers, values near 2^64,
+the edges of each table and chunk of bases, every thread count, and the special
+forms. It uses fewer or smaller inputs than the long tier. The long tier does
+every quick check and adds the large sweeps. It took about 54 seconds in the
+same optimized build.
+
+To run the long tier, configure the build with the option
+`PRIME_CAPACITOR_LONG_TESTS`, then build and test as usual:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPRIME_CAPACITOR_LONG_TESTS=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+In that build, the tests with a long tier carry the CTest label `long`, so
+`ctest --test-dir build -L long` runs only them. You can also run one test
+program by hand. With no argument it runs its quick tier, and with `--long` it
+runs its long tier, for example `build/bin/test-prime-count --long`.
+
+On 2026-11-29, a build with coverage counters showed that the quick tier runs
+the same lines of the library as the long tier, and takes every branch that the
+long tier takes.
+
+#### Continuous integration
+
+The continuous integration workflow runs the quick tier on every pull request
+and on every push to `main`, in these configurations:
+
+- GCC and Clang on Ubuntu, the Microsoft compiler on Windows as a static and as
+  a shared library, and Apple Clang on macOS, with compiler warnings treated as
+  errors.
 - GCC and Clang with the address and undefined-behavior sanitizers.
 - GCC with the portable 128-bit multiplication, which also leaves out the
-  MULX, ADCX, and ADOX loop.
+  MULX, ADCX, and ADOX loop and the AVX-512 IFMA code.
 - Clang with ThreadSanitizer, which looks for data races between threads.
-- GCC with `PRIME_CAPACITOR_NO_ADX`, so the portable large-number loops run
-  on processors that have the ADX feature.
+- GCC with `PRIME_CAPACITOR_NO_ADX` and `PRIME_CAPACITOR_NO_IFMA`, so the
+  portable large-number loops run for every base, even on processors that have
+  the ADX feature or IFMA.
 - GCC with `PRIME_CAPACITOR_ENABLE_THREADS=OFF`, a build without threads.
-- A 60-second run of the fuzz target with Clang and sanitizers.
-- A check that `data/test-vectors.csv` matches what its script produces.
+- GCC with `-m32`, a 32-bit x86 program.
+- A 60-second run of the fuzz target with Clang and sanitizers, and a run of
+  the standalone fuzz program.
+- A check that `data/test-vectors.csv` and `data/test-vectors-big.csv` match
+  what their scripts produce.
+
+The long tier runs every Sunday at 04:17 UTC, in an optimized GCC build and in
+a GCC build with the address and undefined-behavior sanitizers. A run started
+by hand from the Actions page of the repository runs every job, the long tier
+included. Whether a runner has the AVX-512 IFMA instructions depends on the
+computer that GitHub assigns, so the IFMA code is tested there only when the
+runner has them.
 
 As a check of the tests themselves, 27 defects were put into a scratch copy of
 the library, one at a time: 13 in the 64-bit code and 14 in the large-number
-code. Each one made at least one test fail.
+code. Each one made at least one test fail. That was done before the tests were
+split into tiers, and it has not been repeated with the quick tier. On
+2026-11-29, 14 defects were put into the IFMA code in the same way. The quick
+tier of `test-ifma-arithmetic` caught all of them: 13 with a failing check and
+1 with a check at compile time.
 
 ### Full verification
 
@@ -93,8 +141,8 @@ file.
 | Gap of 1,550 after 18,361,375,334,787,046,697, and a walk down the 100,000 largest 64-bit primes | `gaps` | No problem found. | 0.7 seconds |
 | Large-number functions against the 64-bit functions, on 2,002,048 values below 2^64 | `big-small` | No mismatch. | 1.3 seconds |
 | Composite answers for 2,000 pseudo-random large numbers of 65 to 256 bits, against independent arithmetic | `big-random` | No mismatch. All 1,955 composite answers were confirmed by a factor or a failed Miller-Rabin test. The 45 prime answers pass bases 2, 3, and 5, which checks them only in part. | 0.1 seconds |
-| Every Mersenne number 2^p - 1 with a prime p up to 4,423, against an independent Lucas-Lehmer test | `mersenne` | No mismatch in 602 exponents. Both tests found the 20 Mersenne primes in that range, which matches the published list. Measured with the version 0.4 code. | 4.7 seconds |
-| Every Proth number k * 2^m + 1 with an odd k below 256 and m up to 600, against an independent Proth test | `proth` | No mismatch in 76,031 numbers. Both found 1,454 primes, and the answers for k = 1 and k = 3 match the published lists. Every answer was proven. Measured with the version 0.4 code. | 0.6 seconds |
+| Every Mersenne number 2^p - 1 with a prime p up to 4,423, against an independent Lucas-Lehmer test | `mersenne` | No mismatch in 602 exponents. Both tests found the 20 Mersenne primes in that range, which matches the published list. | 4.7 seconds |
+| Every Proth number k * 2^m + 1 with an odd k below 256 and m up to 600, against an independent Proth test | `proth` | No mismatch in 76,031 numbers. Both found 1,454 primes, and the answers for k = 1 and k = 3 match the published lists. Every answer was proven. | 0.6 seconds |
 | Prime counts up to 10^k for k from 0 to 14 and the 10^k-th prime for k from 0 to 12, against published values, and 100 ranges of 100,000 numbers spread over the 64-bit range against `is_prime` | `counts` | No problem found. The ranges held 468,476 primes. | 18 seconds |
 | Every base-2 pseudoprime below 2^64 | `pseudoprimes --file` | All 118,968,378 numbers are reported composite. 31,894,014 of them are strong pseudoprimes, which matches the published count. | 44 seconds |
 
@@ -144,8 +192,8 @@ build/bin/prime-capacitor-benchmark
 
 The table shows nanoseconds (ns) per call for 64-bit numbers, on one core of a
 shared cloud computer with an Intel Xeon processor. The GCC 13 column was
-measured with version 0.4 and GCC 13.3 on 2026-11-29. The two Clang 18 columns
-were measured with version 0.1 and have not been measured again. The textbook
+measured with GCC 13.3 on 2026-11-29. The two Clang 18 columns were measured
+with the first release of the library and have not been measured again. The textbook
 column is a plain implementation of the same seven-base test, which is part of
 the benchmark program. Your numbers will differ.
 
@@ -166,8 +214,9 @@ the benchmark program. Your numbers will differ.
 | Next prime in strict mode, random 64-bit inputs | 21,400 ns | 42,377 ns | |
 
 The large-number section of the benchmark on the same computer. The GCC 13
-column was measured with version 0.4 and GCC 13.3 on 2026-11-29. The Clang 18
-column was measured with version 0.2 and has not been measured again.
+column was measured with GCC 13.3 on 2026-11-29, with the AVX-512 IFMA
+instructions in use for the prime inputs and searches. The Clang 18
+column was measured with an earlier release and has not been measured again.
 
 | Operation | Bits | GCC 13 | Clang 18 |
 |---|---|---|---|
@@ -175,27 +224,30 @@ column was measured with version 0.2 and has not been measured again.
 | Is prime, composite input | 256 | 2.3 microseconds | 2.9 microseconds |
 | Is prime, composite input | 512 | 5.8 microseconds | 9.2 microseconds |
 | Is prime, composite input | 1,024 | 43 microseconds | 78 microseconds |
-| Is prime, prime input | 128 | 3.4 ms | 5.3 ms |
-| Is prime, prime input | 256 | 33 ms | 76 ms |
-| Is prime, prime input | 512 | 0.495 s | 1.30 s |
-| Next prime | 128 | 3.4 ms | 5.7 ms |
-| Next prime | 256 | 34 ms | 72 ms |
-| Next prime | 512 | 0.488 s | 1.22 s |
-| Previous prime | 512 | 0.489 s | 1.23 s |
+| Is prime, prime input | 128 | 0.53 ms | 5.3 ms |
+| Is prime, prime input | 256 | 5.8 ms | 76 ms |
+| Is prime, prime input | 512 | 0.098 s | 1.30 s |
+| Next prime | 128 | 0.57 ms | 5.7 ms |
+| Next prime | 256 | 5.8 ms | 72 ms |
+| Next prime | 512 | 0.100 s | 1.22 s |
+| Previous prime | 512 | 0.103 s | 1.23 s |
 | Is prime, 2^521 - 1 | 521 | 33 microseconds | 1.31 s |
 | Is prime, 2^607 - 1 | 607 | 39 microseconds | 2.39 s |
 
-The Clang 18 column shows version 0.2, which used the bound `2 * ln(n)^2` and
-proved every large prime with the bounded-base test. Version 0.4 uses the bound
-`ln(n)^2`, which tries a little over half as many bases, and proves 2^521 - 1
+The Clang 18 column shows an earlier release, which used the bound
+`2 * ln(n)^2` and proved every large prime with the bounded-base test. The
+library now uses the bound `ln(n)^2`, which tries a little over half as many bases, and proves 2^521 - 1
 and 2^607 - 1 with the Lucas-Lehmer test instead. That is why the GCC 13 column
-is faster for primes. The benchmark also times 1,024-bit proofs, the same proofs
+is faster for primes. The IFMA instructions make the other prime rows of the
+GCC 13 column 5 to 6.4 times as fast. Without them, on the same computer, a
+128-bit prime took 3.4 ms, a 256-bit prime 33 ms, and a 512-bit prime 0.50 s.
+The benchmark also times 1,024-bit proofs, the same proofs
 with several threads, and larger Mersenne and Proth primes. The
 [benchmarks page](benchmarks.md) lists those times, and the
 [usage page](usage.md) lists the times for 384 to 2,048 bits.
 
-With a larger prime table whose limit is 2^32, measured with version 0.4 and
-GCC 13.3 on 2026-11-29:
+With a larger prime table whose limit is 2^32, measured with GCC 13.3 on
+2026-11-29:
 
 | Measurement | Result |
 |---|---|
@@ -207,8 +259,9 @@ GCC 13.3 on 2026-11-29:
 - Table lookup times are averages over a batch. A single lookup in a large
   table that is not in the processor cache is slower.
 - Strict mode was about 45 times slower than standard mode for a prime near
-  2^64 in version 0.1, which tried up to 546 bases. Version 0.4 tries up to 297,
-  and was about 25 times slower than standard mode on 2026-11-29.
+  2^64 in an earlier release, which tried up to 546 bases. The library now
+  tries up to 297, and was about 25 times slower than standard mode on
+  2026-11-29.
 - The library has not been compared with other prime libraries.
 
 ### Checks not done
@@ -218,7 +271,17 @@ GCC 13.3 on 2026-11-29:
 - No test of a table at the maximum limit of 2^40, which needs about 36.7 GB of
   memory.
 - No test that forces the out-of-memory and internal-error paths.
-- No build for a 32-bit or big-endian computer.
+- No build for a big-endian computer. Continuous integration builds and
+  tests a 32-bit x86 program with GCC only. Clang compiled every source file
+  for 32-bit x86 with warnings treated as errors, but no 32-bit Clang program
+  has been linked or run.
+- No continuous integration job builds with `PRIME_CAPACITOR_NO_IFMA` alone.
+  On a runner with IFMA, most tests send the later groups of bases to the IFMA
+  kernels. The MULX, ADCX, and ADOX loop still runs base 2, the check of the
+  first group of bases, and every group in the `test-ifma-arithmetic` runs
+  that force the 64-bit arithmetic.
+- The IFMA code has not been built with the Microsoft compiler, which leaves
+  it out.
 - No independent proof of random large primes inside the C++ tests. The test
   vectors for large numbers carry independent proofs, and the Mersenne and
   Proth checks use their own Lucas-Lehmer and Proth tests, but random large
@@ -226,8 +289,9 @@ GCC 13.3 on 2026-11-29:
 - No large prime above 4,423 bits is compared with an independent test by
   default. The `mersenne` check accepts exponents up to 19,937, which takes
   about 400 times as long, and `test-size-limits` tests a number of 131,072
-  bits. The bounded-base test of a prime above about 4,096 bits takes hours, so
-  no such prime has been proven with it.
+  bits. The largest prime proven with the bounded-base test so far has 2,048
+  bits. Above about 4,096 bits that test takes from many minutes to many hours
+  for a prime.
 - No independent review of the pseudoprime list or of the search for prime gaps
   below 2^64. The library relies on both as published.
 

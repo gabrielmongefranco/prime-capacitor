@@ -165,8 +165,11 @@ inline bool operator>=(const BigInteger& a, const BigInteger& b) noexcept { retu
 /// the fixed-base test is proven only below 2^64, so both modes give the same
 /// result there. A composite input is usually rejected after one Miller-Rabin
 /// test. A prime input needs every prime base up to ln(n)^2, so the time for a
-/// prime grows quickly with its size: about 0.5 seconds at 512 bits, 10
-/// seconds at 1,024 bits, and hours above about 4,096 bits.
+/// prime grows quickly with its size. On one core of a processor with the
+/// AVX-512 IFMA instructions, which the library uses when they are present, a
+/// prime takes about 0.1 seconds at 512 bits and 2 seconds at 1,024 bits.
+/// Without them it takes about 5 times as long. Above about 4,096 bits it
+/// takes from many minutes to many hours.
 ///
 /// Throws std::bad_alloc when memory runs out. Safe to use from several
 /// threads at once. It does not run in constant time.
