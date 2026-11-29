@@ -80,13 +80,10 @@ typedef pc_status (*search_function)(uint64_t n, uint64_t *result);
 /* ### Version And Status Text ### */
 
 static void test_version(void) {
-    char expected[64];
-    const int length = snprintf(expected, sizeof(expected), "%d.%d.%d", PRIME_CAPACITOR_VERSION_MAJOR,
-                                PRIME_CAPACITOR_VERSION_MINOR, PRIME_CAPACITOR_VERSION_PATCH);
-    CHECK(length > 0 && (size_t)length < sizeof(expected));
+    /* The build system passes the same version to the library and to this test. */
     CHECK(pc_version_string() != NULL);
     if (pc_version_string() != NULL) {
-        CHECK(strcmp(pc_version_string(), expected) == 0);
+        CHECK(strcmp(pc_version_string(), PRIME_CAPACITOR_TEST_EXPECTED_VERSION) == 0);
     }
     /* The text is owned by the library, so every call returns the same text. */
     CHECK(pc_version_string() == pc_version_string());
