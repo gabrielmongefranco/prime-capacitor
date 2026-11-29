@@ -21,6 +21,8 @@ The guides below cover the library, the project plan, and the repository documen
   the larger prime table, and errors.
 - [Architecture of the C++ library](architecture.md): the parts of the library, the design
   choices, and the evidence behind each answer.
+- [Benchmarks](benchmarks.md): time to find and prove primes by size, with room for
+  factoring results.
 - [Verification and benchmarks](verification.md): the checks behind the library, the
   commands that repeat them, and measured speed.
 - [Roadmap](roadmap.md): the four work areas, their order, and their status.
