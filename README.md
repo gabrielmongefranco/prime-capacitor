@@ -45,8 +45,9 @@ Planned work, in four areas:
 
 ## Quick Start Guide
 
-Version 0.1 is a C++17 library with a C interface. It answers the three questions for
-unsigned 64-bit integers and has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
+Version 0.2 is a C++17 library with a C interface. It answers the three questions for
+unsigned 64-bit integers and for larger numbers of up to 4,096 bits, and it has no
+dependencies. You need a C++17 compiler and CMake 3.16 or later.
 
 Build the library and run its tests:
 
@@ -64,14 +65,36 @@ Call it from C++:
 bool answer = prime_capacitor::is_prime(97);        // true
 auto next = prime_capacitor::next_prime(7);         // 11
 auto previous = prime_capacitor::previous_prime(7); // 5
+
+auto large = prime_capacitor::BigInteger::from_decimal("340282366920938463463374607431768211456");
+auto next_large = prime_capacitor::next_prime(large);  // 2^128 + 51
 ```
 
 
 
+## Benchmarks
+
+```mermaid
+xychart-beta
+    title "Seconds to prove that a number is prime"
+    x-axis "Size of the number in bits" [256, 384, 512, 768, 1024]
+    y-axis "Seconds" 0 --> 30
+    bar [0.077, 0.39, 1.4, 8.2, 29]
+```
+
+Proving that a number is prime takes 0.077 seconds at 256 bits, 0.39 at 384, 1.4
+at 512, 8.2 at 768, and 29 at 1,024, on one core of a cloud computer. Rejecting a
+composite number takes under a tenth of a millisecond at every size, and a 64-bit
+number takes about a microsecond. The library proves primes but does not factor
+numbers, so it does not make RSA keys easier to break. See the
+[benchmarks page](./docs/benchmarks.md) for every table, including room for the
+planned factoring functions.
+
 ## Documentation
 
 + See the [documentation index](./docs/README.md) for all pages: [usage](./docs/usage.md),
-  [architecture](./docs/architecture.md), [verification and benchmarks](./docs/verification.md),
+  [architecture](./docs/architecture.md), [benchmarks](./docs/benchmarks.md),
+  [verification and benchmarks](./docs/verification.md),
   the [roadmap](./docs/roadmap.md), and the [plan for the exact library](./docs/exact-library-plan.md).
 
 

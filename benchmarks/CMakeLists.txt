@@ -2,7 +2,7 @@
 # benchmarks/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-28
+# Last Modified: 2026-11-29
 # Summary: Builds the benchmark program and registers a short run of it as a test.
 # Notes: See README file for documentation and full license information.
 #
@@ -30,8 +30,9 @@ set_target_properties(prime-capacitor-benchmark PROPERTIES CXX_EXTENSIONS OFF)
 
 # CMAKE_TESTING_ENABLED is set by enable_testing(), so the test is registered
 # only in builds that have tests. The quick run uses small batches. It checks
-# that the program runs and that the library agrees with the textbook test; its
-# timings are too short to quote.
+# that the program runs, that the library agrees with the textbook test, and
+# that the large-number rows give the expected answers; its timings are too
+# short to quote.
 if(CMAKE_TESTING_ENABLED)
     add_test(NAME prime-capacitor-benchmark-smoke COMMAND prime-capacitor-benchmark --quick)
     set_tests_properties(prime-capacitor-benchmark-smoke PROPERTIES TIMEOUT 120 LABELS "benchmark")

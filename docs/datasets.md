@@ -12,9 +12,10 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 These CSV files contain exact prime numbers and expected results. Two of them
-cover every integer from 0 through 100,000. The third holds the test vectors:
-chosen inputs up to 2^64 - 1 that every language version of the library must
-pass. Use the files to test primality and neighboring-prime searches.
+cover every integer from 0 through 100,000. The other two hold the test vectors:
+chosen inputs that every language version of the library must pass, one file for
+inputs below 2^64 and one for large numbers. Use the files to test primality and
+neighboring-prime searches.
 
 ### Files
 
@@ -68,7 +69,51 @@ python3 tools/generate-test-vectors.py --check data/test-vectors.csv
 
 The run takes about one minute.
 
-All three datasets are licensed under the
+### Test vectors for large numbers
+
+[test-vectors-big.csv](../data/test-vectors-big.csv) has 423 rows with the same
+five columns as `test-vectors.csv`. The values run from 2^64 - 64 to 2^607 - 1,
+so `previous-prime` is never blank and `next-prime` always fits within 4,096
+bits.
+
+| Category | Rows | Contents |
+|---|---|---|
+| `boundary-64-bit` | 129 | Every integer from 2^64 - 64 through 2^64 + 64 |
+| `powers-of-two` | 74 | Values next to powers of 2 from 2^65 to 2^512, and the nearest prime on each side |
+| `mersenne` | 8 | Numbers of the form 2^p - 1, such as the primes 2^521 - 1 and 2^607 - 1 and the composite 2^67 - 1 |
+| `constructed-prime` | 40 | Primes of 65 to 384 bits built together with a proof of primality |
+| `semiprime` | 40 | Products of two proven primes, and squares of primes |
+| `carmichael` | 10 | Carmichael numbers above 2^64 |
+| `strong-pseudoprime` | 10 | Composite numbers that pass the Miller-Rabin test for many bases |
+| `random` | 92 | Pseudo-random integers of 65 to 512 bits |
+| `random-prime` | 20 | Pseudo-random primes of 65 to 512 bits |
+
+The `strong-pseudoprime` rows are numbers that make weaker primality tests give
+the wrong answer. A test that tries only the first few prime bases calls them
+prime.
+
+- 318,665,857,834,031,151,167,461 passes every prime base from 2 to 37.
+- 3,317,044,064,679,887,385,961,981 passes every prime base from 2 to 41.
+- Three numbers of 186, 261, and 331 bits, built by the script, pass every prime
+  base from 2 up to 37, 53, and 73.
+
+The script [generate-big-test-vectors.py](../tools/generate-big-test-vectors.py)
+writes the file. Like the script for 64-bit values, it uses only the Python
+standard library and shares no code with the C++ library. Each prime is proven
+with the bounded-base test and also checked with a strong Lucas test, which is a
+different method. The constructed primes, the Mersenne primes, and the factors of
+the composite rows also carry a second proof, such as a Lucas-Lehmer test. Each
+composite value, and each number skipped by a search, is proven composite by a
+small factor or by a failed Miller-Rabin test. To confirm that the file matches
+what the script produces, run:
+
+```sh
+python3 tools/generate-big-test-vectors.py --check data/test-vectors-big.csv
+```
+
+The run takes about 5 minutes.
+
+All four datasets are licensed under the
 [GNU Free Documentation License v1.3 or later](https://www.gnu.org/licenses/fdl-1.3.html).
 
 [Back to project README](../README.md)

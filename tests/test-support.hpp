@@ -3,11 +3,11 @@ This file is part of Prime Capacitor
 test-support.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Shared helpers for the C++ test programs: check macros that count
          failures, a pseudo-random number generator that gives the same values
-         on every platform, slow reference arithmetic, and a reader for the
-         CSV datasets.
+         on every platform, slow reference arithmetic on one or several 64-bit
+         words, decimal conversions, and a reader for the CSV datasets.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -28,6 +28,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #ifndef PRIME_CAPACITOR_TEST_SUPPORT_HPP
 #define PRIME_CAPACITOR_TEST_SUPPORT_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -37,6 +38,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace test_support {
@@ -58,6 +60,15 @@ inline Counters& counters() noexcept {
 /// printed, so that the first message stays easy to find.
 inline constexpr std::uint64_t maximum_reported_failures = 25;
 
+/// True for a type with a to_decimal() member that returns text, such as
+/// prime_capacitor::BigInteger.
+template <typename Value, typename = void>
+struct has_to_decimal : std::false_type {};
+
+template <typename Value>
+struct has_to_decimal<Value, std::void_t<decltype(std::string(std::declval<const Value&>().to_decimal()))>>
+    : std::true_type {};
+
 /// Turns a value into text for a failure message.
 template <typename Value>
 std::string to_text(const Value& value) {
@@ -69,6 +80,8 @@ std::string to_text(const Value& value) {
         return std::to_string(value);
     } else if constexpr (std::is_convertible_v<Value, std::string>) {
         return "\"" + std::string(value) + "\"";
+    } else if constexpr (has_to_decimal<Value>::value) {
+        return value.to_decimal();
     } else {
         return "a value that cannot be shown as text";
     }
@@ -317,6 +330,152 @@ inline std::vector<bool> sieve_below(std::uint64_t limit) {
         }
     }
     return is_prime;
+}
+
+// ### Slow Reference Arithmetic On Several Words ###
+
+// A number of any size is held as 64-bit words, lowest word first, with no
+// zero word at the top, so zero has no words. The functions below share no
+// code with the library and use no 128-bit type: each product of two words is
+// built from four products of 32-bit halves.
+
+using ReferenceWords = std::vector<std::uint64_t>;
+
+/// Removes zero words from the top, so that every value has one form.
+inline void remove_top_zero_words(ReferenceWords& words) noexcept {
+    while (!words.empty() && words.back() == 0) {
+        words.pop_back();
+    }
+}
+
+/// The number of bits needed to write the value in binary. Zero needs 0 bits.
+inline std::size_t bit_length_of_words(const ReferenceWords& words) noexcept {
+    for (std::size_t index = words.size(); index-- > 0;) {
+        if (words[index] != 0) {
+            std::size_t bits = 0;
+            for (std::uint64_t word = words[index]; word != 0; word >>= 1) {
+                ++bits;
+            }
+            return index * 64 + bits;
+        }
+    }
+    return 0;
+}
+
+/// Adds value to words, starting at the word with this index and carrying
+/// upward. words must have room for the carry.
+inline void add_at_word(ReferenceWords& words, std::size_t index, std::uint64_t value) noexcept {
+    while (value != 0) {
+        words[index] += value;
+        value = words[index] < value ? 1 : 0;
+        ++index;
+    }
+}
+
+/// a + b.
+inline ReferenceWords add_words(const ReferenceWords& a, const ReferenceWords& b) {
+    ReferenceWords sum(std::max(a.size(), b.size()) + 1, 0);
+    for (std::size_t index = 0; index < a.size(); ++index) {
+        add_at_word(sum, index, a[index]);
+    }
+    for (std::size_t index = 0; index < b.size(); ++index) {
+        add_at_word(sum, index, b[index]);
+    }
+    remove_top_zero_words(sum);
+    return sum;
+}
+
+/// The full 128-bit product of two words, as a low and a high word.
+inline void multiply_two_words(std::uint64_t a, std::uint64_t b, std::uint64_t& low, std::uint64_t& high) noexcept {
+    const std::uint64_t mask = 0xFFFFFFFFu;
+    const std::uint64_t a_low = a & mask;
+    const std::uint64_t a_high = a >> 32;
+    const std::uint64_t b_low = b & mask;
+    const std::uint64_t b_high = b >> 32;
+    // Each partial product is below 2^64, and so is each sum below.
+    const std::uint64_t low_low = a_low * b_low;
+    const std::uint64_t low_high = a_low * b_high;
+    const std::uint64_t high_low = a_high * b_low;
+    const std::uint64_t high_high = a_high * b_high;
+    const std::uint64_t middle = (low_low >> 32) + (low_high & mask) + (high_low & mask);
+    low = (middle << 32) | (low_low & mask);
+    high = high_high + (low_high >> 32) + (high_low >> 32) + (middle >> 32);
+}
+
+/// a * b, by the method taught in school.
+inline ReferenceWords multiply_words(const ReferenceWords& a, const ReferenceWords& b) {
+    ReferenceWords product(a.size() + b.size() + 1, 0);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        for (std::size_t j = 0; j < b.size(); ++j) {
+            std::uint64_t low = 0;
+            std::uint64_t high = 0;
+            multiply_two_words(a[i], b[j], low, high);
+            add_at_word(product, i + j, low);
+            add_at_word(product, i + j + 1, high);
+        }
+    }
+    remove_top_zero_words(product);
+    return product;
+}
+
+// ### Reference Decimal Conversions ###
+
+// These work on 32-bit pieces and pieces of nine decimal digits, so every
+// intermediate value fits in 64 bits.
+
+/// Writes the value of words in decimal, with no leading zeros. The decimal
+/// number is held in pieces of nine digits; for each 32 bits of the value,
+/// from the top, it is multiplied by 2^32 and the 32 bits are added.
+inline std::string reference_decimal_from_words(const ReferenceWords& words) {
+    constexpr std::uint64_t piece_base = 1000000000u;
+    std::vector<std::uint64_t> pieces; // Lowest piece first.
+    for (std::size_t index = words.size(); index-- > 0;) {
+        for (const unsigned shift : {32u, 0u}) {
+            std::uint64_t carry = (words[index] >> shift) & 0xFFFFFFFFu;
+            for (std::uint64_t& piece : pieces) {
+                // piece is below 10^9 and carry below 2^33, so this stays below 2^63.
+                const std::uint64_t value = (piece << 32) + carry;
+                piece = value % piece_base;
+                carry = value / piece_base;
+            }
+            while (carry != 0) {
+                pieces.push_back(carry % piece_base);
+                carry /= piece_base;
+            }
+        }
+    }
+    if (pieces.empty()) {
+        return "0";
+    }
+    std::string text = std::to_string(pieces.back());
+    for (std::size_t index = pieces.size() - 1; index-- > 0;) {
+        const std::string digits = std::to_string(pieces[index]);
+        text += std::string(9 - digits.size(), '0') + digits;
+    }
+    return text;
+}
+
+/// Reads text of the digits 0 through 9 into words, by multiplying by 10 and
+/// adding each digit. The text must hold digits only.
+inline ReferenceWords reference_words_from_decimal(const std::string& digits) {
+    std::vector<std::uint32_t> pieces; // Lowest 32 bits first.
+    for (const char character : digits) {
+        std::uint64_t carry = static_cast<std::uint64_t>(character - '0');
+        for (std::uint32_t& piece : pieces) {
+            const std::uint64_t value = std::uint64_t{piece} * 10 + carry;
+            piece = static_cast<std::uint32_t>(value & 0xFFFFFFFFu);
+            carry = value >> 32;
+        }
+        if (carry != 0) {
+            pieces.push_back(static_cast<std::uint32_t>(carry));
+        }
+    }
+    ReferenceWords words((pieces.size() + 1) / 2, 0);
+    for (std::size_t index = 0; index < pieces.size(); ++index) {
+        words[index / 2] |= std::uint64_t{pieces[index]} << (32 * (index % 2));
+    }
+    remove_top_zero_words(words);
+    return words;
 }
 
 // ### Dataset Files ###

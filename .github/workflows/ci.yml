@@ -166,7 +166,7 @@ jobs:
 
   ### Check The Test Vector File ###
   test-vectors:
-    name: Test vector file is up to date
+    name: Test vector files are up to date
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -176,3 +176,5 @@ jobs:
           persist-credentials: false
       - name: Compare the file with freshly generated test vectors
         run: python3 tools/generate-test-vectors.py --check data/test-vectors.csv
+      - name: Compare the large-number file with freshly generated test vectors
+        run: python3 tools/generate-big-test-vectors.py --check data/test-vectors-big.csv

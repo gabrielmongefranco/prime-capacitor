@@ -12,13 +12,13 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 This page shows how to build the library and call it from C++ and from C. It
-covers the three operations, strict mode, the larger prime table, and the
-errors you can get. It is for developers who want to use version 0.1 in their
-own program.
+covers the three operations, strict mode, large numbers, the larger prime table,
+and the errors you can get. It is for developers who want to use the library in
+their own program.
 
 ### Requirements
 
-- A C++17 compiler. Version 0.1 is tested with GCC 13 and Clang 18 on Linux.
+- A C++17 compiler. The library is tested with GCC 13 and Clang 18 on Linux.
   The continuous integration workflow also builds with the Microsoft compiler
   and on macOS.
 - [CMake](https://cmake.org/) 3.16 or later.
@@ -127,11 +127,64 @@ Two more functions run one test directly and never use a prime table:
 `is_prime_fixed_base(n)` and `is_prime_bounded_base(n)`. They exist for testing
 and for comparing the two tests.
 
+### Large numbers
+
+The `BigInteger` class holds a non-negative integer of up to 4,096 bits, which is
+up to 1,234 decimal digits. The three operations accept it.
+
+```cpp
+using prime_capacitor::BigInteger;
+
+// 2^127 - 1, a known prime.
+BigInteger value = BigInteger::from_decimal("170141183460469231731687303715884105727");
+bool answer = prime_capacitor::is_prime(value);                    // true
+
+BigInteger next = prime_capacitor::next_prime(BigInteger::power_of_two(128));
+std::string text = next.to_decimal();  // "340282366920938463463374607431768211507"
+
+std::optional<BigInteger> previous = prime_capacitor::previous_prime(value);
+```
+
+- `BigInteger::from_decimal` reads digits 0 to 9 only, with no sign, spaces, or
+  separators. Other text throws `prime_capacitor::InvalidNumberError`.
+- `from_decimal` accepts at most 1,024 bits unless you pass a different maximum
+  as its second argument, up to 4,096. A larger number throws
+  `std::length_error`.
+- `power_of_two`, `plus`, and `minus` build inputs such as 2^100 + 7.
+- Numbers below 2^64 give the same answers as the 64-bit functions, and strict
+  mode works the same way for them.
+- Numbers of 2^64 and above always use the bounded-base test, because the
+  fixed-base test is proven only below 2^64. Standard and strict mode give the
+  same result there.
+
+#### Time by size
+
+A composite number is usually rejected after one test, in well under a
+millisecond. A prime takes much longer, because every base up to `2 * ln(n)^2`
+must be tried. The next and previous prime cost about the same as one prime,
+because the search ends with one. These times come from one core of a shared
+cloud computer with GCC 13.
+
+| Size of the number | Is prime, prime input | Is prime, composite input | Next prime |
+|---|---|---|---|
+| 128 bits | 6 ms | under 0.1 ms | 6 ms |
+| 256 bits | 72 ms | under 0.1 ms | 73 ms |
+| 384 bits | 0.39 s | under 0.1 ms | 0.38 s |
+| 512 bits | 1.3 s | under 0.1 ms | 1.3 s |
+| 768 bits | 8.2 s | under 0.1 ms | 8.1 s |
+| 1,024 bits | 29 s | under 0.1 ms | 29 s |
+
+Doubling the size of a prime makes it take about 20 times as long. By that rule
+a 2,048-bit prime would take about 10 minutes and a 4,096-bit prime several
+hours. Those two sizes were not measured. That is
+the reason for the default maximum. If your program reads numbers from untrusted
+users, keep the maximum as small as your purpose allows.
+
 ### Larger prime table
 
 The built-in prime table covers inputs below 1,048,590. It is built in memory
 the first time you call the library, which took about 0.14 milliseconds in
-the measurements for version 0.1. If you
+our measurements. If you
 ask about many numbers in a wider range, create a larger table. Inputs below
 its table limit are then answered by a lookup.
 
@@ -191,6 +244,20 @@ int main(void) {
 }
 ```
 
+For large numbers, pass the digits with their length and the largest number of
+bits you accept. The searches write a decimal result with a closing null
+character into your buffer. A buffer of `PC_DECIMAL_BUFFER_SIZE` characters
+always suffices.
+
+```c
+const char *digits = "170141183460469231731687303715884105727";
+bool prime = false;
+pc_status status = pc_is_prime_decimal(digits, strlen(digits), 256, &prime);
+
+char next[PC_DECIMAL_BUFFER_SIZE];
+status = pc_next_prime_decimal(digits, strlen(digits), 256, next, sizeof(next));
+```
+
 Link a C program with the C++ runtime as well, because the library is written
 in C++. With GCC, link with `g++` or add `-lstdc++`.
 
@@ -200,6 +267,7 @@ in C++. With GCC, link with `g++` or add `-lstdc++`.
 | `pc_is_prime_strict_u64`, `pc_next_prime_strict_u64`, `pc_prev_prime_strict_u64` | The three operations in strict mode |
 | `pc_table_create`, `pc_table_destroy`, `pc_table_limit` | Create and free a larger prime table, and read its limit |
 | `pc_table_is_prime_u64`, `pc_table_next_prime_u64`, `pc_table_prev_prime_u64` | The three operations with a larger table |
+| `pc_is_prime_decimal`, `pc_next_prime_decimal`, `pc_prev_prime_decimal` | The three operations for large numbers given as decimal text |
 | `pc_status_message` | A sentence that explains a status |
 | `pc_version_string` | The version of the library that the program is linked with, as text |
 
@@ -213,6 +281,9 @@ in C++. With GCC, link with `g++` or add `-lstdc++`.
 | `PC_LIMIT_TOO_LARGE` | The table limit is above 2^40, or too large for the address space of a 32-bit program. | Use a smaller limit. |
 | `PC_OUT_OF_MEMORY` | The memory for the table could not be allocated. | Use a smaller limit or free memory. |
 | `PC_INTERNAL_ERROR` | The library found a defect in itself. | Report it as a GitHub issue with the input. |
+| `PC_INVALID_NUMBER` | The text is not a decimal integer. | Pass only the digits 0 to 9, with no sign, spaces, or separators. |
+| `PC_NUMBER_TOO_LARGE` | The number has more bits than the maximum you passed, or the next prime has more than 4,096 bits. | Use a smaller number, or a larger maximum if your program allows it. |
+| `PC_BUFFER_TOO_SMALL` | The result does not fit in your buffer. | Pass a buffer of `PC_DECIMAL_BUFFER_SIZE` characters. |
 
 A result variable is changed only when the status is `PC_OK`.
 
@@ -228,8 +299,8 @@ table while another thread is using it.
 
 ### Limits
 
-- Inputs are unsigned 64-bit integers. Larger integers are planned and not
-  available in version 0.1.
+- Inputs are unsigned 64-bit integers or large numbers of up to 4,096 bits.
+  Negative numbers are not accepted as large numbers.
 - The code does not run in constant time. Do not use it on numbers that must
   stay secret, such as cryptographic keys.
 - The library reads no files, writes no files, and uses no network.

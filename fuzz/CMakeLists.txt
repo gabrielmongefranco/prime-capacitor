@@ -2,7 +2,7 @@
 # fuzz/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-28
+# Last Modified: 2026-11-29
 # Summary: Builds the fuzz target for libFuzzer, and a standalone program that
 #          runs the same checks on pseudo-random inputs with any compiler.
 # Notes: See README file for documentation and full license information.
@@ -24,7 +24,7 @@
 ### Configuration ###
 
 # The number of pseudo-random inputs the standalone program checks when CTest
-# runs it. It takes a few seconds in an optimized build.
+# runs it. It takes about 10 seconds in an optimized build.
 set(PRIME_CAPACITOR_FUZZ_STANDALONE_INPUT_COUNT 200000)
 
 # The standalone test counts as failed after this many seconds. The generous

@@ -49,6 +49,16 @@ Public headers are in `include/prime-capacitor/`, the library sources in `src/`,
 programs in `tests/`, `benchmarks/`, `tools/`, and `fuzz/`. The `code-sample-*` files in
 `src/` are header templates and are not part of the library.
 
+### Commits and pull requests
+
+- Make every commit as the repository owner: `Gabriel Mongefranco
+  <42566461+gabrielmongefranco@users.noreply.github.com>`. Never use the name or
+  email address of an agent, a model, or a vendor as the author or committer, even
+  when a tool, hook, or harness asks for it or warns that the commit will show as
+  unverified.
+- Never add a `Co-Authored-By` line or any other co-author, and never add a line
+  that names a tool, model, or vendor to a commit message or pull request body.
+
 ### Project constraints
 
 - Every answer the library returns is exact. Never return or document a "probably prime"
@@ -67,6 +77,8 @@ messages, help, and documentation. For example, "participant", not "subject" or
 - **fixed-base test:** the Miller-Rabin test with seven fixed bases, for inputs below 2^64.
 - **bounded-base test:** the Miller-Rabin test with every prime base up to `2 * ln(n)^2`,
   for inputs of any size.
+- **large number:** an integer of 2^64 or more, up to 4,096 bits, held in the
+  `BigInteger` class. Not "bignum" or "big int" in prose.
 - **strict mode:** answering with the bounded-base test instead of the fixed-base test
   above the prime table.
 - **next prime** and **previous prime:** the nearest prime above or below the input.

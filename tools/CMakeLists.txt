@@ -2,7 +2,7 @@
 # tools/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-28
+# Last Modified: 2026-11-29
 # Summary: Builds the full verification tool, which runs the long checks of the
 #          library, and registers a short run of it as a test.
 # Notes: See README file for documentation and full license information.
@@ -36,9 +36,12 @@ set_target_properties(prime-capacitor-verify PROPERTIES CXX_EXTENSIONS OFF)
 # CMAKE_TESTING_ENABLED is set by enable_testing(), so the test is registered
 # only in builds that have tests. The short run uses small limits. It checks
 # that the tool runs and that its checks pass on a small range; the full checks
-# take minutes and are run by hand.
+# take minutes and are run by hand. --count applies to random, big-small, and
+# big-random. Values of up to 128 bits and Mersenne numbers up to 2^607 - 1
+# keep the large-number checks to a few seconds in a Release build.
 if(CMAKE_TESTING_ENABLED)
     add_test(NAME prime-capacitor-verify-smoke
-        COMMAND prime-capacitor-verify random bounded exhaustive --limit 1000000 --count 100000)
+        COMMAND prime-capacitor-verify random bounded exhaustive big-small big-random mersenne
+            --limit 1000000 --count 100000 --bits 128 --maximum-exponent 607)
     set_tests_properties(prime-capacitor-verify-smoke PROPERTIES TIMEOUT 300 LABELS "verify")
 endif()

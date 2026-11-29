@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 primality-tests.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Internal interface of the two exact primality tests: the fixed-base
          test and the bounded-base test.
 Notes: See README file for documentation and full license information.
@@ -46,6 +46,14 @@ inline constexpr std::uint64_t three_base_limit = 4759123141u;
 /// rounded up, and the arithmetic uses whole numbers only, so no rounding
 /// error can make the bound too small.
 std::uint32_t bounded_base_limit(std::uint64_t n) noexcept;
+
+/// The largest prime base that the bounded-base test uses for a number with
+/// this many bits, computed as described for bounded_base_limit. It is exact
+/// in 64-bit arithmetic for every bit length up to 4,096 and well beyond.
+constexpr std::uint64_t bounded_base_limit_for_bit_length(std::uint64_t bits) noexcept {
+    // 2 * ln(2)^2 = 0.96090602783..., rounded up, as a fraction of one billion.
+    return bits * bits * 960906028u / 1000000000u;
+}
 
 /// The number of prime bases that the bounded-base test tries when n is an
 /// odd prime: the primes that are at most bounded_base_limit(n) and below n.

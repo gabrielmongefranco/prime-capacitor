@@ -3,10 +3,11 @@ This file is part of Prime Capacitor
 benchmark.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Benchmark program. It times is prime, next prime, and previous prime on
-         fixed batches of inputs, compares is prime with a textbook test, and
-         prints the timing table that the documentation quotes.
+         fixed batches of 64-bit inputs and of large numbers up to 1,024 bits,
+         compares is prime with a textbook test, and prints the timing tables
+         that the documentation quotes.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -77,6 +78,26 @@ constexpr BatchSizes full_batch_sizes{100000, 20000, 1000, 20000, 500, 5, 3};
 // noisy to quote.
 constexpr BatchSizes quick_batch_sizes{5000, 1000, 50, 1000, 25, 2, 1};
 
+/// The bit size of one large-number row and its number of inputs. A quick
+/// count of 0 leaves the row out of a quick run.
+struct LargeRowSize {
+    std::size_t bits;  // A multiple of 64.
+    std::size_t full_count;
+    std::size_t quick_count;
+};
+
+// Is prime rejects a large composite input in microseconds, but proving a
+// large input prime takes milliseconds at 128 bits and more than a second at
+// 512 bits. So the rows for primes and searches use few inputs and time a
+// single pass, and a quick run leaves out the 512-bit ones.
+constexpr LargeRowSize large_composite_rows[] = {{128, 2000, 200}, {256, 1000, 100}, {512, 100, 20}, {1024, 40, 10}};
+constexpr LargeRowSize large_prime_rows[] = {{128, 100, 1}, {256, 10, 1}, {512, 3, 0}};
+constexpr LargeRowSize large_search_rows[] = {{128, 100, 1}, {256, 10, 1}, {512, 3, 0}};
+
+// Exponents p of the Mersenne primes 2^p - 1 that are timed with one call
+// each. Each call takes seconds, so a quick run leaves them out.
+constexpr std::size_t large_mersenne_exponents[] = {521, 607};
+
 // Exit codes of the program.
 constexpr int exit_success = 0;
 constexpr int exit_failure = 1;      // A check failed or the program could not finish.
@@ -88,6 +109,11 @@ constexpr int calls_width = 8;
 constexpr int time_width = 18;
 constexpr int ratio_width = 8;
 constexpr int checksum_width = 22;
+
+// Column widths of the large-number table.
+constexpr int large_label_width = 42;
+constexpr int bits_width = 6;
+constexpr int duration_width = 20;
 
 // ### Input Generator ###
 
@@ -239,14 +265,14 @@ struct Measurement {
 /// operation takes one input and returns a 64-bit result. The results are added
 /// up and the sum is printed later, which stops the compiler from removing the
 /// calls. inputs must not be empty.
-template <typename Operation>
-Measurement measure(const std::vector<std::uint64_t>& inputs, int passes, Operation operation) {
+template <typename Input, typename Operation>
+Measurement measure(const std::vector<Input>& inputs, int passes, Operation operation) {
     Measurement measurement;
     measurement.best_nanoseconds_per_call = std::numeric_limits<double>::infinity();
     for (int pass = 0; pass < passes; ++pass) {
         std::uint64_t sum = 0;
         const Clock::time_point start = Clock::now();
-        for (const std::uint64_t input : inputs) {
+        for (const Input& input : inputs) {
             sum += operation(input);
         }
         const Clock::time_point end = Clock::now();
@@ -319,6 +345,45 @@ void print_row(const std::string& label, std::size_t calls, const Measurement& l
               << std::endl;  // Flushed so that each row appears as soon as it is measured.
 }
 
+/// Writes a time in the largest unit that keeps the number at 1 or more, such
+/// as "721 ns", "2.74 microseconds", "5.84 ms", or "1.33 s", with three
+/// significant digits.
+std::string format_duration(double nanoseconds) {
+    struct Unit {
+        double nanoseconds;
+        const char* name;
+    };
+    constexpr Unit units[] = {{1.0e9, "s"}, {1.0e6, "ms"}, {1.0e3, "microseconds"}, {1.0, "ns"}};
+    Unit unit = units[3];
+    for (const Unit& candidate : units) {
+        if (nanoseconds >= candidate.nanoseconds) {
+            unit = candidate;
+            break;
+        }
+    }
+    const double value = nanoseconds / unit.nanoseconds;
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(value < 10.0 ? 2 : value < 100.0 ? 1 : 0) << value << ' ' << unit.name;
+    return text.str();
+}
+
+void print_large_table_header() {
+    std::cout << std::left << std::setw(large_label_width) << "Operation" << std::right << std::setw(bits_width)
+              << "Bits" << std::setw(calls_width) << "Calls" << std::setw(duration_width) << "Time per call"
+              << std::setw(checksum_width) << "Checksum" << '\n';
+    std::cout << std::string(static_cast<std::size_t>(large_label_width + bits_width + calls_width + duration_width +
+                                                      checksum_width),
+                             '-')
+              << '\n';
+}
+
+void print_large_row(const std::string& label, std::size_t bits, std::size_t calls, const Measurement& measurement) {
+    std::cout << std::left << std::setw(large_label_width) << label << std::right << std::setw(bits_width) << bits
+              << std::setw(calls_width) << calls << std::setw(duration_width)
+              << format_duration(measurement.best_nanoseconds_per_call) << std::setw(checksum_width)
+              << measurement.checksum << std::endl;  // Flushed so that each row appears as soon as it is measured.
+}
+
 std::string compiler_description() {
     std::ostringstream text;
 #if defined(__clang__)
@@ -349,11 +414,18 @@ void print_help() {
                  "times a plain Miller-Rabin test on the same inputs for comparison. The program\n"
                  "also checks that the library and the textbook test give the same answers.\n"
                  "\n"
+                 "A second table times large numbers of 128 to 1,024 bits: random composites,\n"
+                 "primes, searches from random starts, and the Mersenne primes 2^521 - 1 and\n"
+                 "2^607 - 1. Proving a large number prime takes milliseconds to seconds, so the\n"
+                 "full run takes about half a minute.\n"
+                 "\n"
                  "Usage: prime-capacitor-benchmark [--quick] [--table-limit N] [--help]\n"
                  "\n"
                  "Options:\n"
                  "  --quick          Use small batches. The run takes about a second, and its\n"
-                 "                   timings are too noisy to quote.\n"
+                 "                   timings are too noisy to quote. It times a single call for\n"
+                 "                   each large prime and search row, and leaves out the 512-bit\n"
+                 "                   primes and searches and the Mersenne primes.\n"
                  "  --table-limit N  Also build a larger prime table for the integers below N and\n"
                  "                   time it. N is a whole number from 1 to "
               << prime_capacitor::maximum_table_limit
@@ -642,6 +714,203 @@ void run_table_section(std::uint64_t requested_limit, const BatchSizes& sizes) {
               std::nullopt);
 }
 
+// ### Large Numbers ###
+
+using prime_capacitor::BigInteger;
+
+/// The kinds of large-number row. Each kind has its own input generator.
+enum class LargeRowKind : std::uint64_t { composites = 1, primes = 2, searches = 3 };
+
+/// The seed for the inputs of one large-number row. Each row has its own
+/// generator, so a quick run uses the first inputs of the full batch.
+std::uint64_t large_row_seed(LargeRowKind kind, std::size_t bits) noexcept {
+    return input_seed ^ (static_cast<std::uint64_t>(kind) << 32) ^ static_cast<std::uint64_t>(bits);
+}
+
+/// A random odd number with exactly bits bits, made from 64-bit words of the
+/// generator. bits must be a positive multiple of 64.
+BigInteger random_odd_number(SplitMix64& generator, std::size_t bits) {
+    std::vector<std::uint64_t> words(bits / 64);
+    for (std::uint64_t& word : words) {
+        word = generator.next();
+    }
+    words.back() |= std::uint64_t{1} << 63;
+    words.front() |= 1u;
+    return BigInteger::from_words(std::move(words));
+}
+
+/// count random odd composite numbers with exactly bits bits. A random odd
+/// number that is prime is left out. Finding that out takes a full proof, so
+/// each prime among the candidates adds more than a second at 512 bits and
+/// tens of seconds at 1,024 bits, which is why the large composite batches
+/// stay small.
+std::vector<BigInteger> random_odd_composites(std::size_t bits, std::size_t count) {
+    SplitMix64 generator(large_row_seed(LargeRowKind::composites, bits));
+    std::vector<BigInteger> composites;
+    composites.reserve(count);
+    while (composites.size() < count) {
+        BigInteger candidate = random_odd_number(generator, bits);
+        if (!prime_capacitor::is_prime(candidate)) {
+            composites.push_back(std::move(candidate));
+        }
+    }
+    return composites;
+}
+
+/// count random starting points with exactly bits bits for one kind of row.
+std::vector<BigInteger> random_starts(LargeRowKind kind, std::size_t bits, std::size_t count) {
+    SplitMix64 generator(large_row_seed(kind, bits));
+    std::vector<BigInteger> starts;
+    starts.reserve(count);
+    for (std::size_t index = 0; index < count; ++index) {
+        starts.push_back(random_odd_number(generator, bits));
+    }
+    return starts;
+}
+
+/// The lowest 64 bits of a value. The search rows add these up as their checksum.
+std::uint64_t lowest_word(const BigInteger& value) noexcept {
+    return value.words().empty() ? 0 : value.words().front();
+}
+
+/// Throws DisagreementError for a large-number answer that cannot be right.
+[[noreturn]] void report_large_number_defect(const std::string& description) {
+    throw DisagreementError(description + " This is a defect in the library. Please report this message.");
+}
+
+/// Times is prime on a batch of large numbers. The checksum is the number of
+/// inputs called prime.
+Measurement measure_large_is_prime(const std::vector<BigInteger>& inputs, int passes) {
+    return measure(inputs, passes, [](const BigInteger& n) { return as_count(prime_capacitor::is_prime(n)); });
+}
+
+/// Times next prime on a batch of large starting points with one pass, prints
+/// the row, and checks that every result is above its start. The checksum is
+/// the sum of the lowest 64 bits of the results, wrapped at 2^64.
+void run_large_next_prime_row(std::size_t bits, const std::vector<BigInteger>& starts) {
+    const std::string label = "Next prime, random starts";
+    bool every_result_above = true;
+    const Measurement measurement = measure(starts, 1, [&every_result_above](const BigInteger& n) {
+        const BigInteger prime = prime_capacitor::next_prime(n);
+        every_result_above = every_result_above && prime > n;
+        return lowest_word(prime);
+    });
+    print_large_row(label, bits, starts.size(), measurement);
+    if (!every_result_above) {
+        report_large_number_defect("Next prime returned a value that is not above its start in the row \"" + label +
+                                   "\" at " + std::to_string(bits) + " bits.");
+    }
+}
+
+/// Times previous prime as run_large_next_prime_row does, and checks that
+/// every result is below its start.
+void run_large_previous_prime_row(std::size_t bits, const std::vector<BigInteger>& starts) {
+    const std::string label = "Previous prime, random starts";
+    bool every_result_below = true;
+    const Measurement measurement = measure(starts, 1, [&every_result_below](const BigInteger& n) {
+        const std::optional<BigInteger> prime = prime_capacitor::previous_prime(n);
+        every_result_below = every_result_below && prime && *prime < n;
+        return prime ? lowest_word(*prime) : 0;
+    });
+    print_large_row(label, bits, starts.size(), measurement);
+    if (!every_result_below) {
+        report_large_number_defect("Previous prime returned no value or a value that is not below its start in the "
+                                   "row \"" +
+                                   label + "\" at " + std::to_string(bits) + " bits.");
+    }
+}
+
+/// Times the large-number rows and prints their table.
+void run_large_number_section(bool quick, const BatchSizes& sizes) {
+    const auto count_for = [quick](const LargeRowSize& row) { return quick ? row.quick_count : row.full_count; };
+
+    // ### Describe The Rows ###
+
+    std::cout << "\nLarge numbers\n";
+    std::cout << "Inputs of 2^64 and above use the bounded-base test. Each composite row is the best of "
+              << sizes.library_passes << (sizes.library_passes == 1 ? " pass" : " passes")
+              << ".\nThe other rows time a single pass, because proving a number prime takes milliseconds to seconds.\n"
+                 "Checksum is the number of primes found for is prime, and the sum of the lowest 64 bits of\n"
+                 "the results for the searches, wrapped at 2^64.\n";
+    if (quick) {
+        std::cout << "This quick run times a single call for each prime and search row. It leaves out the 512-bit\n"
+                     "primes and searches and the Mersenne primes, because each of their calls takes a second or more.\n";
+    }
+    std::cout << '\n';
+    print_large_table_header();
+
+    // ### Time Is Prime On Composites ###
+
+    for (const LargeRowSize& row : large_composite_rows) {
+        const std::size_t count = count_for(row);
+        if (count == 0) {
+            continue;
+        }
+        const std::string label = "Is prime, random odd composites";
+        const std::vector<BigInteger> composites = random_odd_composites(row.bits, count);
+        const Measurement measurement = measure_large_is_prime(composites, sizes.library_passes);
+        print_large_row(label, row.bits, count, measurement);
+        if (measurement.checksum != 0) {
+            report_large_number_defect("Is prime called " + std::to_string(measurement.checksum) + " of the " +
+                                       std::to_string(count) + " inputs in the row \"" + label + "\" at " +
+                                       std::to_string(row.bits) +
+                                       " bits prime, although it called each of them composite when the inputs "
+                                       "were chosen.");
+        }
+    }
+
+    // ### Time Is Prime On Primes ###
+
+    for (const LargeRowSize& row : large_prime_rows) {
+        const std::size_t count = count_for(row);
+        if (count == 0) {
+            continue;
+        }
+        // The primes are found before the timing starts.
+        const std::string label = "Is prime, primes from random starts";
+        std::vector<BigInteger> primes = random_starts(LargeRowKind::primes, row.bits, count);
+        for (BigInteger& value : primes) {
+            value = prime_capacitor::next_prime(value);
+        }
+        const Measurement measurement = measure_large_is_prime(primes, 1);
+        print_large_row(label, row.bits, count, measurement);
+        if (measurement.checksum != count) {
+            report_large_number_defect("Is prime called " + std::to_string(count - measurement.checksum) + " of the " +
+                                       std::to_string(count) + " inputs in the row \"" + label + "\" at " +
+                                       std::to_string(row.bits) +
+                                       " bits composite, although next prime returned each of them as prime.");
+        }
+    }
+
+    // ### Time The Searches ###
+
+    for (const LargeRowSize& row : large_search_rows) {
+        if (count_for(row) != 0) {
+            run_large_next_prime_row(row.bits, random_starts(LargeRowKind::searches, row.bits, count_for(row)));
+        }
+    }
+    for (const LargeRowSize& row : large_search_rows) {
+        if (count_for(row) != 0) {
+            run_large_previous_prime_row(row.bits, random_starts(LargeRowKind::searches, row.bits, count_for(row)));
+        }
+    }
+
+    // ### Time The Mersenne Primes ###
+
+    if (quick) {
+        return;
+    }
+    for (const std::size_t exponent : large_mersenne_exponents) {
+        const std::string name = "2^" + std::to_string(exponent) + " - 1";
+        const std::vector<BigInteger> inputs{BigInteger::power_of_two(exponent).minus(1)};
+        const Measurement measurement = measure_large_is_prime(inputs, 1);
+        print_large_row("Is prime, " + name + " (a Mersenne prime)", exponent, inputs.size(), measurement);
+        if (measurement.checksum != 1) {
+            report_large_number_defect("Is prime called " + name + " composite, but it is a known Mersenne prime.");
+        }
+    }
+}
+
 int run(const Options& options) {
     const BatchSizes& sizes = options.quick ? quick_batch_sizes : full_batch_sizes;
 
@@ -662,11 +931,14 @@ int run(const Options& options) {
     // ### Run The Rows ###
 
     run_main_rows(sizes);
+    run_large_number_section(options.quick, sizes);
     if (options.table_limit) {
         run_table_section(*options.table_limit, sizes);
     }
 
     std::cout << "\nThe library and the textbook test agreed on every is prime input.\n";
+    std::cout << "Every large composite was called composite, every large prime was called prime, and every\n"
+                 "search result was on the correct side of its start.\n";
     std::cout << "Times vary with the processor and with the other work the computer is doing.\n";
     return exit_success;
 }

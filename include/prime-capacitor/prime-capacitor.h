@@ -3,9 +3,10 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: C interface of the exact library: is prime, next prime, and previous
-         prime for unsigned 64-bit integers, plus the optional larger prime table.
+         prime for unsigned 64-bit integers and for decimal numbers of up to
+         4,096 bits, plus the optional larger prime table.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -27,6 +28,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #define PRIME_CAPACITOR_PRIME_CAPACITOR_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -72,6 +74,19 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 #define PC_TABLE_MAX_LIMIT UINT64_C(1099511627776)
 
+/*
+ * The largest number of bits that the functions for large numbers accept:
+ * 4,096. A number of this size has up to 1,234 decimal digits.
+ */
+#define PC_BIG_INTEGER_MAX_BITS 4096
+
+/*
+ * A buffer of this many characters holds any result of the functions for
+ * large numbers: 1,234 digits for a 4,096-bit number plus the closing null
+ * character.
+ */
+#define PC_DECIMAL_BUFFER_SIZE 1235
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -83,7 +98,10 @@ typedef enum pc_status {
     PC_INVALID_ARGUMENT = 2, /* A required pointer was null. */
     PC_LIMIT_TOO_LARGE = 3,  /* The table limit is above PC_TABLE_MAX_LIMIT or does not fit in memory addressing. */
     PC_OUT_OF_MEMORY = 4,    /* The memory for a prime table could not be allocated. */
-    PC_INTERNAL_ERROR = 5    /* The library detected a defect in itself. Please report it. */
+    PC_INTERNAL_ERROR = 5,   /* The library detected a defect in itself. Please report it. */
+    PC_INVALID_NUMBER = 6,   /* The text is not a decimal integer. */
+    PC_NUMBER_TOO_LARGE = 7, /* The number has more bits than the caller's maximum allows. */
+    PC_BUFFER_TOO_SMALL = 8  /* The result does not fit in the buffer the caller gave. */
 } pc_status;
 
 /*
@@ -180,6 +198,42 @@ PRIME_CAPACITOR_API uint64_t pc_table_limit(const pc_table *table);
 PRIME_CAPACITOR_API bool pc_table_is_prime_u64(const pc_table *table, uint64_t n);
 PRIME_CAPACITOR_API pc_status pc_table_next_prime_u64(const pc_table *table, uint64_t n, uint64_t *result);
 PRIME_CAPACITOR_API pc_status pc_table_prev_prime_u64(const pc_table *table, uint64_t n, uint64_t *result);
+
+/*
+ * Large numbers. These functions take and return decimal text, so they work
+ * for numbers of any size up to PC_BIG_INTEGER_MAX_BITS bits. Inputs below
+ * 2^64 are answered as by the 64-bit functions. Inputs of 2^64 and above are
+ * proven prime with the bounded-base test, which takes much longer for a
+ * prime than for a composite number, and longer for a larger number.
+ *
+ * text and text_length give the digits 0 to 9, with no sign, spaces, or
+ * separators, and no closing null character is needed. Leading zeros are
+ * allowed. maximum_bits is the largest input size, from 1 to
+ * PC_BIG_INTEGER_MAX_BITS, that the caller accepts. A program that reads
+ * numbers from untrusted users should keep it as small as its purpose allows.
+ *
+ * The searches write the result as decimal text with a closing null
+ * character into buffer, which holds buffer_size characters. A buffer of
+ * PC_DECIMAL_BUFFER_SIZE characters always suffices.
+ *
+ * Every function returns PC_OK on success; PC_INVALID_ARGUMENT for a null
+ * pointer or a maximum_bits outside its range; PC_INVALID_NUMBER when the
+ * text is not a decimal integer; PC_NUMBER_TOO_LARGE when the input has more
+ * than maximum_bits bits, or the next prime more than PC_BIG_INTEGER_MAX_BITS
+ * bits; PC_BUFFER_TOO_SMALL when the result does not fit; and
+ * PC_OUT_OF_MEMORY when memory runs out. The output is changed only when the
+ * function returns PC_OK.
+ */
+PRIME_CAPACITOR_API pc_status pc_is_prime_decimal(const char *text, size_t text_length, size_t maximum_bits,
+                                                  bool *result);
+
+/* Writes the smallest prime greater than the input. */
+PRIME_CAPACITOR_API pc_status pc_next_prime_decimal(const char *text, size_t text_length, size_t maximum_bits,
+                                                    char *buffer, size_t buffer_size);
+
+/* Writes the largest prime less than the input. Returns PC_NO_RESULT when the input is 2 or less. */
+PRIME_CAPACITOR_API pc_status pc_prev_prime_decimal(const char *text, size_t text_length, size_t maximum_bits,
+                                                    char *buffer, size_t buffer_size);
 
 #ifdef __cplusplus
 } /* extern "C" */
