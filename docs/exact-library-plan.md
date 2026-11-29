@@ -17,10 +17,10 @@ covers the design, the evidence behind each answer, the milestones, and the
 decisions still open. It is for the people who will build and review the library.
 The [roadmap](roadmap.md) describes the other three work areas.
 
-> **Status:** version 0.1 of the C++ library is built. It covers inputs below 2^64,
-> which is milestones 2 to 4 for C++. Everything about big integers and about the
-> other languages is still planned. The section "Version 0.1" near the end lists
-> what exists.
+> **Status:** version 0.2 of the C++ library is built. It covers inputs below 2^64
+> and large numbers of up to 4,096 bits. The other languages and the reference
+> implementation are still planned. The section "Status of the C++ library" near
+> the end lists what exists.
 
 ### Goals
 
@@ -134,17 +134,19 @@ evidence, which is why this plan uses it as a second check.
 
 #### Big integers
 
-Big-integer support comes after the 64-bit work is finished and verified.
+Version 0.2 of the C++ library supports large numbers of up to 4,096 bits.
 
 - Python and JavaScript have big integers built in. C++ does not, so the core
-  needs a backend. Open decision 4 covers that choice.
+  has its own small implementation in `src/big-integer.cpp` and
+  `src/big-arithmetic.hpp`. Open decision 4 explains the choice.
+- Numbers below 2^64 that arrive as large numbers use the 64-bit code.
 - "Is prime" runs trial division and then the bounded-base test. Almost every
   composite number fails at the first base, so composites are rejected quickly.
-- "Next prime" sieves a window of candidates and tests the survivors with base 2.
-  The first survivor that passes then goes through the full bounded-base test. A
-  candidate that fails a later base is composite, and the search continues. Every
-  number skipped on the way is proven composite, either by the sieve or by a
-  failed test.
+- "Next prime" sieves a range of candidates with the odd primes below 4,096 and
+  tests the survivors with base 2. The first survivor that passes then goes
+  through the full bounded-base test. A candidate that fails a later base is
+  composite, and the search continues. Every number skipped on the way is proven
+  composite, either by the sieve or by a failed test.
 - The search always ends because primes are unbounded. For n of at least 3,
   set `x = n + 1`. There is a prime in the interval from x to
   `x + (22/25) * sqrt(x) * ln(x)`, including its endpoints, for every x of at least 4.
@@ -153,9 +155,13 @@ Big-integer support comes after the 64-bit work is finished and verified.
   Riemann hypothesis (RH) is true; the 2026 proof removes the condition.
   Observed gaps are much smaller than that limit.
 - Cost grows quickly with size, because both the number of bases and the cost of
-  each base grow. The plan includes a benchmark against an existing implementation
-  of elliptic curve primality proving (ECPP), so the documentation can say when
-  another tool is the better choice.
+  each base grow. A prime of 512 bits takes about 1.3 seconds and a prime of
+  1,024 bits about 30 seconds. The [usage page](usage.md) has the full table.
+- Callers choose a maximum input size, with a default of 1,024 bits, so that one
+  huge input cannot keep a service busy for hours.
+- The plan still includes a benchmark against an existing implementation of
+  elliptic curve primality proving (ECPP), so the documentation can say when
+  another tool is the better choice. That benchmark has not been run.
 
 #### Languages
 
@@ -251,24 +257,27 @@ the command that repeats them.
    the R and Lua versions, and write a usage page. Done when a new user can
    install each package and run the three operations by following the usage page.
 
-### Version 0.1
+### Status of the C++ library
 
-Version 0.1 is the C++ core for inputs below 2^64.
+Version 0.1 was the C++ core for inputs below 2^64. Version 0.2 adds large numbers
+of up to 4,096 bits.
 
-| Milestone | Status in version 0.1 |
+| Milestone | Status |
 |---|---|
-| 1. Reference implementation | Not started. It will live in its own repository. Until then, the script `tools/generate-test-vectors.py` produces the test vectors. It is independent of the C++ code and covers inputs below 2^64 only. |
-| 2. C++ core for inputs below 2^64 | Done. The tests pass with GCC, Clang, the Microsoft compiler, and Apple Clang, and with sanitizers on GCC and Clang. |
-| 3. Prime table and benchmarks | Done. |
-| 4. Full verification | Done. The [verification page](verification.md) lists the runs. |
-| 5 to 7 | Not started. |
+| 1. Reference implementation | Not started. It will live in its own repository. Until then, the scripts `tools/generate-test-vectors.py` and `tools/generate-big-test-vectors.py` produce the test vectors. They are independent of the C++ code. |
+| 2. C++ core for inputs below 2^64 | Done in version 0.1. The tests pass with GCC, Clang, the Microsoft compiler, and Apple Clang, and with sanitizers on GCC and Clang. |
+| 3. Prime table and benchmarks | Done in version 0.1. |
+| 4. Full verification | Done in version 0.1. The [verification page](verification.md) lists the runs. |
+| 5. JavaScript and Rust versions | Not started. |
+| 6. Big integers | Done for C++ in version 0.2, up to 4,096 bits. Not started for the other versions. The ECPP benchmark has not been run. |
+| 7. Packages and wrappers | Not started. |
 
 The other language versions will be separate repositories that reuse
 [the test vectors](datasets.md).
 
-Version 0.1 follows the recommendation for open decisions 1, 2, 3, and 6. The
-owner can still change them. Changing decision 1 would change the expected
-results in the test vectors.
+The C++ library follows the recommendation for open decisions 1, 2, 3, and 6, and
+the choice described under open decision 4. The owner can still change them.
+Changing decision 1 would change the expected results in the test vectors.
 
 ### Open decisions
 
@@ -283,8 +292,11 @@ Each item gives a recommendation. The project owner makes the final choice.
    simpler to call. A table object that the caller creates and frees is safer with
    threads and easier to test. Recommendation: a table object.
 4. **Big-integer backend for C++.** The choices are GMP as an optional dependency
-   or a small fixed-width implementation in this repository. Recommendation:
-   optional GMP, decided at milestone 6.
+   or a small implementation in this repository. The earlier recommendation was
+   optional GMP. Version 0.2 uses a small implementation in this repository
+   instead. It keeps the core free of dependencies, and it could be built and
+   tested on every platform in the continuous integration workflow. GMP is
+   still possible later as an optional, faster backend.
 5. **R and Lua.** Each can be a wrapper around the core or a native port.
    Recommendation: a wrapper for R, and a pure Lua port limited to 2^63 - 1 if its
    speed is acceptable. Decide at milestone 7.
@@ -303,9 +315,9 @@ Each item gives a recommendation. The project owner makes the final choice.
 ### Conclusion
 
 You now have the design, the evidence each answer rests on, and the order of the
-work. Version 0.1 covers the C++ core for inputs below 2^64. The next steps are
-the reference implementation and the other language versions, and then big
-integers.
+work. Version 0.2 covers the C++ core for inputs below 2^64 and large numbers of
+up to 4,096 bits. The next steps are the reference implementation and the other
+language versions.
 
 ### Additional resources
 

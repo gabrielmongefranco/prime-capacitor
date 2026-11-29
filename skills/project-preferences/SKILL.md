@@ -67,6 +67,8 @@ messages, help, and documentation. For example, "participant", not "subject" or
 - **fixed-base test:** the Miller-Rabin test with seven fixed bases, for inputs below 2^64.
 - **bounded-base test:** the Miller-Rabin test with every prime base up to `2 * ln(n)^2`,
   for inputs of any size.
+- **large number:** an integer of 2^64 or more, up to 4,096 bits, held in the
+  `BigInteger` class. Not "bignum" or "big int" in prose.
 - **strict mode:** answering with the bounded-base test instead of the fixed-base test
   above the prime table.
 - **next prime** and **previous prime:** the nearest prime above or below the input.

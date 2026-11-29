@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 primality-tests.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: The two exact primality tests for 64-bit integers: the fixed-base test
          and the bounded-base test. Both are Miller-Rabin tests that differ
          only in the bases they try.
@@ -47,12 +47,8 @@ constexpr std::uint64_t full_range_bases[6] = {325, 9375, 28178, 450775, 9780504
 // The bounded-base test runs this many bases side by side.
 constexpr std::size_t bounded_base_group = 8;
 
-// 2 * ln(2)^2 = 0.96090602783..., rounded up, as a fraction of one billion.
-constexpr std::uint64_t base_bound_numerator = 960906028;
-constexpr std::uint64_t base_bound_denominator = 1000000000;
-
 constexpr std::uint32_t bounded_base_limit_for_bits(std::uint64_t bits) noexcept {
-    return static_cast<std::uint32_t>(bits * bits * base_bound_numerator / base_bound_denominator);
+    return static_cast<std::uint32_t>(bounded_base_limit_for_bit_length(bits));
 }
 
 static_assert(bounded_base_limit_for_bits(64) < small_prime_limit,

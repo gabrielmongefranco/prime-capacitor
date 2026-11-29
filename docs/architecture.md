@@ -27,6 +27,8 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Primality tests | `src/primality-tests.cpp`, `src/primality-tests.hpp` | The fixed-base test and the bounded-base test |
 | Arithmetic | `src/montgomery.hpp`, `src/bit-operations.hpp` | Multiplication modulo n and the 128-bit product |
 | Small tables | `src/small-tables.hpp` | The primes below 4,096, the trial division constants, and the bitmap layout |
+| Large numbers | `include/prime-capacitor/big-integer.hpp`, `src/big-integer.cpp` | The `BigInteger` class: reading and writing decimal text, and simple arithmetic |
+| Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above |
 
 ### Path of an input
 
@@ -136,6 +138,43 @@ uses at most 546 bases, up to the prime 3,931.
 - **Trial division by multiplication.** A divisibility check by a small prime
   is one multiplication and one comparison.
 
+### Large numbers
+
+Numbers of up to 4,096 bits are stored as arrays of 64-bit words, lowest word
+first. Numbers below 2^64 go to the 64-bit code, so only numbers of 2^64 and
+above use the steps below.
+
+1. An even number is composite.
+2. Trial division by the odd primes below 1,024 rejects many composite numbers.
+3. A Miller-Rabin test with base 2 rejects nearly all the rest.
+4. A number that passes base 2 is tested with every other prime base up to
+   `2 * ln(n)^2`, computed from the bit length as for 64-bit numbers. If it
+   passes every base, it is prime. This is the bounded-base test, and the
+   fixed-base test is never used here, because its proof covers only numbers
+   below 2^64.
+
+The searches sieve a range of odd candidates with every odd prime below 4,096.
+The range holds 4 times as many odd numbers as the number has bits, which is
+several times the average gap between primes of that size. The survivors are
+tested with base 2, and the first one that passes goes through the rest of the
+bounded-base test. Remainders by the sieve primes are computed once and then
+updated as the search moves to the next range.
+
+Three choices make the large-number tests faster:
+
+- **Montgomery multiplication** on whole arrays of words, as for 64-bit numbers.
+  Squaring computes each cross product once and doubles the sum.
+- **Small bases.** Every base is below 2^32, so multiplying by the base costs one
+  pass over the words instead of a full multiplication. This step divides by
+  2^64 instead of by the Montgomery constant. The extra factor is the same for
+  every base of one number, and it equals a power of 2 that the base 2 test
+  has already computed, so one multiplication at the end corrects it.
+- **Four bases side by side.** The squarings of four bases run in one loop, so
+  the processor can overlap their multiplications.
+
+The library uses no outside big-number package. Open decision 4 in the
+[plan for the exact library](exact-library-plan.md) explains why.
+
 ### Three paths for the 128-bit product
 
 Standard C++17 has no 128-bit integer type, and the tests need the full product
@@ -156,8 +195,9 @@ The library never divides a 128-bit number.
 | Prime table | Below the table limit | The sieve of Eratosthenes, which has an elementary proof, and the tests of this implementation |
 | Trial division, and any failed Miller-Rabin base | Composite answers | Elementary arithmetic. A divisor or a failed base is a proof that the number is composite. |
 | Fixed-base test | Prime answers below 2^64 in standard mode | The list of every base-2 pseudoprime below 2^64, computed by Jan Feitsma and arranged by William Galway. The [verification page](verification.md) describes this project's own run against that list. |
-| Bounded-base test | Prime answers in strict mode | Bach's theorem and the 2026 proof of the generalized Riemann hypothesis |
-| Search limit of 1,550 | Both searches | An exhaustive search by others for prime gaps below 2^64 |
+| Bounded-base test | Prime answers in strict mode, and every prime answer of 2^64 and above | Bach's theorem and the 2026 proof of the generalized Riemann hypothesis |
+| Search limit of 1,550 | Both searches below 2^64 | An exhaustive search by others for prime gaps below 2^64 |
+| End of a large-number search | Searches above 2^64 | A prime always exists above any number. The 2019 bound by Carneiro, Milinovich, and Soundararajan, which no longer needs the Riemann hypothesis, says how far away it can be. |
 
 The search limit does not affect any answer. It only stops a search that would
 otherwise show a defect in the library by running too far.

@@ -45,8 +45,9 @@ Planned work, in four areas:
 
 ## Quick Start Guide
 
-Version 0.1 is a C++17 library with a C interface. It answers the three questions for
-unsigned 64-bit integers and has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
+Version 0.2 is a C++17 library with a C interface. It answers the three questions for
+unsigned 64-bit integers and for larger numbers of up to 4,096 bits, and it has no
+dependencies. You need a C++17 compiler and CMake 3.16 or later.
 
 Build the library and run its tests:
 
@@ -64,6 +65,9 @@ Call it from C++:
 bool answer = prime_capacitor::is_prime(97);        // true
 auto next = prime_capacitor::next_prime(7);         // 11
 auto previous = prime_capacitor::previous_prime(7); // 5
+
+auto large = prime_capacitor::BigInteger::from_decimal("340282366920938463463374607431768211456");
+auto next_large = prime_capacitor::next_prime(large);  // 2^128 + 51
 ```
 
 

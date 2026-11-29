@@ -16,7 +16,7 @@ each one, the order they come in, and how each one uses the 2026 proof of the
 Riemann hypothesis. It is for maintainers and contributors who want to know where
 the project is going.
 
-> **Status:** version 0.1 of the C++ library from work area 1 is built. Everything
+> **Status:** version 0.2 of the C++ library from work area 1 is built. Everything
 > else on this page is planned. Each section will be updated when its work area
 > produces something that can be checked.
 
@@ -24,7 +24,7 @@ the project is going.
 
 | Work area | Goal | Status |
 |---|---|---|
-| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | Version 0.1 of the C++ library is built for inputs below 2^64. See the [usage page](usage.md). Big integers and the other languages are planned in the [plan for the exact library](exact-library-plan.md). |
+| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | Version 0.2 of the C++ library is built for inputs below 2^64 and large numbers of up to 4,096 bits. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md). |
 | 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
 | 3. Prime database | Exact prime counts, "the k-th prime" queries, and compact storage of primes | Not started. Early measurements are on this page. |
 | 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
@@ -78,7 +78,8 @@ prime table for small inputs and deterministic primality tests for larger ones. 
 [plan for the exact library](exact-library-plan.md) has the design, the milestones,
 and the open decisions.
 
-Version 0.1 is a C++17 library with a C interface for inputs below 2^64. The
+Version 0.2 is a C++17 library with a C interface for inputs below 2^64 and for
+large numbers of up to 4,096 bits. The
 [usage page](usage.md) shows how to build and call it, the
 [architecture page](architecture.md) describes how it works, and the
 [verification and benchmarks page](verification.md) lists the checks and the

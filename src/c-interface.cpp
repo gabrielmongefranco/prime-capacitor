@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 c-interface.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: The C interface. Each function checks its arguments, calls the C++
          library, and turns every C++ exception into a status code.
 Notes: See README file for documentation and full license information.
@@ -25,7 +25,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "prime-capacitor/prime-capacitor.h"
 
+#include <cstring>
 #include <new>
+#include <string>
+#include <string_view>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -69,6 +72,60 @@ pc_status run_search(std::uint64_t* result, Search&& search) noexcept {
     }
 }
 
+/// Reads the input of a function for large numbers, or returns the status
+/// that explains why it cannot be read.
+pc_status read_decimal(const char* text, std::size_t text_length, std::size_t maximum_bits,
+                       prime_capacitor::BigInteger& value) noexcept {
+    if (text == nullptr || maximum_bits == 0 || maximum_bits > PC_BIG_INTEGER_MAX_BITS) {
+        return PC_INVALID_ARGUMENT;
+    }
+    try {
+        value = prime_capacitor::BigInteger::from_decimal(std::string_view(text, text_length), maximum_bits);
+        return PC_OK;
+    } catch (const prime_capacitor::InvalidNumberError&) {
+        return PC_INVALID_NUMBER;
+    } catch (const std::length_error&) {
+        return PC_NUMBER_TOO_LARGE;
+    } catch (const std::bad_alloc&) {
+        return PC_OUT_OF_MEMORY;
+    } catch (...) {
+        return PC_INTERNAL_ERROR;
+    }
+}
+
+/// Runs one search for large numbers and writes its result as decimal text.
+/// No exception leaves this function.
+template <typename Search>
+pc_status run_decimal_search(const char* text, std::size_t text_length, std::size_t maximum_bits, char* buffer,
+                             std::size_t buffer_size, Search&& search) noexcept {
+    if (buffer == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    prime_capacitor::BigInteger input;
+    const pc_status read_status = read_decimal(text, text_length, maximum_bits, input);
+    if (read_status != PC_OK) {
+        return read_status;
+    }
+    try {
+        const std::optional<prime_capacitor::BigInteger> found = std::forward<Search>(search)(input);
+        if (!found) {
+            return PC_NO_RESULT;
+        }
+        const std::string digits = found->to_decimal();
+        if (digits.size() + 1 > buffer_size) {
+            return PC_BUFFER_TOO_SMALL;
+        }
+        std::memcpy(buffer, digits.c_str(), digits.size() + 1);
+        return PC_OK;
+    } catch (const std::length_error&) {
+        return PC_NUMBER_TOO_LARGE;
+    } catch (const std::bad_alloc&) {
+        return PC_OUT_OF_MEMORY;
+    } catch (...) {
+        return PC_INTERNAL_ERROR;
+    }
+}
+
 } // namespace
 
 extern "C" {
@@ -92,6 +149,14 @@ const char* pc_status_message(pc_status status) {
     case PC_OUT_OF_MEMORY:
         return "There was not enough memory for the prime table. Use a smaller table limit, or free some memory "
                "and try again.";
+    case PC_INVALID_NUMBER:
+        return "The text is not a decimal integer. Use only the digits 0 to 9, with no sign, spaces, or separators.";
+    case PC_NUMBER_TOO_LARGE:
+        return "The number is too large. Use a number with no more bits than the maximum you passed, and at most "
+               "4,096 bits.";
+    case PC_BUFFER_TOO_SMALL:
+        return "The result does not fit in the buffer. Pass a buffer of at least PC_DECIMAL_BUFFER_SIZE (1,235) "
+               "characters.";
     case PC_INTERNAL_ERROR:
         return "Prime Capacitor found a defect in itself. Please report it at "
                "https://github.com/gabrielmongefranco/prime-capacitor/issues with the input that caused it.";
@@ -167,6 +232,38 @@ pc_status pc_table_prev_prime_u64(const pc_table* table, uint64_t n, uint64_t* r
         return pc_prev_prime_u64(n, result);
     }
     return run_search(result, [table, n] { return table->table.previous_prime(n); });
+}
+
+pc_status pc_is_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, bool* result) {
+    if (result == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    prime_capacitor::BigInteger input;
+    const pc_status read_status = read_decimal(text, text_length, maximum_bits, input);
+    if (read_status != PC_OK) {
+        return read_status;
+    }
+    try {
+        *result = prime_capacitor::is_prime(input);
+        return PC_OK;
+    } catch (const std::bad_alloc&) {
+        return PC_OUT_OF_MEMORY;
+    } catch (...) {
+        return PC_INTERNAL_ERROR;
+    }
+}
+
+pc_status pc_next_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, char* buffer,
+                                size_t buffer_size) {
+    return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size, [](const auto& input) {
+        return std::optional<prime_capacitor::BigInteger>(prime_capacitor::next_prime(input));
+    });
+}
+
+pc_status pc_prev_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, char* buffer,
+                                size_t buffer_size) {
+    return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size,
+                              [](const auto& input) { return prime_capacitor::previous_prime(input); });
 }
 
 } // extern "C"

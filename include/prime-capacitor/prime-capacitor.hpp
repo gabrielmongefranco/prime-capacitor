@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 prime-capacitor.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: C++17 interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers, plus the optional larger prime table.
 Notes: See README file for documentation and full license information.
@@ -164,5 +164,7 @@ private:
 };
 
 } // namespace prime_capacitor
+
+#include "big-integer.hpp"
 
 #endif // PRIME_CAPACITOR_PRIME_CAPACITOR_HPP
