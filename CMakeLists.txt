@@ -25,8 +25,8 @@ cmake_minimum_required(VERSION 3.16)
 
 # This is the one place that states the version number.
 project(PrimeCapacitor
-    VERSION 0.3.0
-    DESCRIPTION "Exact primality testing and neighboring-prime search for integers of up to 4,096 bits"
+    VERSION 0.4.0
+    DESCRIPTION "Exact primality testing and neighboring-prime search for integers of up to 131,072 bits"
     HOMEPAGE_URL "https://github.com/gabrielmongefranco/prime-capacitor"
     LANGUAGES C CXX)
 
@@ -47,6 +47,22 @@ option(PRIME_CAPACITOR_BUILD_FUZZERS "Build the fuzz target (needs Clang with li
 option(PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY "Use the portable 128-bit multiplication on every compiler" OFF)
 option(PRIME_CAPACITOR_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 set(PRIME_CAPACITOR_SANITIZERS "" CACHE STRING "Sanitizers to build with, such as address,undefined (GCC and Clang)")
+
+# Thread support lets the bounded-base test for large numbers spread its bases
+# over several threads when the caller asks for it. It is on by default where
+# CMake finds the system thread library.
+find_package(Threads)
+if(Threads_FOUND)
+    set(PRIME_CAPACITOR_THREADS_DEFAULT ON)
+else()
+    set(PRIME_CAPACITOR_THREADS_DEFAULT OFF)
+endif()
+option(PRIME_CAPACITOR_ENABLE_THREADS "Let the bounded-base test for large numbers use several threads"
+    ${PRIME_CAPACITOR_THREADS_DEFAULT})
+if(PRIME_CAPACITOR_ENABLE_THREADS AND NOT Threads_FOUND)
+    message(FATAL_ERROR "PRIME_CAPACITOR_ENABLE_THREADS is ON, but CMake found no thread library for this compiler. "
+        "Install the thread library, or set -DPRIME_CAPACITOR_ENABLE_THREADS=OFF to build without threads.")
+endif()
 
 if(PRIME_CAPACITOR_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     # An unoptimized build is many times slower, so default to an optimized one.
@@ -87,6 +103,15 @@ if(PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY)
     target_compile_definitions(prime-capacitor-build-settings INTERFACE PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY)
 endif()
 
+# Settings for every target that compiles the library sources: the library
+# itself, and the programs that build their own copy of the sources (the fuzz
+# target and the storage program). Each copy then behaves like the library.
+add_library(prime-capacitor-source-settings INTERFACE)
+if(PRIME_CAPACITOR_ENABLE_THREADS)
+    target_compile_definitions(prime-capacitor-source-settings INTERFACE PRIME_CAPACITOR_THREADS)
+    target_link_libraries(prime-capacitor-source-settings INTERFACE Threads::Threads)
+endif()
+
 ### Library ###
 
 add_library(prime-capacitor
@@ -96,7 +121,8 @@ add_library(prime-capacitor
     src/primality-tests.cpp
     src/prime-count.cpp
     src/prime-table.cpp
-    src/search.cpp)
+    src/search.cpp
+    src/special-forms.cpp)
 add_library(PrimeCapacitor::prime-capacitor ALIAS prime-capacitor)
 
 target_include_directories(prime-capacitor
@@ -109,7 +135,14 @@ target_compile_features(prime-capacitor PUBLIC cxx_std_17)
 # The library reports its version through pc_version_string.
 set_source_files_properties(src/c-interface.cpp PROPERTIES
     COMPILE_DEFINITIONS "PRIME_CAPACITOR_VERSION_TEXT=\"${PROJECT_VERSION}\"")
-target_link_libraries(prime-capacitor PRIVATE $<BUILD_INTERFACE:prime-capacitor-build-settings>)
+target_link_libraries(prime-capacitor PRIVATE
+    $<BUILD_INTERFACE:prime-capacitor-build-settings>
+    $<BUILD_INTERFACE:prime-capacitor-source-settings>)
+if(PRIME_CAPACITOR_ENABLE_THREADS)
+    # PUBLIC, so that a program that links the static library also links the
+    # thread library that the library needs.
+    target_link_libraries(prime-capacitor PUBLIC Threads::Threads)
+endif()
 set_target_properties(prime-capacitor PROPERTIES
     VERSION ${PROJECT_VERSION}
     SOVERSION ${PROJECT_VERSION_MAJOR}

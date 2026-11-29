@@ -128,6 +128,10 @@ pc_status run_decimal_search(const char* text, std::size_t text_length, std::siz
 
 } // namespace
 
+// The messages of pc_status_message state these two values.
+static_assert(PC_BIG_INTEGER_MAX_BITS == 131072, "update the bit count in the PC_NUMBER_TOO_LARGE message");
+static_assert(PC_DECIMAL_BUFFER_SIZE == 39458, "update the buffer size in the PC_BUFFER_TOO_SMALL message");
+
 extern "C" {
 
 const char* pc_version_string(void) {
@@ -142,7 +146,8 @@ const char* pc_status_message(pc_status status) {
         return "There is no answer that fits in 64 bits. No prime is below 2, and the next prime after "
                "18,446,744,073,709,551,557 needs more than 64 bits.";
     case PC_INVALID_ARGUMENT:
-        return "A required pointer was null. Pass the address of a variable that can receive the result.";
+        return "A required pointer was null, or an argument was outside its range. Pass the address of a variable "
+               "that can receive the result, and check the range of each argument in prime-capacitor.h.";
     case PC_LIMIT_TOO_LARGE:
         return "The table limit is too large. Use a limit of at most 1,099,511,627,776 (2^40). A 32-bit program "
                "needs a smaller limit, at most 128,849,018,850.";
@@ -153,9 +158,9 @@ const char* pc_status_message(pc_status status) {
         return "The text is not a decimal integer. Use only the digits 0 to 9, with no sign, spaces, or separators.";
     case PC_NUMBER_TOO_LARGE:
         return "The number is too large. Use a number with no more bits than the maximum you passed, and at most "
-               "4,096 bits.";
+               "131,072 bits.";
     case PC_BUFFER_TOO_SMALL:
-        return "The result does not fit in the buffer. Pass a buffer of at least PC_DECIMAL_BUFFER_SIZE (1,235) "
+        return "The result does not fit in the buffer. Pass a buffer of at least PC_DECIMAL_BUFFER_SIZE (39,458) "
                "characters.";
     case PC_INTERNAL_ERROR:
         return "Prime Capacitor found a defect in itself. Please report it at "
@@ -260,7 +265,22 @@ pc_status pc_nth_prime_u64(uint64_t n, uint64_t* result) {
 }
 
 pc_status pc_is_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, bool* result) {
-    if (result == nullptr) {
+    return pc_is_prime_decimal_threads(text, text_length, maximum_bits, 1, result);
+}
+
+pc_status pc_next_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, char* buffer,
+                                size_t buffer_size) {
+    return pc_next_prime_decimal_threads(text, text_length, maximum_bits, 1, buffer, buffer_size);
+}
+
+pc_status pc_prev_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, char* buffer,
+                                size_t buffer_size) {
+    return pc_prev_prime_decimal_threads(text, text_length, maximum_bits, 1, buffer, buffer_size);
+}
+
+pc_status pc_is_prime_decimal_threads(const char* text, size_t text_length, size_t maximum_bits,
+                                      unsigned thread_count, bool* result) {
+    if (result == nullptr || thread_count > PC_MAX_THREAD_COUNT) {
         return PC_INVALID_ARGUMENT;
     }
     prime_capacitor::BigInteger input;
@@ -269,7 +289,7 @@ pc_status pc_is_prime_decimal(const char* text, size_t text_length, size_t maxim
         return read_status;
     }
     try {
-        *result = prime_capacitor::is_prime(input);
+        *result = prime_capacitor::is_prime(input, prime_capacitor::Mode::standard, thread_count);
         return PC_OK;
     } catch (const std::bad_alloc&) {
         return PC_OUT_OF_MEMORY;
@@ -278,17 +298,33 @@ pc_status pc_is_prime_decimal(const char* text, size_t text_length, size_t maxim
     }
 }
 
-pc_status pc_next_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, char* buffer,
-                                size_t buffer_size) {
-    return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size, [](const auto& input) {
-        return std::optional<prime_capacitor::BigInteger>(prime_capacitor::next_prime(input));
+pc_status pc_next_prime_decimal_threads(const char* text, size_t text_length, size_t maximum_bits,
+                                        unsigned thread_count, char* buffer, size_t buffer_size) {
+    if (thread_count > PC_MAX_THREAD_COUNT) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size, [thread_count](const auto& input) {
+        return std::optional<prime_capacitor::BigInteger>(
+            prime_capacitor::next_prime(input, prime_capacitor::Mode::standard, thread_count));
     });
 }
 
-pc_status pc_prev_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, char* buffer,
-                                size_t buffer_size) {
-    return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size,
-                              [](const auto& input) { return prime_capacitor::previous_prime(input); });
+pc_status pc_prev_prime_decimal_threads(const char* text, size_t text_length, size_t maximum_bits,
+                                        unsigned thread_count, char* buffer, size_t buffer_size) {
+    if (thread_count > PC_MAX_THREAD_COUNT) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size, [thread_count](const auto& input) {
+        return prime_capacitor::previous_prime(input, prime_capacitor::Mode::standard, thread_count);
+    });
+}
+
+bool pc_threads_supported(void) {
+#if defined(PRIME_CAPACITOR_THREADS)
+    return true;
+#else
+    return false;
+#endif
 }
 
 } // extern "C"

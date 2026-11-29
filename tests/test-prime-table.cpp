@@ -3,11 +3,12 @@ This file is part of Prime Capacitor
 test-prime-table.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Tests the caller-owned prime table in C++ and in C: its limit and
          size, every entry against a simple sieve, searches that run through
          the end of the table, prime counts, moving a table, and the errors
-         for a limit that is too large.
+         for a limit that is too large. Also tests the internal generator that
+         lists the odd primes of a range in chunks.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -25,6 +26,7 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -34,6 +36,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "prime-capacitor/prime-capacitor.hpp"
 #include "test-support.hpp"
+
+#if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
+#  include "prime-table.hpp"
+#endif
 
 namespace {
 
@@ -310,6 +316,129 @@ void check_c_null_handling() {
     pc_table_destroy(c_table);
 }
 
+#if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
+
+// ### Odd Prime Generator ###
+
+using prime_capacitor::detail::OddPrimeGenerator;
+
+// The last values that the generator is checked up to, from the smallest
+// ranges to ranges that span several sieve segments of 2^20 odd numbers.
+constexpr std::uint64_t generator_last_values[] = {0, 1, 2, 3, 4, 5, 6, 7, 100, 1000003, 5000000};
+
+// The chunk sizes under test. A size of 1 makes every prime its own chunk,
+// and the others split the list at many different places.
+constexpr std::size_t generator_chunk_sizes[] = {1, 7, 4096, std::size_t{1} << 16};
+
+// A window just above 2^32, where 32-bit values would wrap around.
+constexpr std::uint64_t two_to_32 = std::uint64_t{1} << 32;
+constexpr std::uint64_t window_first = two_to_32 - 1000;
+constexpr std::uint64_t window_last = two_to_32 + 100000;
+
+/// Lists every prime from first to last with the generator, in chunks of at
+/// most max_count, and checks that every chunk but the last is full.
+std::vector<std::uint64_t> generate_all(std::uint64_t first, std::uint64_t last, std::size_t max_count) {
+    OddPrimeGenerator generator(first, last);
+    std::vector<std::uint64_t> all;
+    std::vector<std::uint64_t> chunk;
+    bool previous_chunk_was_short = false;
+    while (generator.next(chunk, max_count)) {
+        CHECK_AT(last, chunk.size() <= max_count);
+        // Only the final chunk may be short, so a short chunk must be the last one.
+        CHECK_AT(last, !previous_chunk_was_short);
+        previous_chunk_was_short = chunk.size() < max_count;
+        all.insert(all.end(), chunk.begin(), chunk.end());
+    }
+    CHECK_AT(last, chunk.empty());
+    // Once the generator is finished, it stays finished.
+    CHECK_AT(last, !generator.next(chunk, max_count));
+    return all;
+}
+
+/// Compares two lists of primes and names the range when they differ.
+void expect_same_primes(std::uint64_t first, std::uint64_t last, const std::vector<std::uint64_t>& actual,
+                        const std::vector<std::uint64_t>& expected) {
+    CHECK_EQUAL_AT(last, actual.size(), expected.size());
+    const auto difference = std::mismatch(actual.begin(), actual.end(), expected.begin(), expected.end());
+    if (difference.first != actual.end() && difference.second != expected.end()) {
+        CHECK_EQUAL_AT(first, *difference.first, *difference.second);
+    }
+}
+
+/// The odd primes from first to last, from the simple sieve.
+std::vector<std::uint64_t> odd_primes_from_reference(std::uint64_t first, std::uint64_t last,
+                                                     const std::vector<bool>& reference) {
+    std::vector<std::uint64_t> primes;
+    for (std::uint64_t n = std::max<std::uint64_t>(first, 3); n <= last; ++n) {
+        if (n % 2 == 1 && reference[static_cast<std::size_t>(n)]) {
+            primes.push_back(n);
+        }
+    }
+    return primes;
+}
+
+/// The odd primes from first to last, from the 64-bit is_prime.
+std::vector<std::uint64_t> odd_primes_from_is_prime(std::uint64_t first, std::uint64_t last) {
+    std::vector<std::uint64_t> primes;
+    for (std::uint64_t n = std::max<std::uint64_t>(first, 3) | 1u; n <= last; n += 2) {
+        if (prime_capacitor::is_prime(n)) {
+            primes.push_back(n);
+        }
+    }
+    return primes;
+}
+
+/// Returns true when building a generator with this last value throws
+/// std::invalid_argument with a message.
+bool generator_rejects(std::uint64_t last) {
+    try {
+        const OddPrimeGenerator generator(3, last);
+        static_cast<void>(generator);
+    } catch (const std::invalid_argument& error) {
+        return error.what()[0] != '\0';
+    } catch (...) {
+        return false;
+    }
+    return false;
+}
+
+void check_odd_prime_generator(const std::vector<bool>& reference) {
+    // Every odd prime from 3 to each last value, in every chunk size.
+    for (const std::uint64_t last : generator_last_values) {
+        const std::vector<std::uint64_t> expected = odd_primes_from_reference(0, last, reference);
+        for (const std::size_t chunk_size : generator_chunk_sizes) {
+            expect_same_primes(0, last, generate_all(0, last, chunk_size), expected);
+        }
+    }
+
+    // Ranges that start above 3, at even and odd values and at primes, and a
+    // range with its first value above its last.
+    const std::uint64_t ranges[][2] = {
+        {4, 4}, {9, 9}, {11, 11}, {1000000, 3000000}, {2097151, 2097153}, {2999999, 5000000}, {101, 100},
+    };
+    for (const auto& range : ranges) {
+        const std::vector<std::uint64_t> expected = odd_primes_from_reference(range[0], range[1], reference);
+        expect_same_primes(range[0], range[1], generate_all(range[0], range[1], 4096), expected);
+    }
+
+    // A window just above 2^32, against the 64-bit is_prime.
+    expect_same_primes(window_first, window_last, generate_all(window_first, window_last, 4096),
+                       odd_primes_from_is_prime(window_first, window_last));
+
+    // The top of the accepted range, where the sieving primes reach the end
+    // of the built-in table.
+    const std::uint64_t top_last = prime_capacitor::detail::odd_prime_generator_limit - 1;
+    const std::uint64_t top_first = top_last - 2000;
+    expect_same_primes(top_first, top_last, generate_all(top_first, top_last, 7),
+                       odd_primes_from_is_prime(top_first, top_last));
+
+    // A last value at or above the limit is rejected.
+    CHECK(generator_rejects(prime_capacitor::detail::odd_prime_generator_limit));
+    CHECK(generator_rejects(UINT64_MAX));
+}
+
+#endif
+
 void run_tests() {
     const std::vector<bool> reference = test_support::sieve_below(reference_limit);
     for (const std::uint64_t limit : tested_limits) {
@@ -319,6 +448,9 @@ void run_tests() {
     check_moves();
     check_limits_too_large();
     check_c_null_handling();
+#if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
+    check_odd_prime_generator(reference);
+#endif
 }
 
 } // namespace

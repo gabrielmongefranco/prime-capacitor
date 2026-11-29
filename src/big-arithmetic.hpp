@@ -5,9 +5,10 @@ Author(s): Gabriel Mongefranco
 Created: 2026-11-29
 Last Modified: 2026-11-29
 Summary: Arithmetic on numbers stored as arrays of 64-bit words, lowest word
-         first: carries, comparison, small remainders, and Montgomery
-         multiplication modulo a large odd number. On x86-64 processors with
-         the BMI2 and ADX features, the inner loops use MULX, ADCX and ADOX.
+         first: carries, comparison, small remainders, full squares, and
+         Montgomery multiplication modulo a large odd number. On x86-64
+         processors with the BMI2 and ADX features, the inner loops use MULX,
+         ADCX and ADOX.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -36,11 +37,15 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "montgomery.hpp"
 
 // The MULX/ADCX/ADOX row kernel is GCC-style inline assembly, so it is built
-// only for x86-64 with GCC or Clang. Defining PRIME_CAPACITOR_NO_ADX removes
-// it, which lets the tests cover the portable path on any processor.
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(PRIME_CAPACITOR_NO_ADX)
+// only for x86-64 with GCC or Clang. It also needs 64-bit pointers, because it
+// addresses memory with 64-bit registers, so the x32 ABI (-mx32) leaves it
+// out. Defining PRIME_CAPACITOR_NO_ADX removes it, which lets the tests cover
+// the portable loops on any processor. PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY
+// removes it too, so that option runs only portable code: the portable
+// 64-by-64-bit product and the portable loops that use it.
+#if defined(__x86_64__) && defined(__LP64__) && (defined(__GNUC__) || defined(__clang__)) && \
+    !defined(PRIME_CAPACITOR_NO_ADX) && !defined(PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY)
 #  define PRIME_CAPACITOR_ADX_KERNEL 1
-#  include <cpuid.h>
 #endif
 
 namespace prime_capacitor::detail {
@@ -136,15 +141,36 @@ inline std::uint32_t remainder_of_words(const Word* words, std::size_t count, st
 
 #if defined(PRIME_CAPACITOR_ADX_KERNEL)
 
+/// The four registers that the CPUID instruction writes.
+struct CpuidResult {
+    unsigned eax;
+    unsigned ebx;
+    unsigned ecx;
+    unsigned edx;
+};
+
+/// Runs the CPUID instruction for one leaf and subleaf.
+///
+/// The CPUID macros in Clang's cpuid.h are written in AT&T syntax only and do
+/// not build with -masm=intel. CPUID takes no written operands, so this one
+/// line reads the same in both syntaxes.
+inline CpuidResult run_cpuid(unsigned leaf, unsigned subleaf) noexcept {
+    CpuidResult result{};
+    __asm__ volatile("cpuid"
+                     : "=a"(result.eax), "=b"(result.ebx), "=c"(result.ecx), "=d"(result.edx)
+                     : "a"(leaf), "c"(subleaf));
+    return result;
+}
+
 /// True when the processor offers BMI2 (MULX) and ADX (ADCX and ADOX). The
 /// library is built for the baseline x86-64 instruction set, so this is
 /// checked at run time instead of at compile time.
 inline bool processor_has_adx() noexcept {
-    unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
-    if (__get_cpuid_max(0, nullptr) < 7) {
+    // Leaf 0 reports the highest leaf; leaf 7 holds the features below.
+    if (run_cpuid(0, 0).eax < 7) {
         return false;
     }
-    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+    const unsigned ebx = run_cpuid(7, 0).ebx;
     const bool has_bmi2 = (ebx & (1u << 8)) != 0;
     const bool has_adx = (ebx & (1u << 19)) != 0;
     return has_bmi2 && has_adx;
@@ -157,55 +183,59 @@ inline bool processor_has_adx() noexcept {
 /// product through the carry flag, and ADOX adds the word already in r through
 /// the overflow flag. The processor can run both at once, which an ordinary
 /// add-with-carry loop does not allow. The loop counter moves with LEA and
-/// JRCXZ, which leave both flags unchanged. Only call this when
-/// processor_has_adx() is true.
+/// JRCXZ, which leave both flags unchanged. Each instruction is written in
+/// AT&T syntax and in Intel syntax, separated by a bar inside braces, and the
+/// compiler keeps the one that matches the syntax it writes, so the kernel
+/// also builds with -masm=intel. The labels are names made unique by %=,
+/// because Clang reads a numbered label such as 1b as a binary number in
+/// Intel syntax. Only call this when processor_has_adx() is true.
 inline Word add_row_adx(Word* r, const Word* a, std::size_t count, Word b) noexcept {
     std::size_t single_count = count & 3;
     const std::size_t block_count = count >> 2;
     Word carry;
     __asm__ volatile(
-        "xorl %%eax, %%eax\n\t" // Carry word = 0; also clears CF and OF.
-        "jrcxz 2f\n"
-        "1:\n\t" // One word at a time until a multiple of four remain.
-        "mulxq (%[a]), %%r8, %%r9\n\t"
-        "adcxq %%rax, %%r8\n\t"
-        "adoxq (%[r]), %%r8\n\t"
-        "movq %%r8, (%[r])\n\t"
-        "movq %%r9, %%rax\n\t"
-        "leaq 8(%[a]), %[a]\n\t"
-        "leaq 8(%[r]), %[r]\n\t"
-        "leaq -1(%%rcx), %%rcx\n\t"
-        "jrcxz 2f\n\t"
-        "jmp 1b\n"
-        "2:\n\t"
-        "movq %[blocks], %%rcx\n\t"
-        "jrcxz 4f\n"
-        "3:\n\t" // Four words per pass.
-        "mulxq 0(%[a]), %%r8, %%r9\n\t"
-        "adcxq %%rax, %%r8\n\t"
-        "adoxq 0(%[r]), %%r8\n\t"
-        "movq %%r8, 0(%[r])\n\t"
-        "mulxq 8(%[a]), %%r10, %%rax\n\t"
-        "adcxq %%r9, %%r10\n\t"
-        "adoxq 8(%[r]), %%r10\n\t"
-        "movq %%r10, 8(%[r])\n\t"
-        "mulxq 16(%[a]), %%r8, %%r9\n\t"
-        "adcxq %%rax, %%r8\n\t"
-        "adoxq 16(%[r]), %%r8\n\t"
-        "movq %%r8, 16(%[r])\n\t"
-        "mulxq 24(%[a]), %%r10, %%rax\n\t"
-        "adcxq %%r9, %%r10\n\t"
-        "adoxq 24(%[r]), %%r10\n\t"
-        "movq %%r10, 24(%[r])\n\t"
-        "leaq 32(%[a]), %[a]\n\t"
-        "leaq 32(%[r]), %[r]\n\t"
-        "leaq -1(%%rcx), %%rcx\n\t"
-        "jrcxz 4f\n\t"
-        "jmp 3b\n"
-        "4:\n\t" // Fold both pending carries into the carry word.
-        "movl $0, %%r8d\n\t" // MOV keeps the flags; XOR would clear them.
-        "adcxq %%r8, %%rax\n\t"
-        "adoxq %%r8, %%rax\n\t"
+        "{xorl %%eax, %%eax|xor eax, eax}\n\t" // Carry word = 0; also clears CF and OF.
+        "jrcxz .Lpc_row_blocks%=\n"
+        ".Lpc_row_single%=:\n\t" // One word at a time until a multiple of four remain.
+        "{mulxq (%[a]), %%r8, %%r9|mulx r9, r8, QWORD PTR [%[a]]}\n\t"
+        "{adcxq %%rax, %%r8|adcx r8, rax}\n\t"
+        "{adoxq (%[r]), %%r8|adox r8, QWORD PTR [%[r]]}\n\t"
+        "{movq %%r8, (%[r])|mov QWORD PTR [%[r]], r8}\n\t"
+        "{movq %%r9, %%rax|mov rax, r9}\n\t"
+        "{leaq 8(%[a]), %[a]|lea %[a], [%[a] + 8]}\n\t"
+        "{leaq 8(%[r]), %[r]|lea %[r], [%[r] + 8]}\n\t"
+        "{leaq -1(%%rcx), %%rcx|lea rcx, [rcx - 1]}\n\t"
+        "jrcxz .Lpc_row_blocks%=\n\t"
+        "jmp .Lpc_row_single%=\n"
+        ".Lpc_row_blocks%=:\n\t"
+        "{movq %[blocks], %%rcx|mov rcx, %[blocks]}\n\t"
+        "jrcxz .Lpc_row_done%=\n"
+        ".Lpc_row_block%=:\n\t" // Four words per pass.
+        "{mulxq 0(%[a]), %%r8, %%r9|mulx r9, r8, QWORD PTR [%[a]]}\n\t"
+        "{adcxq %%rax, %%r8|adcx r8, rax}\n\t"
+        "{adoxq 0(%[r]), %%r8|adox r8, QWORD PTR [%[r]]}\n\t"
+        "{movq %%r8, 0(%[r])|mov QWORD PTR [%[r]], r8}\n\t"
+        "{mulxq 8(%[a]), %%r10, %%rax|mulx rax, r10, QWORD PTR [%[a] + 8]}\n\t"
+        "{adcxq %%r9, %%r10|adcx r10, r9}\n\t"
+        "{adoxq 8(%[r]), %%r10|adox r10, QWORD PTR [%[r] + 8]}\n\t"
+        "{movq %%r10, 8(%[r])|mov QWORD PTR [%[r] + 8], r10}\n\t"
+        "{mulxq 16(%[a]), %%r8, %%r9|mulx r9, r8, QWORD PTR [%[a] + 16]}\n\t"
+        "{adcxq %%rax, %%r8|adcx r8, rax}\n\t"
+        "{adoxq 16(%[r]), %%r8|adox r8, QWORD PTR [%[r] + 16]}\n\t"
+        "{movq %%r8, 16(%[r])|mov QWORD PTR [%[r] + 16], r8}\n\t"
+        "{mulxq 24(%[a]), %%r10, %%rax|mulx rax, r10, QWORD PTR [%[a] + 24]}\n\t"
+        "{adcxq %%r9, %%r10|adcx r10, r9}\n\t"
+        "{adoxq 24(%[r]), %%r10|adox r10, QWORD PTR [%[r] + 24]}\n\t"
+        "{movq %%r10, 24(%[r])|mov QWORD PTR [%[r] + 24], r10}\n\t"
+        "{leaq 32(%[a]), %[a]|lea %[a], [%[a] + 32]}\n\t"
+        "{leaq 32(%[r]), %[r]|lea %[r], [%[r] + 32]}\n\t"
+        "{leaq -1(%%rcx), %%rcx|lea rcx, [rcx - 1]}\n\t"
+        "jrcxz .Lpc_row_done%=\n\t"
+        "jmp .Lpc_row_block%=\n"
+        ".Lpc_row_done%=:\n\t" // Fold both pending carries into the carry word.
+        "{movl $0, %%r8d|mov r8d, 0}\n\t" // MOV keeps the flags; XOR would clear them.
+        "{adcxq %%r8, %%rax|adcx rax, r8}\n\t"
+        "{adoxq %%r8, %%rax|adox rax, r8}\n\t"
         : "=&a"(carry), [a] "+r"(a), [r] "+r"(r), "+c"(single_count), "+d"(b)
         : [blocks] "rm"(block_count)
         : "r8", "r9", "r10", "cc", "memory");
@@ -214,6 +244,62 @@ inline Word add_row_adx(Word* r, const Word* a, std::size_t count, Word b) noexc
 
 #endif // PRIME_CAPACITOR_ADX_KERNEL
 
+/// True when add_row_adx is built in and this processor can run it. The
+/// processor is checked once, on the first call.
+inline bool row_kernel_available() noexcept {
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+    static const bool available = processor_has_adx();
+    return available;
+#else
+    return false;
+#endif
+}
+
+// ### Full Squares ###
+
+/// product[0 .. 2 * count) = a^2, where a has count words. product must not
+/// overlap a. use_row_kernel selects add_row_adx for the inner loops, and must
+/// be true only when row_kernel_available() is.
+///
+/// Each product a[i] * a[j] with i different from j appears twice in the
+/// square, so it is computed once and the sum is doubled. This saves nearly
+/// half of the multiplications.
+inline void square_words(const Word* a, std::size_t count, Word* product, bool use_row_kernel) noexcept {
+    for (std::size_t i = 0; i < 2 * count; ++i) {
+        product[i] = 0;
+    }
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+    if (use_row_kernel) {
+        for (std::size_t i = 0; i + 1 < count; ++i) {
+            product[i + count] = add_row_adx(product + 2 * i + 1, a + i + 1, count - 1 - i, a[i]);
+        }
+    } else
+#else
+    static_cast<void>(use_row_kernel); // Without the kernel every square uses the portable loop.
+#endif
+    for (std::size_t i = 0; i < count; ++i) {
+        Word carry = 0;
+        for (std::size_t j = i + 1; j < count; ++j) {
+            product[i + j] = multiply_add(a[i], a[j], product[i + j], carry, carry);
+        }
+        product[i + count] = carry;
+    }
+    // The products above sum to less than a^2 / 2, so doubling them cannot
+    // carry past the top word.
+    Word top_bit = 0;
+    for (std::size_t i = 0; i < 2 * count; ++i) {
+        const Word word = product[i];
+        product[i] = (word << 1) | top_bit;
+        top_bit = word >> 63;
+    }
+    Word carry = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const Product128 diagonal = multiply_full(a[i], a[i]);
+        product[2 * i] = add_with_carry(product[2 * i], diagonal.low, carry);
+        product[2 * i + 1] = add_with_carry(product[2 * i + 1], diagonal.high, carry);
+    }
+}
+
 // ### Montgomery Arithmetic for Large Moduli ###
 
 /// Arithmetic modulo one large odd modulus n of k words, on values held in
@@ -221,7 +307,8 @@ inline Word add_row_adx(Word* r, const Word* a, std::size_t count, Word b) noexc
 /// (x * R) mod n. Every value passed in or returned has k words and is below n.
 ///
 /// An object keeps working memory, so it must not be used by two threads at
-/// once. The library creates one for each test and never shares it.
+/// once. The library creates one for each test, and each extra thread of a
+/// test uses its own copy.
 class BigMontgomery {
 public:
     /// Prepares the constants for n, given as k words with a nonzero top word.
@@ -233,9 +320,7 @@ public:
           lane_scratch_(maximum_lanes * (2 * word_count + 1), 0),
           one_(word_count, 0),
           minus_one_(word_count, 0) {
-#if defined(PRIME_CAPACITOR_ADX_KERNEL)
-        use_adx_ = processor_has_adx();
-#endif
+        use_adx_ = row_kernel_available();
         // R mod n, found by doubling 1 a total of 64 * k times.
         one_[0] = 1;
         for (std::size_t step = 0; step < 64 * word_count; ++step) {
@@ -281,44 +366,8 @@ public:
     }
 
     /// result = a * a / R mod n. result may be the same array as a.
-    ///
-    /// Each product a[i] * a[j] with i different from j appears twice in the
-    /// square, so it is computed once and the sum is doubled. This saves
-    /// nearly half of the multiplications.
     void square(const Word* a, Word* result) const noexcept {
-        const std::size_t k = size();
-        Word* product = scratch_.data();
-        for (std::size_t i = 0; i < 2 * k + 1; ++i) {
-            product[i] = 0;
-        }
-#if defined(PRIME_CAPACITOR_ADX_KERNEL)
-        if (use_adx_) {
-            for (std::size_t i = 0; i + 1 < k; ++i) {
-                product[i + k] = add_row_adx(product + 2 * i + 1, a + i + 1, k - 1 - i, a[i]);
-            }
-        } else
-#endif
-        for (std::size_t i = 0; i < k; ++i) {
-            Word carry = 0;
-            for (std::size_t j = i + 1; j < k; ++j) {
-                product[i + j] = multiply_add(a[i], a[j], product[i + j], carry, carry);
-            }
-            product[i + k] = carry;
-        }
-        // The products above sum to less than a^2 / 2, so doubling them cannot
-        // carry past the top word.
-        Word top_bit = 0;
-        for (std::size_t i = 0; i < 2 * k; ++i) {
-            const Word word = product[i];
-            product[i] = (word << 1) | top_bit;
-            top_bit = word >> 63;
-        }
-        Word carry = 0;
-        for (std::size_t i = 0; i < k; ++i) {
-            const Product128 diagonal = multiply_full(a[i], a[i]);
-            product[2 * i] = add_with_carry(product[2 * i], diagonal.low, carry);
-            product[2 * i + 1] = add_with_carry(product[2 * i + 1], diagonal.high, carry);
-        }
+        square_words(a, size(), scratch_.data(), use_adx_);
         reduce(result);
     }
 

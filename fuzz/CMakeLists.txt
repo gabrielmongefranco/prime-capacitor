@@ -79,7 +79,9 @@ add_executable(prime-capacitor-fuzz ${PRIME_CAPACITOR_FUZZ_SOURCES})
 target_include_directories(prime-capacitor-fuzz PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(prime-capacitor-fuzz PRIVATE prime-capacitor-build-settings)
+# prime-capacitor-source-settings gives the copy the same thread support as
+# the library, so the checks with several threads run on several threads.
+target_link_libraries(prime-capacitor-fuzz PRIVATE prime-capacitor-build-settings prime-capacitor-source-settings)
 # -fsanitize=fuzzer instruments the code and links the fuzzing engine, which
 # provides main(). The sanitizers named in PRIME_CAPACITOR_SANITIZERS are added
 # by prime-capacitor-build-settings.

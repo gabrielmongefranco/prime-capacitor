@@ -239,28 +239,7 @@ RangeResult sieve_odd_range(std::uint64_t low, std::uint64_t high, std::uint64_t
             if (p_squared > segment_high) {
                 break;
             }
-            // The first odd multiple of p that is at least segment_low and p^2.
-            std::uint64_t multiple;
-            if (p_squared >= segment_low) {
-                multiple = p_squared;
-            } else {
-                multiple = segment_low / p * p;
-                if (multiple < segment_low) {
-                    if (multiple > segment_high - p) {
-                        continue; // No multiple of p lies in this segment.
-                    }
-                    multiple += p;
-                }
-                if ((multiple & 1u) == 0) {
-                    if (multiple > segment_high - p) {
-                        continue;
-                    }
-                    multiple += p;
-                }
-            }
-            for (std::uint64_t index = (multiple - segment_low) / 2; index < length; index += p) {
-                composite[index] = 1;
-            }
+            mark_odd_multiples(composite.data(), segment_low, length, p);
         }
 
         for (std::uint64_t index = 0; index < length; ++index) {

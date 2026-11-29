@@ -26,9 +26,10 @@
 set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 
 # A test that runs longer than this many seconds counts as failed. The whole
-# suite takes under a minute in an optimized build. The longest test is
-# test-big-vectors, which proves large primes and takes about 35 seconds. The
-# generous limit leaves room for sanitizer builds on slow computers.
+# suite takes about a minute in an optimized build on a computer with four
+# processors. The longest tests are test-prime-count, test-big-vectors, and
+# test-threads, which take 10 to 20 seconds each. The generous limit leaves
+# room for sanitizer builds on slow computers.
 set(PRIME_CAPACITOR_TEST_TIMEOUT_SECONDS 900)
 
 # A shared library exports only the public functions. The checks of internal
@@ -51,7 +52,8 @@ function(prime_capacitor_add_test TEST_NAME SOURCE_FILE)
     target_compile_definitions(${TEST_NAME} PRIVATE
         PRIME_CAPACITOR_TEST_DATA_DIRECTORY="${PRIME_CAPACITOR_TEST_DATA_DIRECTORY}"
         PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS=${PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS}
-        PRIME_CAPACITOR_TEST_EXPECTED_VERSION="${PROJECT_VERSION}")
+        PRIME_CAPACITOR_TEST_EXPECTED_VERSION="${PROJECT_VERSION}"
+        PRIME_CAPACITOR_TEST_THREADS_SUPPORTED=$<BOOL:${PRIME_CAPACITOR_ENABLE_THREADS}>)
     set_target_properties(${TEST_NAME} PROPERTIES
         CXX_EXTENSIONS OFF
         C_EXTENSIONS OFF
@@ -73,3 +75,6 @@ prime_capacitor_add_test(test-big-integer test-big-integer.cpp)
 prime_capacitor_add_test(test-big-vectors test-big-vectors.cpp)
 prime_capacitor_add_test(test-tricky-composites test-tricky-composites.cpp)
 prime_capacitor_add_test(test-prime-count test-prime-count.cpp)
+prime_capacitor_add_test(test-special-forms test-special-forms.cpp)
+prime_capacitor_add_test(test-threads test-threads.cpp)
+prime_capacitor_add_test(test-size-limits test-size-limits.cpp)

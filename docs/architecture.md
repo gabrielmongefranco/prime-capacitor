@@ -11,7 +11,7 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../README.md)
 
-This page describes how version 0.1 of the C++ library is built: its parts, the
+This page describes how version 0.4 of the C++ library is built: its parts, the
 path an input takes through them, and the reasons for the main design choices.
 It also states what the correctness of each answer rests on. It is for
 maintainers, reviewers, and anyone who wants to judge the answers.
@@ -28,7 +28,8 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Arithmetic | `src/montgomery.hpp`, `src/bit-operations.hpp` | Multiplication modulo n and the 128-bit product |
 | Small tables | `src/small-tables.hpp` | The primes below 4,096, the trial division constants, and the bitmap layout |
 | Large numbers | `include/prime-capacitor/big-integer.hpp`, `src/big-integer.cpp` | The `BigInteger` class: reading and writing decimal text, and simple arithmetic |
-| Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above |
+| Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above, and the arithmetic on arrays of words |
+| Special forms | `src/special-forms.cpp`, `src/special-forms.hpp` | The Lucas-Lehmer test for Mersenne numbers and Proth's theorem for Proth numbers |
 | Prime counts | `src/prime-count.cpp` | The count of primes up to x, the count in a range, and the n-th prime |
 
 ### Path of an input
@@ -109,16 +110,32 @@ and 1795265022. No composite number below 2^64 passes all seven. Inputs below
 
 #### Bounded-base test
 
-The bounded-base test uses every prime base up to `2 * ln(n)^2`, where `ln` is
-the natural logarithm. Bach's theorem says that a composite n fails for one of
-them. The theorem was proven in 1990 on the condition that the generalized
-Riemann hypothesis is true, and the [roadmap](roadmap.md) describes the 2026
-proof that removed the condition.
+The bounded-base test uses base 2 and then every odd prime base up to
+`ln(n)^2`, where `ln` is the natural logarithm. For n below 3,000 it uses the
+larger bound `2 * ln(n)^2` instead. A composite n fails for one of these bases,
+for three reasons.
+
+- Lamzouri, Li, and Soundararajan proved in 2015 (Mathematics of Computation
+  84, Theorem 1.1(2)) that when n is at least 3,000 and has no prime factor up
+  to `ln(n)^2`, then for every proper subgroup of the units modulo n, some
+  prime up to `ln(n)^2` lies outside it.
+- The bases that an odd composite n passes all lie in a proper subgroup of the
+  units modulo n, so a prime outside that subgroup is a base that n fails.
+  Bach's 1990 proof of his `2 * ln(n)^2` bound uses the same fact.
+- If n does have a prime factor up to `ln(n)^2`, that prime is one of the
+  bases, and a base that shares a factor with n always fails.
+
+Below 3,000 the library uses Bach's theorem, which covers every n. Both
+theorems were proven on the condition that the generalized Riemann hypothesis
+is true, and the [roadmap](roadmap.md) describes the 2026 proof that removed
+the condition.
 
 The library does not compute a logarithm. It uses the number of bits of n times
-`ln(2)`, which is never smaller than `ln(n)`. The bound it uses is therefore
-never too small, and it is computed with whole numbers only. A 64-bit input
-uses at most 546 bases, up to the prime 3,931.
+`ln(2)`, which is never smaller than `ln(n)`. The limit is `bits^2 * 0.480453014`,
+rounded down, where 0.480453014 is `ln(2)^2` rounded up. Bach's bound uses
+0.960906028 in the same way. The limit is therefore never too small, and it is
+computed with whole numbers only. A 64-bit input uses at most 297 bases, the
+primes up to 1,967.
 
 ### Design choices for speed
 
@@ -141,18 +158,52 @@ uses at most 546 bases, up to the prime 3,931.
 
 ### Large numbers
 
-Numbers of up to 4,096 bits are stored as arrays of 64-bit words, lowest word
+Numbers of up to 131,072 bits are stored as arrays of 64-bit words, lowest word
 first. Numbers below 2^64 go to the 64-bit code, so only numbers of 2^64 and
 above use the steps below.
 
 1. An even number is composite.
 2. Trial division by the odd primes below 1,024 rejects many composite numbers.
-3. A Miller-Rabin test with base 2 rejects nearly all the rest.
-4. A number that passes base 2 is tested with every other prime base up to
-   `2 * ln(n)^2`, computed from the bit length as for 64-bit numbers. If it
+3. A Mersenne number or a Proth number is decided by its own test, described
+   below. Every other number goes on to step 4.
+4. A Miller-Rabin test with base 2 rejects nearly all the rest.
+5. A number that passes base 2 is tested with every other prime base up to
+   `ln(n)^2`, computed from the bit length as for 64-bit numbers. If it
    passes every base, it is prime. This is the bounded-base test, and the
    fixed-base test is never used here, because its proof covers only numbers
    below 2^64.
+
+The test makes its list of prime bases in chunks, and holds each base and the
+limit as 64-bit values, so it stays exact at every size up to 131,072 bits.
+The number of bases grows almost as fast as the square of the bit count:
+41,816 at 1,024 bits and 543,589 at 4,096 bits. Above about 4,096 bits a prime
+takes hours, so the tests for special forms are the practical way to prove a
+prime that large.
+
+#### Tests for special forms
+
+Each of these tests costs about as much as one base of the bounded-base test,
+and none of them depends on an unproven hypothesis. Each one checks the form of
+the number itself and gives no answer for any other form, so a mistake in
+detecting the form can only send a number to the bounded-base test.
+
+- **Mersenne numbers.** Every bit of n = 2^p - 1 is set. If p is composite, so
+  is n. Otherwise the Lucas-Lehmer test starts with s = 4 and repeats
+  s = s^2 - 2 modulo n, p - 2 times. n is prime exactly when the result is 0.
+  Each square is a plain product of p-bit numbers. Because 2^p is 1 modulo n,
+  the bits of the product at p and above are shifted down and added to the low
+  bits, so the reduction needs no division.
+- **Proth numbers.** n - 1 = k * 2^m with k odd and k < 2^m. A perfect square is
+  composite and is rejected first, using an exact integer square root. The test
+  then searches the primes a = 3, 5, 7, ... for one with Jacobi symbol
+  (a / n) = -1, computed from n mod a by the reciprocity law. A symbol of 0
+  means that a divides n. With such an a, one exponentiation decides: if
+  a^((n - 1) / 2) is -1 modulo n, n is prime by Proth's theorem, and any other
+  value proves n composite by Euler's criterion. The search stops at the base
+  limit of the bounded-base test and then leaves the number to that test.
+
+The searches for the next and previous prime do not use these tests, because
+almost none of their candidates has a special form.
 
 The searches sieve a range of odd candidates with every odd prime below 4,096.
 The range holds 4 times as many odd numbers as the number has bits, which is
@@ -161,17 +212,32 @@ tested with base 2, and the first one that passes goes through the rest of the
 bounded-base test. Remainders by the sieve primes are computed once and then
 updated as the search moves to the next range.
 
-Three choices make the large-number tests faster:
+These choices make the large-number tests faster:
 
 - **Montgomery multiplication** on whole arrays of words, as for 64-bit numbers.
   Squaring computes each cross product once and doubles the sum.
-- **Small bases.** Every base is below 2^32, so multiplying by the base costs one
-  pass over the words instead of a full multiplication. This step divides by
+- **A multiply loop for newer x86-64 processors.** With GCC or Clang on
+  x86-64, the library includes an inline assembly loop that uses the MULX,
+  ADCX, and ADOX instructions. It checks once whether the processor has the
+  BMI2 and ADX features and uses the portable loop when it does not. The
+  [usage page](usage.md) explains how to build without it.
+- **Small bases.** Every base fits in one 64-bit word, so multiplying by the
+  base costs one pass over the words instead of a full multiplication. This step divides by
   2^64 instead of by the Montgomery constant. The extra factor is the same for
   every base of one number, and it equals a power of 2 that the base 2 test
   has already computed, so one multiplication at the end corrects it.
 - **Four bases side by side.** The squarings of four bases run in one loop, so
   the processor can overlap their multiplications.
+- **Several threads, when the caller asks.** The functions for large numbers
+  take an optional thread count. Base 2 and the first group of four bases
+  always run on the calling thread, because nearly every composite number
+  fails there, so a composite number almost never starts a thread. The other
+  groups go to the threads one at a time from a shared counter, so a thread
+  that finishes early takes the next group. Each thread has its own copy of
+  the Montgomery constants and working memory. A thread that finds a failing
+  base sets a flag, and the other threads stop before their next group. The
+  answer is the same for every thread count, because n is prime only when
+  every base passes.
 
 The library uses no outside big-number package. Open decision 4 in the
 [plan for the exact library](exact-library-plan.md) explains why.
@@ -220,7 +286,8 @@ The library never divides a 128-bit number.
 | Prime table | Below the table limit | The sieve of Eratosthenes, which has an elementary proof, and the tests of this implementation |
 | Trial division, and any failed Miller-Rabin base | Composite answers | Elementary arithmetic. A divisor or a failed base is a proof that the number is composite. |
 | Fixed-base test | Prime answers below 2^64 in standard mode | The list of every base-2 pseudoprime below 2^64, computed by Jan Feitsma and arranged by William Galway. The [verification page](verification.md) describes this project's own run against that list. |
-| Bounded-base test | Prime answers in strict mode, and every prime answer of 2^64 and above | Bach's theorem and the 2026 proof of the generalized Riemann hypothesis |
+| Bounded-base test | Prime answers in strict mode, and every prime answer of 2^64 and above that the tests for special forms do not give | The theorem of Lamzouri, Li, and Soundararajan (Bach's theorem below 3,000) and the 2026 proof of the generalized Riemann hypothesis |
+| Lucas-Lehmer test and Proth's theorem | Mersenne numbers and Proth numbers of 2^64 and above | Proven theorems that need no unproven hypothesis |
 | Search limit of 1,550 | Both searches below 2^64 | An exhaustive search by others for prime gaps below 2^64 |
 | Prime counts and the n-th prime | All three counting functions | Exact counting and sieving. The proven limit on the error of li(x) affects only where the search for the n-th prime starts. |
 | End of a large-number search | Searches above 2^64 | A prime always exists above any number. The 2019 bound by Carneiro, Milinovich, and Soundararajan, which no longer needs the Riemann hypothesis, says how far away it can be. |
@@ -240,6 +307,14 @@ tested. It is not a formal proof of the C++ code. The
 - The library keeps no state that changes after the built-in table is built.
   The C++ language guarantees that the table is built once even if several
   threads make the first call together.
+- A call for a large number with a thread count above 1 starts its extra
+  threads itself and joins them all before it returns, even when it throws.
+  The library keeps no pool of threads between calls. If the system cannot
+  start a thread, the call uses the threads that did start. An exception in
+  any thread stops the others, and the call throws it once every thread has
+  been joined.
+- When the library is built with `PRIME_CAPACITOR_ENABLE_THREADS=OFF`, it does
+  not use threads at all, and every thread count runs on the calling thread.
 
 ### Conclusion
 
@@ -257,6 +332,8 @@ evidence behind each kind of answer. To call the library, read the
 - [Documentation index](README.md)
 - [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8):
   Bach's 1990 paper with the `2 * ln(n)^2` bound.
+- [Conditional bounds for the least quadratic non-residue and related problems](https://arxiv.org/abs/1309.3595):
+  the paper by Lamzouri, Li, and Soundararajan with the `ln(n)^2` bound.
 - [Site that records the best known Miller-Rabin base sets](https://miller-rabin.appspot.com/):
   the source of the seven-base set and of the three-base limit.
 - [Tables of pseudoprimes and related data](https://www.cecm.sfu.ca/Pseudoprimes):

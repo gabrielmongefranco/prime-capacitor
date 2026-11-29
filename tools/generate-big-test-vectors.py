@@ -84,10 +84,12 @@ SMALL_VECTORS_HEADER = list(CSV_HEADER)
 VALUE_MINIMUM = 2**64 - 100
 VALUE_MAXIMUM_BITS = 640
 
-# The bounded-base test tries every prime base up to 2 * ln(n)^2. With ln(n)
-# replaced by bit_length(n) * ln(2), the limit is bits^2 * 2 * ln(2)^2. The
-# constant 2 * ln(2)^2 = 0.9609060278... is rounded up to 9 decimal places and
-# applied in integers, which gives the same limit as the C++ library.
+# This script tries every prime base up to Bach's bound, 2 * ln(n)^2. With
+# ln(n) replaced by bit_length(n) * ln(2), the limit is bits^2 * 2 * ln(2)^2.
+# The constant 2 * ln(2)^2 = 0.9609060278... is rounded up to 9 decimal places
+# and applied in integers. The C++ library uses ln(n)^2 from 3,000 up and
+# Bach's bound below 3,000, so this limit is never below the library's, and
+# the script tries every base that the library tries.
 BOUND_NUMERATOR = 960_906_028
 BOUND_DENOMINATOR = 10**9
 
@@ -295,10 +297,12 @@ def is_strong_probable_prime(n, base):
 
 
 def bounded_base_limit(n):
-    """Return the largest base the bounded-base test needs for n.
+    """Return the largest base that this script tries for n: Bach's bound.
 
     The limit is floor(bits^2 * 960906028 / 10^9), where bits is the bit length
     of n. It is at least 2 * ln(n)^2, because bits * ln(2) is at least ln(n).
+    It is never below the limit of the C++ library, which is ln(n)^2 from
+    3,000 up and Bach's bound below 3,000.
     """
     bits = n.bit_length()
     return bits * bits * BOUND_NUMERATOR // BOUND_DENOMINATOR

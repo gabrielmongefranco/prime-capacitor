@@ -8,7 +8,7 @@ Summary: Tests the C interface from a program written in C99, which also
          proves that the public header is valid C: every function, every
          status value, the version text, the handling of null pointers, the
          prime counts and the n-th prime, and the functions for large numbers
-         written in decimal.
+         written in decimal, with one thread and with several.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -126,7 +126,7 @@ static void check_text(const char *actual, const char *expected, const char *exp
  */
 #define BUFFER_MARKER '#'
 
-/* The number of decimal digits of 2^4096 and of 2^4096 - 1. */
+/* The number of decimal digits of 2^131072 and of 2^131072 - 1. */
 #define DIGITS_OF_LARGEST_POWER (PC_DECIMAL_BUFFER_SIZE - 1)
 
 typedef pc_status (*decimal_search_function)(const char *text, size_t text_length, size_t maximum_bits, char *buffer,
@@ -429,33 +429,44 @@ static bool buffer_is_untouched(const char *buffer, size_t size) {
 
 /*
  * Writes 2^exponent in decimal into text, which holds capacity characters,
- * and returns the number of digits, or 0 when they do not fit. The digits are
- * found by doubling 1 exponent times, lowest digit first, and then reversed.
+ * and returns the number of digits, or 0 when they do not fit. The value is
+ * built in pieces of 9 decimal digits, lowest piece first, by multiplying 1
+ * by 2^29 or a smaller power of two until the exponent is used up. A piece
+ * times 2^29 plus a carry stays below 2^64.
  */
 static size_t write_power_of_two(unsigned exponent, char *text, size_t capacity) {
-    size_t length = 1;
-    text[0] = 1;
-    for (unsigned step = 0; step < exponent; ++step) {
-        int carry = 0;
-        for (size_t i = 0; i < length; ++i) {
-            const int doubled = text[i] * 2 + carry;
-            text[i] = (char)(doubled % 10);
-            carry = doubled / 10;
+    static uint32_t pieces[PC_DECIMAL_BUFFER_SIZE / 9 + 2];
+    const size_t maximum_pieces = sizeof(pieces) / sizeof(pieces[0]);
+    size_t piece_count = 1;
+    pieces[0] = 1;
+    for (unsigned remaining = exponent; remaining > 0;) {
+        const unsigned shift = remaining < 29 ? remaining : 29;
+        uint64_t carry = 0;
+        for (size_t i = 0; i < piece_count; ++i) {
+            const uint64_t product = ((uint64_t)pieces[i] << shift) + carry;
+            pieces[i] = (uint32_t)(product % 1000000000u);
+            carry = product / 1000000000u;
         }
-        if (carry != 0) {
-            if (length + 1 >= capacity) {
+        while (carry != 0) {
+            if (piece_count == maximum_pieces) {
                 return 0;
             }
-            text[length++] = (char)carry;
+            pieces[piece_count++] = (uint32_t)(carry % 1000000000u);
+            carry /= 1000000000u;
         }
+        remaining -= shift;
     }
-    for (size_t i = 0; i < length / 2; ++i) {
-        const char swapped = text[i];
-        text[i] = text[length - 1 - i];
-        text[length - 1 - i] = swapped;
+
+    /* The top piece has no leading zeros, and every other piece has 9 digits. */
+    char top[16];
+    const int top_length = snprintf(top, sizeof(top), "%" PRIu32, pieces[piece_count - 1]);
+    const size_t length = (size_t)top_length + 9 * (piece_count - 1);
+    if (top_length <= 0 || length + 1 > capacity) {
+        return 0;
     }
-    for (size_t i = 0; i < length; ++i) {
-        text[i] = (char)('0' + text[i]);
+    memcpy(text, top, (size_t)top_length);
+    for (size_t piece = piece_count - 1; piece-- > 0;) {
+        snprintf(text + top_length + 9 * (piece_count - 2 - piece), 10, "%09" PRIu32, pieces[piece]);
     }
     text[length] = '\0';
     return length;
@@ -585,7 +596,7 @@ static void test_decimal_errors(void) {
     const size_t malformed_count = sizeof(malformed) / sizeof(malformed[0]);
     char buffer[PC_DECIMAL_BUFFER_SIZE];
 
-    /* ### Null Pointers And Maximums Outside 1 To 4,096 ### */
+    /* ### Null Pointers And Maximums Outside 1 To 131,072 ### */
     expect_is_prime_status(NULL, 1, PC_BIG_INTEGER_MAX_BITS, PC_INVALID_ARGUMENT);
     expect_is_prime_status(NULL, 0, PC_BIG_INTEGER_MAX_BITS, PC_INVALID_ARGUMENT);
     CHECK_EQUAL(pc_is_prime_decimal("5", 1, PC_BIG_INTEGER_MAX_BITS, NULL), PC_INVALID_ARGUMENT);
@@ -651,12 +662,12 @@ static void test_decimal_largest_numbers(void) {
     if (length != DIGITS_OF_LARGEST_POWER) {
         return;
     }
-    /* 2^4096 ends in the digit 6, so 2^4096 - 1 ends in 5 and 2^4096 - 3 in 3. */
+    /* 2^131072 ends in the digit 6, so 2^131072 - 1 ends in 5 and 2^131072 - 3 in 3. */
     CHECK(power[length - 1] == '6');
     memcpy(largest, power, sizeof(power));
     largest[length - 1] = '5';
 
-    /* 2^4096 - 1 is divisible by 3, so it is composite and the test is quick. */
+    /* 2^131072 - 1 is divisible by 3, so it is composite and the test is quick. */
     expect_decimal_is_prime(largest, length, false);
     expect_is_prime_status(largest, length, PC_BIG_INTEGER_MAX_BITS - 1, PC_NUMBER_TOO_LARGE);
     expect_is_prime_status(power, length, PC_BIG_INTEGER_MAX_BITS, PC_NUMBER_TOO_LARGE);
@@ -667,7 +678,7 @@ static void test_decimal_largest_numbers(void) {
     memcpy(padded + 100, largest, length + 1);
     expect_decimal_is_prime(padded, length + 100, false);
 
-    /* Every prime above these two numbers has more than 4,096 bits. */
+    /* Every prime above these two numbers has more than 131,072 bits. */
     expect_decimal_status(pc_next_prime_decimal, largest, length, PC_BIG_INTEGER_MAX_BITS, PC_DECIMAL_BUFFER_SIZE,
                           PC_NUMBER_TOO_LARGE);
     largest[length - 1] = '3';
@@ -676,8 +687,84 @@ static void test_decimal_largest_numbers(void) {
 }
 
 static void test_decimal_constants(void) {
-    CHECK_EQUAL(PC_BIG_INTEGER_MAX_BITS, 4096);
-    CHECK_EQUAL(PC_DECIMAL_BUFFER_SIZE, 1235);
+    CHECK_EQUAL(PC_BIG_INTEGER_MAX_BITS, 131072);
+    CHECK_EQUAL(PC_DECIMAL_BUFFER_SIZE, 39458);
+    CHECK_EQUAL(PC_MAX_THREAD_COUNT, 64);
+    CHECK_EQUAL(PC_ALL_PROCESSORS, 0);
+}
+
+/* ### Large Numbers With A Thread Count ### */
+
+/* pc_is_prime_decimal_threads must return PC_OK and the expected answer. */
+static void expect_threads_is_prime(const char *text, unsigned thread_count, bool expected) {
+    bool result = !expected;
+    CHECK_EQUAL_FOR(text, pc_is_prime_decimal_threads(text, strlen(text), PC_BIG_INTEGER_MAX_BITS, thread_count, &result),
+                    PC_OK);
+    CHECK_EQUAL_FOR(text, result, expected);
+}
+
+static void test_decimal_threads(void) {
+    /* The build system tells this test whether the library has thread support. */
+    CHECK_EQUAL(pc_threads_supported(), PRIME_CAPACITOR_TEST_THREADS_SUPPORTED != 0);
+
+    /* Every count gives the same answers, including 0 for one thread for each processor. */
+    static const unsigned counts[] = {PC_ALL_PROCESSORS, 1, 2, 3, 4, PC_MAX_THREAD_COUNT};
+    const size_t count_total = sizeof(counts) / sizeof(counts[0]);
+    char buffer[PC_DECIMAL_BUFFER_SIZE];
+    for (size_t c = 0; c < count_total; ++c) {
+        const unsigned count = counts[c];
+        expect_threads_is_prime("97", count, true);
+        expect_threads_is_prime(PRIME_ABOVE_TWO_TO_64_TEXT, count, true);
+        expect_threads_is_prime(MERSENNE_127_TEXT, count, true);
+        expect_threads_is_prime(PRIME_ABOVE_TWO_TO_128_TEXT, count, true);
+        expect_threads_is_prime(TWO_TO_128_TEXT, count, false);
+        expect_threads_is_prime(LARGEST_U64_TEXT, count, false);
+
+        fill_buffer(buffer, sizeof(buffer));
+        CHECK_EQUAL_FOR(TWO_TO_128_TEXT,
+                        pc_next_prime_decimal_threads(TWO_TO_128_TEXT, strlen(TWO_TO_128_TEXT), PC_BIG_INTEGER_MAX_BITS,
+                                                      count, buffer, sizeof(buffer)),
+                        PC_OK);
+        CHECK_TEXT(buffer, PRIME_ABOVE_TWO_TO_128_TEXT);
+        fill_buffer(buffer, sizeof(buffer));
+        CHECK_EQUAL_FOR(MERSENNE_127_TEXT,
+                        pc_prev_prime_decimal_threads(MERSENNE_127_TEXT, strlen(MERSENNE_127_TEXT),
+                                                      PC_BIG_INTEGER_MAX_BITS, count, buffer, sizeof(buffer)),
+                        PC_OK);
+        CHECK_TEXT(buffer, PRIME_BELOW_MERSENNE_127_TEXT);
+        fill_buffer(buffer, sizeof(buffer));
+        CHECK_EQUAL_FOR("2", pc_prev_prime_decimal_threads("2", 1, PC_BIG_INTEGER_MAX_BITS, count, buffer, sizeof(buffer)),
+                        PC_NO_RESULT);
+        CHECK(buffer_is_untouched(buffer, sizeof(buffer)));
+    }
+
+    /* A count above the maximum is rejected before the input is read, and the output is left alone. */
+    static const unsigned invalid_counts[] = {PC_MAX_THREAD_COUNT + 1, 1000, UINT32_MAX};
+    const size_t invalid_total = sizeof(invalid_counts) / sizeof(invalid_counts[0]);
+    for (size_t c = 0; c < invalid_total; ++c) {
+        const unsigned count = invalid_counts[c];
+        bool result = true;
+        CHECK_EQUAL(pc_is_prime_decimal_threads("97", 2, PC_BIG_INTEGER_MAX_BITS, count, &result), PC_INVALID_ARGUMENT);
+        CHECK(result);
+        CHECK_EQUAL(pc_is_prime_decimal_threads("abc", 3, PC_BIG_INTEGER_MAX_BITS, count, &result), PC_INVALID_ARGUMENT);
+        CHECK(result);
+        fill_buffer(buffer, sizeof(buffer));
+        CHECK_EQUAL(pc_next_prime_decimal_threads("97", 2, PC_BIG_INTEGER_MAX_BITS, count, buffer, sizeof(buffer)),
+                    PC_INVALID_ARGUMENT);
+        CHECK_EQUAL(pc_prev_prime_decimal_threads("97", 2, PC_BIG_INTEGER_MAX_BITS, count, buffer, sizeof(buffer)),
+                    PC_INVALID_ARGUMENT);
+        CHECK(buffer_is_untouched(buffer, sizeof(buffer)));
+    }
+
+    /* The other arguments are checked as by the functions without a thread count. */
+    CHECK_EQUAL(pc_is_prime_decimal_threads("97", 2, PC_BIG_INTEGER_MAX_BITS, 2, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_next_prime_decimal_threads("97", 2, PC_BIG_INTEGER_MAX_BITS, 2, NULL, PC_DECIMAL_BUFFER_SIZE),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prev_prime_decimal_threads("97", 2, 0, 2, buffer, sizeof(buffer)), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_next_prime_decimal_threads("9a", 2, PC_BIG_INTEGER_MAX_BITS, 2, buffer, sizeof(buffer)),
+                PC_INVALID_NUMBER);
+    CHECK_EQUAL(pc_next_prime_decimal_threads("256", 3, 8, 2, buffer, sizeof(buffer)), PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(pc_next_prime_decimal_threads("7", 1, PC_BIG_INTEGER_MAX_BITS, 2, buffer, 2), PC_BUFFER_TOO_SMALL);
 }
 
 int main(void) {
@@ -695,6 +782,7 @@ int main(void) {
     test_decimal_searches();
     test_decimal_errors();
     test_decimal_largest_numbers();
+    test_decimal_threads();
 
     if (failure_count != 0) {
         fprintf(stderr, "test-c-interface: %lu of %lu checks failed. Read the messages above to find the first one.\n",

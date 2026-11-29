@@ -6,6 +6,8 @@ Created: 2026-11-28
 Last Modified: 2026-11-29
 Summary: Benchmark program. It times is prime, next prime, and previous prime on
          fixed batches of 64-bit inputs and of large numbers up to 1,024 bits,
+         proofs of 512-bit and 1,024-bit primes on one thread and on every
+         processor, and Mersenne and Proth primes of up to 19,937 bits. It
          compares is prime with a textbook test, times prime counts and the
          n-th prime, and prints the timing tables that the documentation
          quotes.
@@ -32,6 +34,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <initializer_list>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -41,6 +44,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -91,16 +95,61 @@ struct LargeRowSize {
 };
 
 // Is prime rejects a large composite input in microseconds, but proving a
-// large input prime takes milliseconds at 128 bits and more than a second at
+// large input prime takes milliseconds at 128 bits and about half a second at
 // 512 bits. So the rows for primes and searches use few inputs and time a
 // single pass, and a quick run leaves out the 512-bit ones.
 constexpr LargeRowSize large_composite_rows[] = {{128, 2000, 200}, {256, 1000, 100}, {512, 100, 20}, {1024, 40, 10}};
 constexpr LargeRowSize large_prime_rows[] = {{128, 100, 1}, {256, 10, 1}, {512, 3, 0}};
 constexpr LargeRowSize large_search_rows[] = {{128, 100, 1}, {256, 10, 1}, {512, 3, 0}};
 
-// Exponents p of the Mersenne primes 2^p - 1 that are timed with one call
-// each. Each call takes seconds, so a quick run leaves them out.
-constexpr std::size_t large_mersenne_exponents[] = {521, 607};
+/// A prime 2^exponent - offset whose proof is timed with one call on one
+/// thread and one call on every processor. Each is the largest prime below
+/// its power of two, and each run checks that is prime calls it prime.
+struct ThreadProofRow {
+    std::size_t exponent;
+    std::uint64_t offset;
+    bool full_run_only;
+};
+
+// On one core the proof takes about half a second at 512 bits and about 10
+// seconds at 1,024 bits, so a quick run leaves out the 1,024-bit prime.
+constexpr ThreadProofRow thread_proof_rows[] = {{512, 569, false}, {1024, 105, true}};
+
+/// A known prime k * 2^exponent + sign, with sign 1 or -1, that is timed with
+/// one call. Mersenne primes have k = 1 and sign -1. Proth primes have an odd
+/// k below 2^exponent and sign 1.
+struct SpecialFormRow {
+    std::uint64_t k;
+    std::size_t exponent;
+    int sign;
+    bool full_run_only;
+};
+
+// The Mersenne primes come from the published list of exponents (OEIS
+// A000043) and the Proth prime from the list of n with 3 * 2^n + 1 prime
+// (OEIS A002253). The Lucas-Lehmer test takes about 0.06 seconds for
+// 2^9941 - 1, and its time grows with the cube of the exponent. A quick run
+// keeps the smallest Mersenne prime above 4,096 bits and the Proth prime,
+// which take milliseconds.
+constexpr SpecialFormRow special_form_rows[] = {
+    {1, 521, -1, true},   {1, 607, -1, true},    {1, 4423, -1, false},
+    {1, 9941, -1, true},  {1, 19937, -1, true},  {3, 3189, 1, false},
+};
+
+/// True when every special-form row is a Mersenne number (k = 1, sign -1) or a
+/// Proth number (odd k, sign 1), with an exponent of at least 64. Such an
+/// exponent also makes every 64-bit k below 2^exponent.
+constexpr bool special_form_rows_are_valid() {
+    for (const SpecialFormRow& row : special_form_rows) {
+        const bool mersenne = row.sign == -1 && row.k == 1;
+        const bool proth = row.sign == 1 && row.k % 2 == 1;
+        if (row.exponent < 64 || !(mersenne || proth)) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(special_form_rows_are_valid(), "each special-form row must be a Mersenne or a Proth number");
 
 /// One timed call of count_primes or nth_prime, with the published answer
 /// that the call must return (OEIS A006880 and A006988).
@@ -457,15 +506,18 @@ void print_help() {
                  "also checks that the library and the textbook test give the same answers.\n"
                  "\n"
                  "A second table times large numbers of 128 to 1,024 bits: random composites,\n"
-                 "primes, searches from random starts, and the Mersenne primes 2^521 - 1 and\n"
-                 "2^607 - 1. Proving a large number prime takes milliseconds to seconds.\n"
+                 "primes, and searches from random starts. It also times the proofs of the\n"
+                 "primes 2^512 - 569 and 2^1024 - 105 on one thread and on every processor, and\n"
+                 "the Mersenne primes 2^521 - 1 to 2^19937 - 1 and the Proth prime\n"
+                 "3 * 2^3189 + 1, which use their own exact tests. Proving a large number prime\n"
+                 "takes milliseconds to seconds.\n"
                  "\n"
                  "A third table times count_primes from 10^9 to 10^13, count_primes_between on\n"
                  "ranges from 10^12 and near 2^64, and nth_prime from 10^9 to 10^11, with one call\n"
                  "each. A short table after it compares the time of counting one block of 10^6,\n"
                  "10^7, or 10^8 numbers with the memory of a list of prime counts stored every\n"
-                 "block. The full run takes under a minute and a half, and needs about 400 MB of\n"
-                 "memory for the range near 2^64.\n"
+                 "block. The full run takes under a minute, and needs about 400 MB of memory for\n"
+                 "the range near 2^64.\n"
                  "\n"
                  "Usage: prime-capacitor-benchmark [--quick] [--table-limit N] [--help]\n"
                  "\n"
@@ -473,7 +525,8 @@ void print_help() {
                  "  --quick          Use small batches. The run takes a few seconds, and its\n"
                  "                   timings are too noisy to quote. It times a single call for\n"
                  "                   each large prime and search row, and leaves out the 512-bit\n"
-                 "                   primes and searches, the Mersenne primes, and the prime\n"
+                 "                   primes and searches from random starts, the 1,024-bit\n"
+                 "                   proofs, all Mersenne primes but 2^4423 - 1, and the prime\n"
                  "                   counts that take a second or more.\n"
                  "  --table-limit N  Also build a larger prime table for the integers below N and\n"
                  "                   time it. N is a whole number from 1 to "
@@ -869,6 +922,90 @@ void run_large_previous_prime_row(std::size_t bits, const std::vector<BigInteger
     }
 }
 
+/// The number of threads that all_processors asks for, worked out as the
+/// library does: one for each processor that the system reports, at most
+/// maximum_thread_count, and 1 when the system reports no count or the library
+/// was built without thread support.
+unsigned threads_for_all_processors() {
+    if (!pc_threads_supported()) {
+        return 1;
+    }
+    const unsigned reported = std::thread::hardware_concurrency();
+    return reported == 0 ? 1 : std::min(reported, prime_capacitor::maximum_thread_count);
+}
+
+/// Writes a thread count with the right noun, such as "1 thread" or "4 threads".
+std::string thread_text(unsigned count) {
+    return std::to_string(count) + (count == 1 ? " thread" : " threads");
+}
+
+/// k * 2^exponent + 1, built from its 64-bit words. exponent must be at least 1.
+BigInteger proth_number(std::uint64_t k, std::size_t exponent) {
+    std::vector<std::uint64_t> words(exponent / 64 + 2, 0);
+    const unsigned shift = static_cast<unsigned>(exponent % 64);
+    words[exponent / 64] = k << shift;
+    // A shift of 0 leaves no bits for the next word, and shifting by 64 is undefined.
+    words[exponent / 64 + 1] = shift == 0 ? 0 : k >> (64 - shift);
+    words[0] |= 1u;  // Bit 0 of k * 2^exponent is 0, so setting it adds 1.
+    return BigInteger::from_words(std::move(words));
+}
+
+/// The value and label of one special-form row, such as "2^4423 - 1".
+std::pair<BigInteger, std::string> special_form_value(const SpecialFormRow& row) {
+    const std::string power = "2^" + std::to_string(row.exponent);
+    if (row.sign < 0) {
+        // The rows with sign -1 have k = 1, as special_form_rows_are_valid checks.
+        return {BigInteger::power_of_two(row.exponent).minus(1), power + " - 1"};
+    }
+    return {proth_number(row.k, row.exponent), std::to_string(row.k) + " * " + power + " + 1"};
+}
+
+/// Times the proofs of the thread rows on one thread and on every processor,
+/// and checks that each call returns prime.
+void run_thread_proof_rows(bool quick) {
+    const unsigned all_threads = threads_for_all_processors();
+    for (const ThreadProofRow& row : thread_proof_rows) {
+        if (quick && row.full_run_only) {
+            continue;
+        }
+        const std::string name = "2^" + std::to_string(row.exponent) + " - " + std::to_string(row.offset);
+        const std::vector<BigInteger> inputs{BigInteger::power_of_two(row.exponent).minus(row.offset)};
+        for (const unsigned requested : {1u, prime_capacitor::all_processors}) {
+            const unsigned used = requested == 1u ? 1u : all_threads;
+            const std::string label =
+                "Is prime, " + name + ", " + thread_text(used) + (requested == 1u ? "" : " (all)");
+            const Measurement measurement = measure(inputs, 1, [requested](const BigInteger& n) {
+                return as_count(prime_capacitor::is_prime(n, Mode::standard, requested));
+            });
+            print_large_row(label, row.exponent, inputs.size(), measurement);
+            if (measurement.checksum != 1) {
+                report_large_number_defect("Is prime called " + name + " composite with " + thread_text(used) +
+                                           ", but it is prime.");
+            }
+        }
+    }
+}
+
+/// Times the special-form rows with one call each and checks that each call
+/// returns prime.
+void run_special_form_rows(bool quick) {
+    for (const SpecialFormRow& row : special_form_rows) {
+        if (quick && row.full_run_only) {
+            continue;
+        }
+        const auto [value, name] = special_form_value(row);
+        const std::size_t bits = value.bit_length();
+        const std::vector<BigInteger> inputs{value};
+        const char* const form = row.sign < 0 ? "Mersenne" : "Proth";
+        const Measurement measurement = measure_large_is_prime(inputs, 1);
+        print_large_row("Is prime, " + name + " (a " + form + " prime)", bits, inputs.size(), measurement);
+        if (measurement.checksum != 1) {
+            report_large_number_defect("Is prime called " + name + " composite, but it is a known " + form +
+                                       " prime.");
+        }
+    }
+}
+
 /// Times the large-number rows and prints their table.
 void run_large_number_section(bool quick, const BatchSizes& sizes) {
     const auto count_for = [quick](const LargeRowSize& row) { return quick ? row.quick_count : row.full_count; };
@@ -876,14 +1013,21 @@ void run_large_number_section(bool quick, const BatchSizes& sizes) {
     // ### Describe The Rows ###
 
     std::cout << "\nLarge numbers\n";
-    std::cout << "Inputs of 2^64 and above use the bounded-base test. Each composite row is the best of "
+    std::cout << "Inputs of 2^64 and above use the bounded-base test, except Mersenne and Proth numbers, which\n"
+                 "use their own exact tests. Each composite row is the best of "
               << sizes.library_passes << (sizes.library_passes == 1 ? " pass" : " passes")
               << ".\nThe other rows time a single pass, because proving a number prime takes milliseconds to seconds.\n"
+                 "The rows that name a thread count spread the bounded-base test over that many threads, and\n"
+                 "the rows marked (all) ask for one thread for each processor. The other rows use one thread.\n"
                  "Checksum is the number of primes found for is prime, and the sum of the lowest 64 bits of\n"
                  "the results for the searches, wrapped at 2^64.\n";
+    if (!pc_threads_supported()) {
+        std::cout << "This library was built without thread support, so the rows marked (all) use one thread.\n";
+    }
     if (quick) {
         std::cout << "This quick run times a single call for each prime and search row. It leaves out the 512-bit\n"
-                     "primes and searches and the Mersenne primes, because each of their calls takes a second or more.\n";
+                     "primes and searches from random starts, the 1,024-bit proofs, and every Mersenne prime but\n"
+                     "2^4423 - 1, so that the run stays short.\n";
     }
     std::cout << '\n';
     print_large_table_header();
@@ -944,20 +1088,13 @@ void run_large_number_section(bool quick, const BatchSizes& sizes) {
         }
     }
 
-    // ### Time The Mersenne Primes ###
+    // ### Time The Proofs With Threads ###
 
-    if (quick) {
-        return;
-    }
-    for (const std::size_t exponent : large_mersenne_exponents) {
-        const std::string name = "2^" + std::to_string(exponent) + " - 1";
-        const std::vector<BigInteger> inputs{BigInteger::power_of_two(exponent).minus(1)};
-        const Measurement measurement = measure_large_is_prime(inputs, 1);
-        print_large_row("Is prime, " + name + " (a Mersenne prime)", exponent, inputs.size(), measurement);
-        if (measurement.checksum != 1) {
-            report_large_number_defect("Is prime called " + name + " composite, but it is a known Mersenne prime.");
-        }
-    }
+    run_thread_proof_rows(quick);
+
+    // ### Time The Special Forms ###
+
+    run_special_form_rows(quick);
 }
 
 // ### Prime Counts ###

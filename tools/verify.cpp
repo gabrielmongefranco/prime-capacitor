@@ -8,9 +8,9 @@ Summary: The full verification tool. It runs the long checks of the library:
          every small input against a sieve, the two primality tests against
          each other, the published list of base-2 pseudoprimes, the largest
          gap between 64-bit primes, the BigInteger functions against the 64-bit
-         ones, large numbers against independent Miller-Rabin and
-         Lucas-Lehmer tests, and prime counts and n-th primes against
-         published values and is_prime.
+         ones, large numbers against independent Miller-Rabin,
+         Lucas-Lehmer, and Proth tests, and prime counts and n-th primes
+         against published values and is_prime.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -135,7 +135,14 @@ constexpr std::size_t default_big_random_largest_bit_length = 256;
 /// are small.
 constexpr std::uint64_t big_random_block_size = 16;
 
-constexpr std::size_t maximum_big_bit_length = prime_capacitor::maximum_big_integer_bits;
+/// The largest bit length for big-random and the largest exponent for proth.
+/// The library accepts larger numbers, but the independent checks here use
+/// plain schoolbook arithmetic, and the bounded-base test of a prime above
+/// this size takes hours. The pseudo-random values for a seed depend on this
+/// value, so changing it changes the values that big-random tests.
+constexpr std::size_t maximum_big_bit_length = 4096;
+static_assert(maximum_big_bit_length <= prime_capacitor::maximum_big_integer_bits,
+              "the checks must stay within the sizes that the library accepts");
 constexpr std::size_t maximum_big_words = maximum_big_bit_length / 64;
 
 /// The independent checks of large numbers divide by every prime below this
@@ -145,12 +152,48 @@ constexpr std::uint32_t independent_trial_division_limit = 1024;
 /// The bases of the independent Miller-Rabin test in the big-random check.
 constexpr std::array<std::uint32_t, 3> independent_bases = {{2, 3, 5}};
 
-constexpr std::size_t default_maximum_exponent = 1279;
+/// The library proves Mersenne numbers with its own Lucas-Lehmer test, so the
+/// time of the mersenne check is set by the independent Lucas-Lehmer test
+/// here, whose time grows roughly with the fourth power of the largest
+/// exponent. Up to 4,423 the check takes under 10 seconds on four threads, and
+/// up to 19,937 about 400 times as long.
+constexpr std::size_t default_maximum_exponent = 4423;
+constexpr std::size_t maximum_mersenne_exponent = 19937;
+static_assert(maximum_mersenne_exponent <= prime_capacitor::maximum_big_integer_bits,
+              "the Mersenne numbers must stay within the sizes that the library accepts");
 
-/// Every exponent p up to maximum_big_bit_length for which 2^p - 1 is prime,
-/// from the published list of Mersenne prime exponents (OEIS A000043).
-constexpr std::array<std::size_t, 18> known_mersenne_prime_exponents = {
-    {2, 3, 5, 7, 13, 17, 19, 31, 61, 89, 107, 127, 521, 607, 1279, 2203, 2281, 3217}};
+/// Every exponent p up to maximum_mersenne_exponent for which 2^p - 1 is
+/// prime, from the published list of Mersenne prime exponents (OEIS A000043).
+constexpr std::array<std::size_t, 24> known_mersenne_prime_exponents = {
+    {2,    3,    5,    7,    13,   17,   19,   31,   61,   89,   107,  127,
+     521,  607,  1279, 2203, 2281, 3217, 4253, 4423, 9689, 9941, 11213, 19937}};
+
+/// The proth check covers k * 2^m + 1 for every odd k below this limit and
+/// every m from 1 to its largest exponent with k < 2^m. With the default
+/// largest exponent the check takes about a second on four threads, and its
+/// time grows roughly with the fourth power of the largest exponent.
+constexpr std::uint64_t proth_k_limit = 256;
+constexpr std::size_t default_maximum_proth_exponent = 600;
+
+/// The number of (k, m) pairs that one thread takes at a time in the proth check.
+constexpr std::uint64_t proth_block_size = 64;
+
+/// The proth check decides numbers of up to this many bits by trial division
+/// alone, because every prime below 1,031 is among the trial primes and
+/// 1,031^2 is above 2^20.
+constexpr std::size_t proth_trial_division_bits = 20;
+
+/// Every m up to maximum_big_bit_length for which 3 * 2^m + 1 is prime, from
+/// the published list (OEIS A002253).
+constexpr std::array<std::size_t, 24> known_three_proth_prime_exponents = {
+    {1,   2,   5,   6,   8,   12,  18,  30,  36,   41,   66,   189,
+     201, 209, 276, 353, 408, 438, 534, 2208, 2816, 3168, 3189, 3912}};
+
+/// Every m up to maximum_big_bit_length for which 2^m + 1 is prime. These are
+/// the Fermat primes 3, 5, 17, 257, and 65,537. For any other m, 2^m + 1 has a
+/// factor 2^(m / q) + 1 for an odd prime q that divides m, or is one of the
+/// Fermat numbers 2^(2^j) + 1 for j from 5 to 12, which are known composites.
+constexpr std::array<std::size_t, 5> known_fermat_prime_exponents = {{1, 2, 4, 8, 16}};
 
 /// A limit for which the number of primes below it is known.
 struct KnownPrimeCount {
@@ -1702,9 +1745,12 @@ bool check_mersenne(std::size_t maximum_exponent, unsigned thread_count) {
     std::cout << "Check mersenne: compares is_prime(2^p - 1) with an independent Lucas-Lehmer test for each of the "
               << count_of(exponents.size(), "prime exponent", "prime exponents") << " p from 2 to "
               << format_count(maximum_exponent) << ", on " << count_of(thread_count, "thread", "threads")
-              << ". The largest exponents go first, because a prime 2^p - 1 takes far longer than a composite one.";
-    if (maximum_exponent >= 1279) {
-        std::cout << " Proving 2^1279 - 1 prime takes a minute or more, and larger Mersenne primes take much longer.";
+              << ". The largest exponents go first, because they take the longest. The time grows roughly with "
+                 "the fourth power of the largest exponent.";
+    if (maximum_exponent > default_maximum_exponent) {
+        std::cout << " Exponents above " << format_count(default_maximum_exponent)
+                  << " can take many minutes, and up to " << format_count(maximum_mersenne_exponent)
+                  << " about 400 times as long as up to " << format_count(default_maximum_exponent) << '.';
     }
     std::cout << std::endl;
 
@@ -1779,6 +1825,305 @@ bool check_mersenne(std::size_t maximum_exponent, unsigned thread_count) {
                    list_text(list_disagreements) + ". Please report this, because it is a defect in this tool.";
     }
     return report_result(mismatches.empty() && list_disagreements.empty(), check_name, details, stopwatch);
+}
+
+// ### Proth Check ###
+
+/// One number k * 2^m + 1 of the proth check.
+struct ProthPair {
+    std::uint64_t k;
+    std::size_t m;
+};
+
+/// Every pair of an odd k below proth_k_limit and an m from 1 to
+/// maximum_exponent with k < 2^m. The largest m come first, because they take
+/// the longest, so the threads finish at about the same time.
+std::vector<ProthPair> proth_pairs(std::size_t maximum_exponent) {
+    std::vector<ProthPair> pairs;
+    for (std::size_t m = maximum_exponent; m >= 1; --m) {
+        for (std::uint64_t k = 1; k < proth_k_limit; k += 2) {
+            // Every k here is below 2^m when m is 64 or more, and the shift would be undefined there.
+            if (m >= 64 || k < (std::uint64_t{1} << m)) {
+                pairs.push_back({k, m});
+            }
+        }
+    }
+    return pairs;
+}
+
+/// The 64-bit words of k * 2^m + 1, lowest word first.
+std::vector<std::uint64_t> proth_words(const ProthPair& pair) {
+    std::vector<std::uint64_t> words(pair.m / 64 + 2, 0);
+    const unsigned shift = static_cast<unsigned>(pair.m % 64);
+    words[pair.m / 64] = pair.k << shift;
+    // A shift of 0 leaves no bits for the next word, and shifting by 64 is undefined.
+    words[pair.m / 64 + 1] = shift == 0 ? 0 : pair.k >> (64 - shift);
+    words[0] |= 1u; // m is at least 1, so bit 0 of k * 2^m is 0 and setting it adds 1.
+    while (words.back() == 0) {
+        words.pop_back();
+    }
+    return words;
+}
+
+/// The Jacobi symbol (top / bottom) for an odd bottom, by the usual binary
+/// method that removes factors of 2 and applies quadratic reciprocity.
+/// Returns 1, -1, or 0 when the two numbers share a factor.
+int jacobi_symbol(std::uint64_t top, std::uint64_t bottom) noexcept {
+    top %= bottom;
+    int result = 1;
+    while (top != 0) {
+        while (top % 2 == 0) {
+            top /= 2;
+            // (2 / bottom) is -1 exactly when bottom is 3 or 5 modulo 8.
+            if (bottom % 8 == 3 || bottom % 8 == 5) {
+                result = -result;
+            }
+        }
+        // Quadratic reciprocity: swapping two odd numbers changes the sign
+        // exactly when both are 3 modulo 4.
+        std::swap(top, bottom);
+        if (top % 4 == 3 && bottom % 4 == 3) {
+            result = -result;
+        }
+        top %= bottom;
+    }
+    return bottom == 1 ? result : 0;
+}
+
+/// How the proth check decided one number without the library.
+enum class ProthVerdict {
+    prime_by_trial_division,
+    prime_by_proth_theorem,
+    composite_by_factor,
+    composite_by_euler_criterion,
+    undecided
+};
+
+/// Decides n = k * 2^m + 1 with the independent arithmetic. Below 2^20, trial
+/// division decides. Above it, a factor below 1,024 proves n composite.
+/// Otherwise the first odd prime a with Jacobi symbol (a / n) = -1 decides by
+/// Proth's theorem: when k < 2^m, n is prime exactly when
+/// a^((n - 1) / 2) = -1 modulo n. A prime n always gives -1 for such an a,
+/// by Euler's criterion, so any other value proves n composite.
+ProthVerdict independent_proth_verdict(const ProthPair& pair, const Digits& n,
+                                       const std::vector<std::uint32_t>& trial_primes) {
+    // ### Decide Small Numbers By Trial Division ###
+
+    if (bit_length_of(n) <= proth_trial_division_bits) {
+        const std::uint32_t value = n.empty() ? 0 : n[0];
+        for (const std::uint32_t prime : trial_primes) {
+            if (std::uint64_t{prime} * prime > value) {
+                break;
+            }
+            if (value % prime == 0) {
+                return ProthVerdict::composite_by_factor;
+            }
+        }
+        return ProthVerdict::prime_by_trial_division;
+    }
+    if (has_factor_among(n, trial_primes)) {
+        return ProthVerdict::composite_by_factor;
+    }
+
+    // ### Find A Base With Jacobi Symbol -1 ###
+
+    const Digits n_minus_one = subtract_digit(n, 1);
+    const std::uint32_t n_modulo_four = n[0] % 4;
+    for (const std::uint32_t base : trial_primes) {
+        if (base == 2) {
+            continue;
+        }
+        // (base / n) = (n / base) times -1 when base and n are both 3 modulo 4.
+        int symbol = jacobi_symbol(remainder_of_digit(n, base), base);
+        if (base % 4 == 3 && n_modulo_four == 3) {
+            symbol = -symbol;
+        }
+        if (symbol != -1) {
+            continue;
+        }
+
+        // ### Apply Proth's Theorem ###
+
+        // (n - 1) / 2 = k * 2^(m - 1), so raise base to k, then square m - 1 times.
+        const Digits base_digits{base};
+        Digits value{1};
+        for (unsigned bit = 64; bit-- > 0;) {
+            value = remainder_of(multiply_digits(value, value), n);
+            if (((pair.k >> bit) & 1u) != 0) {
+                value = remainder_of(multiply_digits(value, base_digits), n);
+            }
+        }
+        for (std::size_t step = 1; step < pair.m; ++step) {
+            value = remainder_of(multiply_digits(value, value), n);
+        }
+        return value == n_minus_one ? ProthVerdict::prime_by_proth_theorem
+                                    : ProthVerdict::composite_by_euler_criterion;
+    }
+    return ProthVerdict::undecided;
+}
+
+bool verdict_is_prime(ProthVerdict verdict) noexcept {
+    return verdict == ProthVerdict::prime_by_trial_division || verdict == ProthVerdict::prime_by_proth_theorem;
+}
+
+struct ProthTally {
+    std::uint64_t prime_by_trial_division = 0;
+    std::uint64_t prime_by_proth_theorem = 0;
+    std::uint64_t composite_by_factor = 0;
+    std::uint64_t composite_by_euler_criterion = 0;
+    std::uint64_t mismatches = 0;
+    std::uint64_t list_disagreements = 0;
+    SmallestValues first_mismatch_indexes;
+    SmallestValues first_list_disagreement_indexes;
+};
+
+/// True when the published lists say that k * 2^m + 1 is prime. Only k = 1
+/// and k = 3 have a list; other values of k give no value.
+std::optional<bool> published_proth_answer(const ProthPair& pair) {
+    const auto contains = [&pair](const auto& list) {
+        return std::find(list.begin(), list.end(), pair.m) != list.end();
+    };
+    if (pair.k == 1) {
+        return contains(known_fermat_prime_exponents);
+    }
+    if (pair.k == 3) {
+        return contains(known_three_proth_prime_exponents);
+    }
+    return std::nullopt;
+}
+
+/// Checks one pair against the library and the published lists, and adds the
+/// outcome to the tally. index is the position of the pair in the check.
+void check_proth_pair(const ProthPair& pair, std::uint64_t index, const std::vector<std::uint32_t>& trial_primes,
+                      ProthTally& tally) {
+    const std::vector<std::uint64_t> words = proth_words(pair);
+    const ProthVerdict verdict = independent_proth_verdict(pair, digits_from_words(words), trial_primes);
+    const std::optional<bool> published = published_proth_answer(pair);
+    if (published && verdict != ProthVerdict::undecided && *published != verdict_is_prime(verdict)) {
+        ++tally.list_disagreements;
+        tally.first_list_disagreement_indexes.add(index);
+    }
+
+    bool called_prime = false;
+    try {
+        called_prime = prime_capacitor::is_prime(BigInteger::from_words(words));
+    } catch (const std::exception&) {
+        // The values are far below the size limit, so an exception is a defect.
+        ++tally.mismatches;
+        tally.first_mismatch_indexes.add(index);
+        return;
+    }
+    if (verdict == ProthVerdict::undecided || called_prime != verdict_is_prime(verdict)) {
+        ++tally.mismatches;
+        tally.first_mismatch_indexes.add(index);
+        return;
+    }
+    switch (verdict) {
+    case ProthVerdict::prime_by_trial_division:
+        ++tally.prime_by_trial_division;
+        break;
+    case ProthVerdict::prime_by_proth_theorem:
+        ++tally.prime_by_proth_theorem;
+        break;
+    case ProthVerdict::composite_by_factor:
+        ++tally.composite_by_factor;
+        break;
+    case ProthVerdict::composite_by_euler_criterion:
+        ++tally.composite_by_euler_criterion;
+        break;
+    case ProthVerdict::undecided:
+        break;
+    }
+}
+
+/// Writes a pair as text, such as "3 * 2^189 + 1".
+std::string proth_text(const ProthPair& pair) {
+    return std::to_string(pair.k) + " * 2^" + std::to_string(pair.m) + " + 1";
+}
+
+/// Compares is_prime(k * 2^m + 1) with an independent Proth test for every odd
+/// k below proth_k_limit and every m from 1 to maximum_exponent with k < 2^m,
+/// and the independent results for k = 1 and k = 3 with the published lists.
+bool check_proth(std::size_t maximum_exponent, unsigned thread_count) {
+    const std::string_view check_name = "proth";
+    const Stopwatch stopwatch;
+    const std::vector<ProthPair> pairs = proth_pairs(maximum_exponent);
+    std::cout << "Check proth: compares is_prime(k * 2^m + 1) for every odd k below " << proth_k_limit
+              << " and every m from 1 to " << format_count(maximum_exponent) << " with k < 2^m, "
+              << count_of(pairs.size(), "number", "numbers") << " in all, on "
+              << count_of(thread_count, "thread", "threads")
+              << ", with arithmetic written separately from the library. It proves each answer: a prime by trial "
+                 "division below 2^20 or by Proth's theorem with a base whose Jacobi symbol is -1, and a composite "
+                 "by a factor below "
+              << format_count(independent_trial_division_limit) << " or by Euler's criterion for that base."
+              << std::endl;
+
+    // ### Test Every Pair ###
+
+    const std::vector<std::uint32_t> trial_primes = primes_below(independent_trial_division_limit);
+    std::vector<ProthTally> tallies(thread_count);
+    run_in_blocks(check_name, "numbers", pairs.size(), proth_block_size, thread_count,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned thread_index) {
+                      for (std::uint64_t index = begin; index < end; ++index) {
+                          check_proth_pair(pairs[static_cast<std::size_t>(index)], index, trial_primes,
+                                           tallies[thread_index]);
+                      }
+                  });
+
+    ProthTally total;
+    for (const ProthTally& tally : tallies) {
+        total.prime_by_trial_division += tally.prime_by_trial_division;
+        total.prime_by_proth_theorem += tally.prime_by_proth_theorem;
+        total.composite_by_factor += tally.composite_by_factor;
+        total.composite_by_euler_criterion += tally.composite_by_euler_criterion;
+        total.mismatches += tally.mismatches;
+        total.list_disagreements += tally.list_disagreements;
+        total.first_mismatch_indexes.add_all(tally.first_mismatch_indexes);
+        total.first_list_disagreement_indexes.add_all(tally.first_list_disagreement_indexes);
+    }
+    const auto pairs_text = [&pairs](const SmallestValues& indexes) {
+        const std::vector<std::uint64_t> values = indexes.values();
+        std::string text;
+        for (std::size_t position = 0; position < values.size(); ++position) {
+            if (position != 0) {
+                text += values.size() == 2 ? " and " : position + 1 == values.size() ? ", and " : ", ";
+            }
+            text += proth_text(pairs[static_cast<std::size_t>(values[position])]);
+        }
+        return text;
+    };
+
+    // ### Report ###
+
+    const std::uint64_t primes = total.prime_by_trial_division + total.prime_by_proth_theorem;
+    const std::uint64_t composites = total.composite_by_factor + total.composite_by_euler_criterion;
+    std::string details = "checked " + count_of(pairs.size(), "number", "numbers") + " and found " +
+                          count_of(total.mismatches, "mismatch", "mismatches") + ". Both found " +
+                          count_of(primes, "prime", "primes") + ", " + format_count(total.prime_by_proth_theorem) +
+                          " of them proven by Proth's theorem and " + format_count(total.prime_by_trial_division) +
+                          " by trial division, and " + count_of(composites, "composite", "composites") + ", " +
+                          format_count(total.composite_by_factor) + " of them proven by a factor and " +
+                          format_count(total.composite_by_euler_criterion) + " by Euler's criterion.";
+    if (total.list_disagreements == 0) {
+        details += " The answers for k = 1 and k = 3 match the published lists.";
+    }
+    if (total.mismatches != 0) {
+        details += " A mismatch is a number that is_prime and the independent test answer differently, that the "
+                   "independent test could not decide, or that made is_prime throw an exception. ";
+        details += total.mismatches == 1 ? "The mismatching number is " : "The first mismatching numbers are ";
+        details += pairs_text(total.first_mismatch_indexes);
+        details += total.mismatches == 1 ? ". Please report it" : ". Please report them";
+        details += ", because a mismatch is a defect in the library or in this tool.";
+    }
+    if (total.list_disagreements != 0) {
+        details += " The independent test disagrees with the published lists for ";
+        details += total.list_disagreements == 1
+                       ? "the number "
+                       : count_of(total.list_disagreements, "number", "numbers") + ", including ";
+        details += pairs_text(total.first_list_disagreement_indexes);
+        details += ". Please report this, because it is a defect in this tool.";
+    }
+    return report_result(total.mismatches == 0 && total.list_disagreements == 0, check_name, details, stopwatch);
 }
 
 // ### Counts Check ###
@@ -1951,6 +2296,7 @@ struct Options {
     bool run_big_small = false;
     bool run_big_random = false;
     bool run_mersenne = false;
+    bool run_proth = false;
     bool run_counts = false;
     bool show_help = false;
 
@@ -1960,13 +2306,14 @@ struct Options {
     std::optional<std::uint64_t> threads;
     std::optional<std::uint64_t> bits;
     std::optional<std::uint64_t> maximum_exponent;
+    std::optional<std::uint64_t> maximum_proth_exponent;
     std::optional<std::uint64_t> maximum_power;
     std::optional<std::uint64_t> ranges;
     std::optional<std::string> file;
 
     bool any_check_named() const {
         return run_exhaustive || run_bounded || run_random || run_pseudoprimes || run_gaps || run_big_small ||
-               run_big_random || run_mersenne || run_counts;
+               run_big_random || run_mersenne || run_proth || run_counts;
     }
 
     /// True when a check that uses --count and --seed is named.
@@ -1981,8 +2328,8 @@ void print_help() {
            "  prime-capacitor-verify [check ...] [options]\n"
            "\n"
            "With no check named, the tool runs gaps, random, bounded, exhaustive,\n"
-           "big-small, big-random, mersenne, and counts, and also pseudoprimes when you\n"
-           "give --file. The full run takes a few minutes, depending on the computer.\n"
+           "big-small, big-random, mersenne, proth, and counts, and also pseudoprimes when\n"
+           "you give --file. The full run takes a few minutes, depending on the computer.\n"
            "\n"
            "Checks:\n"
            "  exhaustive    Compares the fixed-base test with a prime table from a sieve\n"
@@ -2004,8 +2351,16 @@ void print_help() {
            "                library. It confirms each composite answer fully and each\n"
            "                prime answer only in part.\n"
            "  mersenne      Compares is_prime(2^p - 1) with a Lucas-Lehmer test for every\n"
-           "                prime exponent p up to the maximum. Proving 2^1279 - 1 prime\n"
-           "                takes a minute or more, and larger exponents take much longer.\n"
+           "                prime exponent p up to the maximum, and that test with the\n"
+           "                published list of Mersenne primes. Up to 4,423 it takes under\n"
+           "                10 seconds on four threads. The time grows roughly with the\n"
+           "                fourth power of the maximum.\n"
+           "  proth         Compares is_prime(k * 2^m + 1) with a Proth test for every odd\n"
+           "                k below 256 and every m up to the maximum with k < 2^m, and\n"
+           "                that test with the published lists for k = 1 and k = 3. The\n"
+           "                Proth test uses arithmetic written separately from the library,\n"
+           "                and every answer is proven. It takes about a second on four\n"
+           "                threads.\n"
            "  counts        Compares count_primes(10^k) for k up to 14 and nth_prime(10^k)\n"
            "                for k up to 12 with published values, and count_primes_between\n"
            "                with is_prime on 100 ranges of 100,000 integers. The first range\n"
@@ -2024,8 +2379,10 @@ void print_help() {
            "                values take every bit length from 65 to B in turn. The\n"
            "                default is 256.\n"
            "  --maximum-exponent P\n"
-           "                The largest exponent for mersenne, from 2 to 4,096. The\n"
-           "                default is 1,279.\n"
+           "                The largest exponent for mersenne, from 2 to 19,937. The\n"
+           "                default is 4,423.\n"
+           "  --maximum-proth-exponent M\n"
+           "                The largest m for proth, from 1 to 4,096. The default is 600.\n"
            "  --maximum-power K\n"
            "                The largest power of ten for counts, from 2 to 14. The check\n"
            "                covers count_primes(10^k) for k up to K and nth_prime(10^k)\n"
@@ -2117,6 +2474,10 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             options.run_mersenne = true;
             continue;
         }
+        if (argument == "proth") {
+            options.run_proth = true;
+            continue;
+        }
         if (argument == "counts") {
             options.run_counts = true;
             continue;
@@ -2135,7 +2496,8 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             value = argument.substr(equals + 1);
         }
         if (name != "--limit" && name != "--count" && name != "--seed" && name != "--threads" && name != "--file" &&
-            name != "--bits" && name != "--maximum-exponent" && name != "--maximum-power" && name != "--ranges") {
+            name != "--bits" && name != "--maximum-exponent" && name != "--maximum-proth-exponent" &&
+            name != "--maximum-power" && name != "--ranges") {
             return report_usage_error("\"" + std::string(name) + "\" is not an option that this tool knows.");
         }
         if (!value) {
@@ -2175,8 +2537,12 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             target = &options.bits;
         } else if (name == "--maximum-exponent") {
             smallest = 2;
-            largest = maximum_big_bit_length;
+            largest = maximum_mersenne_exponent;
             target = &options.maximum_exponent;
+        } else if (name == "--maximum-proth-exponent") {
+            smallest = 1;
+            largest = maximum_big_bit_length;
+            target = &options.maximum_proth_exponent;
         } else if (name == "--maximum-power") {
             smallest = smallest_maximum_power;
             largest = published_prime_counts_at_powers_of_ten.size() - 1;
@@ -2222,6 +2588,9 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
     }
     if (options.maximum_exponent && !options.run_mersenne) {
         return report_usage_error("The option --maximum-exponent applies to the mersenne check only.");
+    }
+    if (options.maximum_proth_exponent && !options.run_proth) {
+        return report_usage_error("The option --maximum-proth-exponent applies to the proth check only.");
     }
     if (options.file && !options.run_pseudoprimes) {
         return report_usage_error("The option --file applies to the pseudoprimes check only.");
@@ -2276,6 +2645,11 @@ int run_checks(const Options& options) {
     if (run_all || options.run_mersenne) {
         record(check_mersenne(static_cast<std::size_t>(options.maximum_exponent.value_or(default_maximum_exponent)),
                               thread_count));
+    }
+    if (run_all || options.run_proth) {
+        record(check_proth(
+            static_cast<std::size_t>(options.maximum_proth_exponent.value_or(default_maximum_proth_exponent)),
+            thread_count));
     }
     if (run_all || options.run_counts) {
         record(check_counts(static_cast<unsigned>(options.maximum_power.value_or(default_maximum_power)),

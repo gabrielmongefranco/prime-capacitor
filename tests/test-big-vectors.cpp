@@ -7,7 +7,8 @@ Last Modified: 2026-11-29
 Summary: Tests is prime, next prime, and previous prime for large numbers
          against the big-integer test vectors, through the BigInteger
          interface, the 64-bit functions where the value fits, and the C
-         functions for decimal numbers.
+         functions for decimal numbers, with one thread and with several.
+         Also tests the checks of the thread count.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -28,9 +29,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,7 +46,9 @@ namespace {
 
 using prime_capacitor::BigInteger;
 using prime_capacitor::Mode;
+using prime_capacitor::all_processors;
 using prime_capacitor::maximum_big_integer_bits;
+using prime_capacitor::maximum_thread_count;
 using OptionalNumber = std::optional<std::uint64_t>;
 
 // ### Test Configuration ###
@@ -93,6 +98,13 @@ constexpr std::size_t strict_sample_interval = 16;
 // The C functions run for every c_sample_interval-th row that gets every check.
 constexpr std::size_t c_sample_interval = 16;
 
+// The thread counts used for the checks with several threads. An odd count
+// leaves the groups of bases unevenly shared, and all_processors uses
+// whatever the computer reports. Every composite row and every row with every
+// check runs is_prime with threads_for_checks; the rows with every check also
+// run is_prime_bounded_base with all_processors.
+constexpr unsigned threads_for_checks = 3;
+
 /// One row of the file. The text fields are kept as they are written, so the
 /// C functions can be compared with them character for character.
 struct BigTestVector {
@@ -117,7 +129,7 @@ struct CheckPlan {
 // ### Load The Test Vectors ###
 
 /// Reads one number field with the library's reader. A field that is not a
-/// decimal integer of up to 4,096 bits records a failed check that names the
+/// decimal integer of up to 131,072 bits records a failed check that names the
 /// row, and gives no value.
 std::optional<BigInteger> read_big_number(const std::string& text, std::size_t row_number) {
     try {
@@ -125,7 +137,7 @@ std::optional<BigInteger> read_big_number(const std::string& text, std::size_t r
     } catch (const std::exception&) {
         test_support::report_failure(vectors_file_name, 0, "",
                                      "Data row " + std::to_string(row_number) + " holds \"" + text +
-                                         "\" where a whole number of up to 4,096 bits is needed. "
+                                         "\" where a whole number of up to 131,072 bits is needed. "
                                          "Restore the file from the repository.");
         return std::nullopt;
     }
@@ -232,6 +244,26 @@ void check_c_functions(const BigTestVector& vector) {
     CHECK_EQUAL_AT(label, pc_prev_prime_decimal(text.data(), text.size(), PC_BIG_INTEGER_MAX_BITS, buffer, sizeof(buffer)),
                    PC_OK);
     CHECK_EQUAL_AT(label, std::string(buffer), vector.previous_text);
+
+    // The same three operations with several threads.
+    c_is_prime = !vector.is_prime;
+    CHECK_EQUAL_AT(label,
+                   pc_is_prime_decimal_threads(text.data(), text.size(), PC_BIG_INTEGER_MAX_BITS, threads_for_checks,
+                                               &c_is_prime),
+                   PC_OK);
+    CHECK_EQUAL_AT(label, c_is_prime, vector.is_prime);
+    buffer[0] = '\0';
+    CHECK_EQUAL_AT(label,
+                   pc_next_prime_decimal_threads(text.data(), text.size(), PC_BIG_INTEGER_MAX_BITS, PC_ALL_PROCESSORS,
+                                                 buffer, sizeof(buffer)),
+                   PC_OK);
+    CHECK_EQUAL_AT(label, std::string(buffer), vector.next_text);
+    buffer[0] = '\0';
+    CHECK_EQUAL_AT(label,
+                   pc_prev_prime_decimal_threads(text.data(), text.size(), PC_BIG_INTEGER_MAX_BITS, threads_for_checks,
+                                                 buffer, sizeof(buffer)),
+                   PC_OK);
+    CHECK_EQUAL_AT(label, std::string(buffer), vector.previous_text);
 }
 
 /// Checks the 64-bit functions on a row whose value fits in 64 bits.
@@ -258,6 +290,9 @@ void check_vector(const BigTestVector& vector, const CheckPlan& plan) {
 
     // ### Every Row ###
     CHECK_EQUAL_AT(label, prime_capacitor::is_prime(n), vector.is_prime);
+    if (!vector.is_prime || plan.all_checks) {
+        CHECK_EQUAL_AT(label, prime_capacitor::is_prime(n, Mode::standard, threads_for_checks), vector.is_prime);
+    }
     if (const OptionalNumber small = n.to_uint64()) {
         check_64_bit_functions(vector, *small);
     }
@@ -276,6 +311,7 @@ void check_vector(const BigTestVector& vector, const CheckPlan& plan) {
     // ### Rows With Every Check ###
     CHECK_EQUAL_AT(label, prime_capacitor::is_prime(n, Mode::strict), vector.is_prime);
     CHECK_EQUAL_AT(label, prime_capacitor::is_prime_bounded_base(n), vector.is_prime);
+    CHECK_EQUAL_AT(label, prime_capacitor::is_prime_bounded_base(n, all_processors), vector.is_prime);
     CHECK_EQUAL_AT(label, prime_capacitor::next_prime(n), vector.next_prime);
     CHECK_EQUAL_AT(label, prime_capacitor::previous_prime(n), vector.previous_prime);
 
@@ -309,7 +345,82 @@ void check_vectors(const std::vector<BigTestVector>& vectors) {
     CHECK_AT(rows_with_c_functions, rows_with_c_functions >= 1);
 }
 
+// ### Thread Counts ###
+
+/// Returns true when operation throws std::invalid_argument.
+template <typename Operation>
+bool throws_invalid_argument(Operation&& operation) {
+    try {
+        operation();
+    } catch (const std::invalid_argument&) {
+        return true;
+    } catch (...) {
+        return false;
+    }
+    return false;
+}
+
+/// Checks the limits of the thread count, and that every count from 1 to the
+/// maximum gives the same answers on inputs that are quick to test.
+void check_thread_counts() {
+    CHECK_EQUAL(maximum_thread_count, 64u);
+    CHECK_EQUAL(all_processors, 0u);
+    CHECK_EQUAL(PC_MAX_THREAD_COUNT, 64);
+    CHECK_EQUAL(PC_ALL_PROCESSORS, 0);
+    CHECK_EQUAL(pc_threads_supported(), PRIME_CAPACITOR_TEST_THREADS_SUPPORTED != 0);
+
+    // 2^64 + 13 is the smallest prime above 2^64, and 2^89 - 1 is a Mersenne
+    // prime. 2^64 + 1 = 274177 * 67280421310721 is composite with no factor
+    // below 1,024, so it reaches the Miller-Rabin tests.
+    const BigInteger small_prime = BigInteger::power_of_two(64).plus(13);
+    const BigInteger mersenne_89 = BigInteger::power_of_two(89).minus(1);
+    const BigInteger composite = BigInteger::power_of_two(64).plus(1);
+    const BigInteger below_two_to_64(1000003);
+
+    // ### Counts Above The Maximum ###
+    // The count is checked before anything else, for small inputs as well.
+    for (const unsigned count : {maximum_thread_count + 1, 1000u, std::numeric_limits<unsigned>::max()}) {
+        for (const BigInteger* input : {&below_two_to_64, &small_prime, &composite}) {
+            const BigInteger& n = *input;
+            const std::string label = n.to_decimal() + " with " + std::to_string(count) + " threads";
+            CHECK_AT(label, throws_invalid_argument([&] { prime_capacitor::is_prime(n, Mode::standard, count); }));
+            CHECK_AT(label, throws_invalid_argument([&] { prime_capacitor::is_prime(n, Mode::strict, count); }));
+            CHECK_AT(label, throws_invalid_argument([&] { prime_capacitor::is_prime_bounded_base(n, count); }));
+            CHECK_AT(label, throws_invalid_argument([&] { prime_capacitor::next_prime(n, Mode::standard, count); }));
+            CHECK_AT(label,
+                     throws_invalid_argument([&] { prime_capacitor::previous_prime(n, Mode::standard, count); }));
+        }
+        const std::string text = small_prime.to_decimal();
+        bool c_result = false;
+        char buffer[PC_DECIMAL_BUFFER_SIZE];
+        buffer[0] = '#';
+        CHECK_EQUAL_AT(count, pc_is_prime_decimal_threads(text.data(), text.size(), 128, count, &c_result),
+                       PC_INVALID_ARGUMENT);
+        CHECK_EQUAL_AT(count, c_result, false);
+        CHECK_EQUAL_AT(count, pc_next_prime_decimal_threads(text.data(), text.size(), 128, count, buffer, sizeof(buffer)),
+                       PC_INVALID_ARGUMENT);
+        CHECK_EQUAL_AT(count, pc_prev_prime_decimal_threads(text.data(), text.size(), 128, count, buffer, sizeof(buffer)),
+                       PC_INVALID_ARGUMENT);
+        CHECK_EQUAL_AT(count, buffer[0], '#');
+    }
+
+    // ### Every Count Up To The Maximum ###
+    // Each count gives the same answer. None of these inputs leaves fewer
+    // groups of bases than threads; test-threads checks that case.
+    for (unsigned count = 0; count <= maximum_thread_count; ++count) {
+        CHECK_EQUAL_AT(count, prime_capacitor::is_prime(small_prime, Mode::standard, count), true);
+        CHECK_EQUAL_AT(count, prime_capacitor::is_prime(mersenne_89, Mode::strict, count), true);
+        CHECK_EQUAL_AT(count, prime_capacitor::is_prime_bounded_base(composite, count), false);
+        CHECK_EQUAL_AT(count, prime_capacitor::is_prime(below_two_to_64, Mode::standard, count), true);
+        CHECK_EQUAL_AT(count, prime_capacitor::next_prime(BigInteger::power_of_two(64), Mode::standard, count),
+                       small_prime);
+        CHECK_EQUAL_AT(count, prime_capacitor::previous_prime(small_prime, Mode::standard, count),
+                       std::optional<BigInteger>(BigInteger(PC_LARGEST_PRIME_U64)));
+    }
+}
+
 void run_tests() {
+    check_thread_counts();
     check_vectors(load_test_vectors());
 }
 

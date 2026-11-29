@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 small-tables.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Small lookup tables that the compiler computes while it builds the
          library: the primes below 4,096, the constants for trial division,
          and the layout of the prime table bitmap.

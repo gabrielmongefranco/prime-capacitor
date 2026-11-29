@@ -23,7 +23,8 @@
 
 ### Verification Tool ###
 
-# The tool splits its work across threads. The library itself uses none.
+# The tool splits its work across threads, whether or not the library was
+# built with thread support.
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
@@ -42,7 +43,7 @@ foreach(LIBRARY_SOURCE IN LISTS PRIME_CAPACITOR_STORAGE_LIBRARY_SOURCES)
     list(APPEND PRIME_CAPACITOR_STORAGE_SOURCES "${PROJECT_SOURCE_DIR}/${LIBRARY_SOURCE}")
 endforeach()
 add_executable(prime-capacitor-storage ${PRIME_CAPACITOR_STORAGE_SOURCES})
-target_link_libraries(prime-capacitor-storage PRIVATE prime-capacitor-build-settings)
+target_link_libraries(prime-capacitor-storage PRIVATE prime-capacitor-build-settings prime-capacitor-source-settings)
 target_include_directories(prime-capacitor-storage PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(prime-capacitor-storage PROPERTIES CXX_EXTENSIONS OFF)
 
@@ -52,14 +53,16 @@ set_target_properties(prime-capacitor-storage PROPERTIES CXX_EXTENSIONS OFF)
 # only in builds that have tests. The short run uses small limits. It checks
 # that the tool runs and that its checks pass on a small range; the full checks
 # take minutes and are run by hand. --count applies to random, big-small, and
-# big-random. Values of up to 128 bits and Mersenne numbers up to 2^607 - 1
-# keep the large-number checks to a few seconds in a Release build. The counts
+# big-random. Values of up to 128 bits, Mersenne numbers up to 2^1279 - 1, and
+# Proth numbers k * 2^m + 1 with m up to 200 keep the large-number checks to a
+# few seconds in a Release build. The counts
 # check covers powers of ten up to 10^10 and two ranges: the last 100,000
 # integers below 2^64 and a range that starts at a pseudo-random 63-bit value.
 # Together they take a few seconds.
 if(CMAKE_TESTING_ENABLED)
     add_test(NAME prime-capacitor-verify-smoke
-        COMMAND prime-capacitor-verify random bounded exhaustive big-small big-random mersenne counts
-            --limit 1000000 --count 100000 --bits 128 --maximum-exponent 607 --maximum-power 10 --ranges 2)
+        COMMAND prime-capacitor-verify random bounded exhaustive big-small big-random mersenne proth counts
+            --limit 1000000 --count 100000 --bits 128 --maximum-exponent 1279 --maximum-proth-exponent 200
+            --maximum-power 10 --ranges 2)
     set_tests_properties(prime-capacitor-verify-smoke PROPERTIES TIMEOUT 300 LABELS "verify")
 endif()

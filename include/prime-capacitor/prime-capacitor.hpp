@@ -56,8 +56,10 @@ enum class Mode {
     /// below 2^64 rests on a computed list of every base-2 pseudoprime below 2^64.
     standard,
     /// The bounded-base test: Miller-Rabin with every prime base up to
-    /// 2 * ln(n)^2. Its correctness rests on Bach's theorem and the proof of the
-    /// generalized Riemann hypothesis. It is much slower for prime inputs.
+    /// ln(n)^2, or up to 2 * ln(n)^2 for n below 3,000. Its correctness rests
+    /// on the theorem of Lamzouri, Li, and Soundararajan (Bach's theorem below
+    /// 3,000) and the proof of the generalized Riemann hypothesis. It is much
+    /// slower for prime inputs.
     strict
 };
 
@@ -152,11 +154,12 @@ PRIME_CAPACITOR_API std::uint64_t nth_prime(std::uint64_t n);
 PRIME_CAPACITOR_API bool is_prime_fixed_base(std::uint64_t n) noexcept;
 
 /// Runs the bounded-base test on n without using any prime table and without
-/// trial division: Miller-Rabin with every prime base up to 2 * ln(n)^2. The
-/// library uses bit_length(n) * ln(2) in place of ln(n), which is never
-/// smaller, so it may try a few more bases than the theorem needs. A 64-bit
-/// input uses at most 546 bases. Returns true when n is prime; the answer is
-/// exact for every n. Never throws.
+/// trial division: Miller-Rabin with every prime base up to ln(n)^2, or up to
+/// 2 * ln(n)^2 for n below 3,000. The library uses bit_length(n) * ln(2) in
+/// place of ln(n), which is never smaller, so it may try a few more bases than
+/// the theorem needs. A 64-bit input uses at most 297 bases, the primes up to
+/// 1,967. Returns true when n is prime; the answer is exact for every n. Never
+/// throws.
 PRIME_CAPACITOR_API bool is_prime_bounded_base(std::uint64_t n) noexcept;
 
 /// A larger prime table that the caller creates. It holds one bit for each

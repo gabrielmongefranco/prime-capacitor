@@ -17,10 +17,10 @@ covers the design, the evidence behind each answer, the milestones, and the
 decisions still open. It is for the people who will build and review the library.
 The [roadmap](roadmap.md) describes the other three work areas.
 
-> **Status:** version 0.3 of the C++ library is built. It covers inputs below 2^64
-> and large numbers of up to 4,096 bits. Version 0.3 also adds the first prime
-> counting functions from work area 3 of the [roadmap](roadmap.md). The other languages and the reference
-> implementation are still planned. The section "Status of the C++ library" near
+> **Status:** version 0.4 of the C++ library is built. It covers inputs below 2^64
+> and large numbers of up to 131,072 bits. Version 0.3 added the first prime
+> counting functions from work area 3 of the [roadmap](roadmap.md). The other
+> languages and the reference implementation are still planned. The section "Status of the C++ library" near
 > the end lists what exists.
 
 ### Goals
@@ -92,9 +92,17 @@ correct answer for every input below 2^64.
 #### Bounded-base test for inputs of any size
 
 The bounded-base test is the Miller-Rabin test with every prime base up to
-`2 * ln(n)^2`, where `ln` is the natural logarithm. Eric Bach proved in 1990 that
-this test is correct if the generalized Riemann hypothesis (GRH) is true. The 2026
-proof of GRH for Dirichlet L-functions removes that condition.
+`ln(n)^2`, where `ln` is the natural logarithm, for n of at least 3,000, and up
+to `2 * ln(n)^2` below 3,000. Eric Bach proved in 1990 that the larger bound is
+correct for every n if the generalized Riemann hypothesis (GRH) is true.
+Lamzouri, Li, and Soundararajan proved in 2015 (Mathematics of Computation 84,
+Theorem 1.1(2)), under the same condition, that for n of at least 3,000 with no
+prime factor up to `ln(n)^2`, every proper subgroup of the units modulo n misses
+some prime up to `ln(n)^2`. The bases that a composite n passes lie in a proper
+subgroup, so n fails one of the bases. If n has a prime factor up to `ln(n)^2`,
+that prime is a base, and a base that shares a factor with n always fails. The
+2026 proof of GRH for Dirichlet L-functions removes the condition from both
+theorems.
 
 The test has two uses in this library:
 
@@ -102,22 +110,23 @@ The test has two uses in this library:
 2. It is an independent check on the fixed-base test. The test suite uses it, and
    the library offers it as an optional strict mode for 64-bit inputs.
 
-The number of bases grows with the size of the input. The table shows the count
-for the largest input of each size.
+The number of bases grows with the size of the input. The library computes the
+limit from the bit length of n, as `bits^2 * 0.480453014` rounded down, where
+0.480453014 is `ln(2)^2` rounded up. The table shows the limit and the number of
+prime bases, counting base 2, for each size. Bach's bound is shown for
+comparison; the library uses it only below 3,000.
 
-| Input size | Value of `2 * ln(n)^2` | Prime bases to try |
-|---|---|---|
-| 64 bits | 3,935 | 546 |
-| 128 bits | 15,743 | 1,836 |
-| 256 bits | 62,973 | 6,316 |
-| 512 bits | 251,895 | 22,194 |
-| 1,024 bits | 1,007,582 | 79,060 |
-| 2,048 bits | 4,030,331 | 285,150 |
+| Input size | Limit from `ln(n)^2` | Prime bases to try | Limit from `2 * ln(n)^2` | Prime bases with Bach's bound |
+|---|---|---|---|---|
+| 64 bits | 1,967 | 297 | 3,935 | 546 |
+| 128 bits | 7,871 | 993 | 15,743 | 1,836 |
+| 256 bits | 31,486 | 3,388 | 62,973 | 6,316 |
+| 512 bits | 125,947 | 11,816 | 251,895 | 22,194 |
+| 1,024 bits | 503,791 | 41,816 | 1,007,582 | 79,060 |
+| 2,048 bits | 2,015,165 | 149,999 | 4,030,331 | 285,150 |
+| 4,096 bits | 8,060,663 | 543,589 | 16,121,327 | 1,038,400 |
 
-A sharper result may cut the number of bases roughly in half. Lamzouri, Li, and
-Soundararajan showed in 2015 that, under GRH, bases up to `ln(n)^2` are enough when
-n is at least 3,000 and has no prime factor below `ln(n)^2`. Read the conditions of
-that theorem closely before the library relies on it.
+The sharper bound cuts the number of bases by a little less than half.
 
 #### Evidence behind each answer
 
@@ -125,7 +134,8 @@ that theorem closely before the library relies on it.
 |---|---|---|
 | Prime table | Below the table limit | The sieve of Eratosthenes, which has an elementary proof, and tests of this implementation |
 | Fixed-base test | Below 2^64 | A complete list of base-2 pseudoprimes below 2^64, computed by Jan Feitsma and arranged by William Galway |
-| Bounded-base test | Any size | Bach's theorem and the 2026 proof of GRH. The GRH proof is checked in Lean. An outside project reports a Lean proof of Bach's theorem, which this project has not yet reviewed. |
+| Bounded-base test | Any size | The theorem of Lamzouri, Li, and Soundararajan for n of at least 3,000, Bach's theorem below that, and the 2026 proof of GRH. The GRH proof is checked in Lean. An outside project reports a Lean proof of Bach's theorem, which this project has not yet reviewed. This project has not checked whether a Lean proof of the sharper theorem exists. |
+| Lucas-Lehmer test and Proth's theorem | Mersenne numbers and Proth numbers of 2^64 and above | Proven theorems that need no unproven hypothesis |
 | Search limit of 1,550 | Below 2^64 | An exhaustive search for prime gaps below 2^64 |
 
 The pseudoprime list was checked in 2009 with independently written code that used
@@ -135,14 +145,21 @@ evidence, which is why this plan uses it as a second check.
 
 #### Big integers
 
-Version 0.2 of the C++ library supports large numbers of up to 4,096 bits.
+Version 0.2 of the C++ library added large numbers. Version 0.4 raises the
+largest size from 4,096 to 131,072 bits.
 
 - Python and JavaScript have big integers built in. C++ does not, so the core
   has its own small implementation in `src/big-integer.cpp` and
   `src/big-arithmetic.hpp`. Open decision 4 explains the choice.
 - Numbers below 2^64 that arrive as large numbers use the 64-bit code.
-- "Is prime" runs trial division and then the bounded-base test. Almost every
-  composite number fails at the first base, so composites are rejected quickly.
+- "Is prime" runs trial division, then the exact tests for Mersenne numbers
+  (the Lucas-Lehmer test) and Proth numbers (Proth's theorem), and then the
+  bounded-base test. Almost every composite number fails at the first base, so
+  composites are rejected quickly. The tests for special forms are the
+  practical way to prove a prime above about 4,096 bits.
+- The bounded-base test makes its list of bases in chunks with 64-bit values,
+  so it stays exact at every size up to 131,072 bits. Callers can spread it
+  over several threads; the answer is the same for every thread count.
 - "Next prime" sieves a range of candidates with the odd primes below 4,096 and
   tests the survivors with base 2. The first survivor that passes then goes
   through the full bounded-base test. A candidate that fails a later base is
@@ -156,8 +173,7 @@ Version 0.2 of the C++ library supports large numbers of up to 4,096 bits.
   Riemann hypothesis (RH) is true; the 2026 proof removes the condition.
   Observed gaps are much smaller than that limit.
 - Cost grows quickly with size, because both the number of bases and the cost of
-  each base grow. A prime of 512 bits takes about 1.3 seconds and a prime of
-  1,024 bits about 30 seconds. The [usage page](usage.md) has the full table.
+  each base grow. The [usage page](usage.md) has the measured times.
 - Callers choose a maximum input size, with a default of 1,024 bits, so that one
   huge input cannot keep a service busy for hours.
 - The plan still includes a benchmark against an existing implementation of
@@ -260,8 +276,11 @@ the command that repeats them.
 
 ### Status of the C++ library
 
-Version 0.1 was the C++ core for inputs below 2^64. Version 0.2 adds large numbers
-of up to 4,096 bits.
+Version 0.1 was the C++ core for inputs below 2^64. Version 0.2 added large
+numbers of up to 4,096 bits, and version 0.3 added prime counts. Version 0.4
+uses the sharper `ln(n)^2` bound, adds the tests for Mersenne and Proth
+numbers and the optional use of several threads, and raises the size limit to
+131,072 bits.
 
 | Milestone | Status |
 |---|---|
@@ -270,7 +289,7 @@ of up to 4,096 bits.
 | 3. Prime table and benchmarks | Done in version 0.1. |
 | 4. Full verification | Done in version 0.1. The [verification page](verification.md) lists the runs. |
 | 5. JavaScript and Rust versions | Not started. |
-| 6. Big integers | Done for C++ in version 0.2, up to 4,096 bits. Not started for the other versions. The ECPP benchmark has not been run. |
+| 6. Big integers | Done for C++ in version 0.2, and extended to 131,072 bits in version 0.4. Not started for the other versions. The ECPP benchmark has not been run. |
 | 7. Packages and wrappers | Not started. |
 
 The other language versions will be separate repositories that reuse
@@ -316,8 +335,8 @@ Each item gives a recommendation. The project owner makes the final choice.
 ### Conclusion
 
 You now have the design, the evidence each answer rests on, and the order of the
-work. Version 0.2 covers the C++ core for inputs below 2^64 and large numbers of
-up to 4,096 bits. The next steps are the reference implementation and the other
+work. Version 0.4 covers the C++ core for inputs below 2^64 and large numbers of
+up to 131,072 bits. The next steps are the reference implementation and the other
 language versions.
 
 ### Additional resources
@@ -331,7 +350,8 @@ language versions.
 - [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8):
   Bach's 1990 paper with the `2 * ln(n)^2` bound.
 - [Conditional bounds for the least quadratic non-residue and related problems](https://arxiv.org/pdf/1309.3595):
-  the paper by Lamzouri, Li, and Soundararajan with the sharper bound.
+  the paper by Lamzouri, Li, and Soundararajan with the `ln(n)^2` bound that the
+  bounded-base test uses.
 - [Lean verification of the Riemann Hypothesis](https://leanprover-community.github.io/blog/posts/riemann-hypothesis/):
   the statement from the Lean and Mathlib communities certifying the 2026 proof.
 - [grh-miller](https://github.com/amrehan/grh-miller): the outside Lean project

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 README.md
 Author(s): Gabriel Mongefranco
 Created: 2026-01-01
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Provides an overview of the project, in Markdown format.
 Notes: See README file for documentation and full license information.
        Based on https://github.com/DepressionCenter/EFDC-Repo-Template (GPLv3/FDL).
@@ -45,8 +45,8 @@ Planned work, in four areas:
 
 ## Quick Start Guide
 
-Version 0.3 is a C++17 library with a C interface. It answers the three questions for
-unsigned 64-bit integers and for larger numbers of up to 4,096 bits. It also counts
+Version 0.4 is a C++17 library with a C interface. It answers the three questions for
+unsigned 64-bit integers and for larger numbers of up to 131,072 bits. It also counts
 primes and finds the n-th prime. It has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
 
 Build the library and run its tests:
@@ -78,13 +78,13 @@ auto next_large = prime_capacitor::next_prime(large);  // 2^128 + 51
 xychart-beta
     title "Seconds to prove that a number is prime"
     x-axis "Size of the number in bits" [256, 384, 512, 768, 1024]
-    y-axis "Seconds" 0 --> 30
-    bar [0.077, 0.39, 1.4, 8.2, 29]
+    y-axis "Seconds" 0 --> 12
+    bar [0.033, 0.18, 0.50, 3.0, 10]
 ```
 
-Proving that a number is prime takes 0.077 seconds at 256 bits, 0.39 at 384, 1.4
-at 512, 8.2 at 768, and 29 at 1,024, on one core of a cloud computer. Rejecting a
-composite number takes under a tenth of a millisecond at every size, and a 64-bit
+Proving that a number is prime takes 0.033 seconds at 256 bits, 0.18 at 384, 0.50
+at 512, 3.0 at 768, and 10 at 1,024, on one core of a cloud computer. Rejecting a
+composite number takes under a tenth of a millisecond at every size in the chart, and a 64-bit
 number takes about a microsecond. The library proves primes but does not factor
 numbers, so it does not make RSA keys easier to break. See the
 [benchmarks page](./docs/benchmarks.md) for every table, including room for the

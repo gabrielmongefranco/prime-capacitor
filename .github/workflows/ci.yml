@@ -2,10 +2,11 @@
 # ci.yml
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-28
+# Last Modified: 2026-11-29
 # Summary: Builds and tests the library on every pull request and on every push
-#          to main: four compilers, sanitizers, the portable multiplication,
-#          the fuzz target, and the test vector file.
+#          to main: four compilers, sanitizers, ThreadSanitizer, the portable
+#          multiplication, the Montgomery code without the ADX kernel, a build
+#          without threads, the fuzz target, and the test vector file.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -127,6 +128,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The option also leaves out the ADX kernel, so the portable Montgomery
+      # loops run with the portable 64-by-64-bit product.
       - name: Configure
         run: >
           cmake -S . -B build
@@ -134,6 +137,80 @@ jobs:
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
           -DPRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  ### Build And Test With ThreadSanitizer ###
+  thread-sanitizer:
+    name: ThreadSanitizer (Ubuntu, Clang)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Older ThreadSanitizer versions stop with "unexpected memory mapping"
+      # when the kernel picks random memory addresses from more than 28 bits,
+      # which some runner images do. Setting 28 bits keeps the job working on
+      # any runner image. The setting lasts only for this job's machine.
+      - name: Limit address randomization for ThreadSanitizer
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+          -DPRIME_CAPACITOR_SANITIZERS=thread
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  ### Build And Test The Montgomery Code Without The ADX Kernel ###
+  no-adx:
+    name: Montgomery code without ADX (Ubuntu, GCC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # PRIME_CAPACITOR_NO_ADX makes x86-64 processors with ADX use the
+      # portable Montgomery code, so these tests cover it on the runner too.
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_CXX_FLAGS=-DPRIME_CAPACITOR_NO_ADX
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  ### Build And Test Without Threads ###
+  threads-off:
+    name: Library without threads (Ubuntu, GCC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+          -DPRIME_CAPACITOR_ENABLE_THREADS=OFF
       - name: Build
         run: cmake --build build --parallel
       - name: Test

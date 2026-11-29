@@ -3,9 +3,10 @@ This file is part of Prime Capacitor
 prime-table.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: The prime table: the sieve that fills its bitmap, the built-in table,
-         and the PrimeTable class for a larger table that the caller owns.
+         the PrimeTable class for a larger table that the caller owns, and
+         the generator that lists the odd primes of a range in chunks.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -29,6 +30,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstring>
 #include <limits>
 #include <new>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -238,6 +240,69 @@ void sieve_prime_table(std::uint8_t* bytes, std::size_t byte_count) {
     }
 
     run_sieve(bytes, byte_count, sieving_primes.data(), sieving_primes.size());
+}
+
+// ### Odd Prime Generator ###
+
+OddPrimeGenerator::OddPrimeGenerator(std::uint64_t first, std::uint64_t last) : last_(last) {
+    if (last >= odd_prime_generator_limit) {
+        throw std::invalid_argument("The odd prime generator accepts a last value below 1,099,540,988,100 only. "
+                                    "Use a smaller last value.");
+    }
+    // The smallest odd prime is 3, and every number that is listed is odd.
+    const std::uint64_t first_odd = std::max<std::uint64_t>(first, 3) | 1u;
+    next_segment_low_ = first_odd;
+    if (first_odd > last) {
+        return; // The range holds no odd number, so sieve_next_segment finds no segment.
+    }
+
+    // Every odd prime whose square is at most last is below the built-in table
+    // limit, because last is below the square of that limit.
+    const TableView table = built_in_table();
+    for (std::uint64_t candidate = 3; candidate * candidate <= last; candidate += 2) {
+        if (table_contains(table, candidate)) {
+            sieving_primes_.push_back(static_cast<std::uint32_t>(candidate));
+        }
+    }
+    const std::uint64_t odd_count = (last - first_odd) / 2 + 1;
+    composite_.resize(static_cast<std::size_t>(std::min<std::uint64_t>(odd_count, segment_odd_numbers)));
+}
+
+bool OddPrimeGenerator::sieve_next_segment() {
+    if (next_segment_low_ > last_) {
+        return false;
+    }
+    segment_low_ = next_segment_low_;
+    const std::uint64_t remaining = (last_ - segment_low_) / 2 + 1;
+    segment_length_ = static_cast<std::size_t>(std::min<std::uint64_t>(remaining, composite_.size()));
+    const std::uint64_t segment_high = segment_low_ + 2 * (std::uint64_t{segment_length_} - 1);
+
+    std::fill(composite_.begin(), composite_.begin() + static_cast<std::ptrdiff_t>(segment_length_), std::uint8_t{0});
+    for (const std::uint32_t prime : sieving_primes_) {
+        if (std::uint64_t{prime} * prime > segment_high) {
+            break;
+        }
+        mark_odd_multiples(composite_.data(), segment_low_, segment_length_, prime);
+    }
+
+    next_segment_low_ = segment_high + 2;
+    scan_index_ = 0;
+    return true;
+}
+
+bool OddPrimeGenerator::next(std::vector<std::uint64_t>& chunk, std::size_t max_count) {
+    chunk.clear();
+    while (chunk.size() < max_count) {
+        if (scan_index_ == segment_length_ && !sieve_next_segment()) {
+            break;
+        }
+        for (; scan_index_ < segment_length_ && chunk.size() < max_count; ++scan_index_) {
+            if (composite_[scan_index_] == 0) {
+                chunk.push_back(segment_low_ + 2 * std::uint64_t{scan_index_});
+            }
+        }
+    }
+    return !chunk.empty();
 }
 
 } // namespace detail

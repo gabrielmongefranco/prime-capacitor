@@ -47,7 +47,10 @@ constexpr std::uint64_t full_range_bases[6] = {325, 9375, 28178, 450775, 9780504
 // The bounded-base test runs this many bases side by side.
 constexpr std::size_t bounded_base_group = 8;
 
-static_assert(bounded_base_limit_for_bit_length(64) < small_prime_limit && bach_base_limit_for_bit_length(11) < small_prime_limit,
+// Bach's bound applies below sharper_bound_start, so to inputs of up to the
+// bit length of sharper_bound_start - 1 (12 bits for 2,999).
+static_assert(bounded_base_limit_for_bit_length(64) < small_prime_limit &&
+                  bach_base_limit_for_bit_length(bit_length_portable(sharper_bound_start - 1)) < small_prime_limit,
               "the small prime list must hold every base of the bounded-base test");
 
 /// The last part of a Miller-Rabin test: value is base^odd_part in Montgomery
