@@ -31,6 +31,15 @@ add_executable(prime-capacitor-verify verify.cpp)
 target_link_libraries(prime-capacitor-verify PRIVATE prime-capacitor prime-capacitor-build-settings Threads::Threads)
 set_target_properties(prime-capacitor-verify PROPERTIES CXX_EXTENSIONS OFF)
 
+### Storage Measurement ###
+
+# Builds the prime bitmap with the library's internal sieve, so it reads the
+# internal headers in src/. tools/measure-storage.py runs it.
+add_executable(prime-capacitor-storage storage.cpp)
+target_link_libraries(prime-capacitor-storage PRIVATE prime-capacitor prime-capacitor-build-settings)
+target_include_directories(prime-capacitor-storage PRIVATE "${PROJECT_SOURCE_DIR}/src")
+set_target_properties(prime-capacitor-storage PROPERTIES CXX_EXTENSIONS OFF)
+
 ### Smoke Test ###
 
 # CMAKE_TESTING_ENABLED is set by enable_testing(), so the test is registered
@@ -38,10 +47,13 @@ set_target_properties(prime-capacitor-verify PROPERTIES CXX_EXTENSIONS OFF)
 # that the tool runs and that its checks pass on a small range; the full checks
 # take minutes and are run by hand. --count applies to random, big-small, and
 # big-random. Values of up to 128 bits and Mersenne numbers up to 2^607 - 1
-# keep the large-number checks to a few seconds in a Release build.
+# keep the large-number checks to a few seconds in a Release build. The counts
+# check covers powers of ten up to 10^10 and two ranges: the last 100,000
+# integers below 2^64 and a range that starts at a pseudo-random 63-bit value.
+# Together they take a few seconds.
 if(CMAKE_TESTING_ENABLED)
     add_test(NAME prime-capacitor-verify-smoke
-        COMMAND prime-capacitor-verify random bounded exhaustive big-small big-random mersenne
-            --limit 1000000 --count 100000 --bits 128 --maximum-exponent 607)
+        COMMAND prime-capacitor-verify random bounded exhaustive big-small big-random mersenne counts
+            --limit 1000000 --count 100000 --bits 128 --maximum-exponent 607 --maximum-power 10 --ranges 2)
     set_tests_properties(prime-capacitor-verify-smoke PROPERTIES TIMEOUT 300 LABELS "verify")
 endif()

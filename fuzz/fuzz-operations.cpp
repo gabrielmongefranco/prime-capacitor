@@ -5,10 +5,10 @@ Author(s): Gabriel Mongefranco
 Created: 2026-11-28
 Last Modified: 2026-11-29
 Summary: Fuzz target that checks the three operations, the C interface, and a
-         small prime table against each other on arbitrary input bytes, and
-         reads the same bytes as decimal text for the big-integer functions.
-         It can also be built as a program that makes its own pseudo-random
-         inputs.
+         small prime table against each other on arbitrary input bytes,
+         checks prime counts and the n-th prime on small values, and reads
+         the same bytes as decimal text for the big-integer functions. It can
+         also be built as a program that makes its own pseudo-random inputs.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -65,6 +65,24 @@ constexpr std::size_t maximum_values_per_input = 4;
 // large prime, so it runs for this many prime values in one input at most. It
 // always runs for composite values, which it rejects quickly.
 constexpr int maximum_bounded_base_primes_per_input = 1;
+
+// One input in 32 also checks the prime counts: an input whose table-limit
+// value has its lowest five bits clear. A count check takes up to about a
+// millisecond, which would make every input many times slower. The table-limit
+// bits above these five choose the length of the range that is counted.
+constexpr std::uint64_t count_check_selector_mask = 0x1F;
+constexpr unsigned count_check_selector_bits = 5;
+
+// count_primes_between is checked on ranges of fewer than this many integers
+// that start at the first value of the input, for starts below
+// count_range_value_limit. Below it the range needs the primes up to 2^16
+// only, so each call is quick.
+constexpr std::uint64_t maximum_count_range_length = 1000;
+constexpr std::uint64_t count_range_value_limit = std::uint64_t{1} << 32;
+
+// nth_prime(count_primes(n)) is checked for a first value n below this limit.
+// Each check takes up to about a millisecond there.
+constexpr std::uint64_t nth_prime_check_value_limit = 10000000;
 
 // A value the C interface never returns as a prime. It shows whether a call
 // that reports no result left the caller's variable unchanged.
@@ -266,6 +284,44 @@ void check_prime_table(const prime_capacitor::PrimeTable& table, std::uint64_t n
     PRIME_CAPACITOR_FUZZ_CHECK(inside, table.previous_prime(inside) == prime_capacitor::previous_prime(inside));
 }
 
+/// Checks the prime counts for a small value n. A range of fewer than
+/// maximum_count_range_length integers that starts at n must hold as many
+/// primes as is_prime finds in it. For n of at least 2, the prime at position
+/// count_primes(n) must be the largest prime at most n. The C functions must
+/// give the same answers.
+void check_prime_counts(std::uint64_t n, std::uint64_t range_selector) {
+    if (n < count_range_value_limit) {
+        const std::uint64_t high = n + range_selector % maximum_count_range_length;
+        std::uint64_t expected = 0;
+        for (std::uint64_t value = n; value <= high; ++value) {
+            expected += prime_capacitor::is_prime(value) ? 1u : 0u;
+        }
+        PRIME_CAPACITOR_FUZZ_CHECK(n, prime_capacitor::count_primes_between(n, high) == expected);
+        std::uint64_t c_result = untouched_result;
+        PRIME_CAPACITOR_FUZZ_CHECK(n, pc_count_primes_between_u64(n, high, &c_result) == PC_OK);
+        PRIME_CAPACITOR_FUZZ_CHECK(n, c_result == expected);
+    }
+
+    if (n >= nth_prime_check_value_limit) {
+        return;
+    }
+    const std::uint64_t count = prime_capacitor::count_primes(n);
+    std::uint64_t c_count = untouched_result;
+    PRIME_CAPACITOR_FUZZ_CHECK(n, pc_count_primes_u64(n, &c_count) == PC_OK);
+    PRIME_CAPACITOR_FUZZ_CHECK(n, c_count == count);
+    if (n < 2) {
+        PRIME_CAPACITOR_FUZZ_CHECK(n, count == 0);
+        return;
+    }
+    const std::uint64_t largest_prime_up_to_n =
+        prime_capacitor::is_prime(n) ? n : prime_capacitor::previous_prime(n).value_or(0);
+    const std::uint64_t p = prime_capacitor::nth_prime(count);
+    PRIME_CAPACITOR_FUZZ_CHECK(n, p == largest_prime_up_to_n);
+    std::uint64_t c_prime = untouched_result;
+    PRIME_CAPACITOR_FUZZ_CHECK(n, pc_nth_prime_u64(count, &c_prime) == PC_OK);
+    PRIME_CAPACITOR_FUZZ_CHECK(n, c_prime == p);
+}
+
 // ### Check The Input As Decimal Text ###
 
 /// Checks the next prime after a value of up to text_search_maximum_bits
@@ -391,8 +447,9 @@ void check_decimal_text(const std::uint8_t* data, std::size_t size) {
 void check_one_input(const std::uint8_t* data, std::size_t size) {
     check_decimal_text(data, size);
 
-    const std::uint64_t requested_limit =
-        read_little_endian(data, size, table_limit_byte_count) % (largest_fuzz_table_limit + 1);
+    const std::uint64_t table_limit_value = read_little_endian(data, size, table_limit_byte_count);
+    const bool check_counts = (table_limit_value & count_check_selector_mask) == 0;
+    const std::uint64_t requested_limit = table_limit_value % (largest_fuzz_table_limit + 1);
     const prime_capacitor::PrimeTable table(requested_limit);
     PRIME_CAPACITOR_FUZZ_CHECK(requested_limit, table.limit() >= requested_limit);
     PRIME_CAPACITOR_FUZZ_CHECK(requested_limit, table.limit() < requested_limit + 30);
@@ -408,6 +465,9 @@ void check_one_input(const std::uint8_t* data, std::size_t size) {
         check_next_prime(n, n_is_prime);
         check_previous_prime(n, n_is_prime);
         check_prime_table(table, n);
+        if (check_counts && count == 0) {
+            check_prime_counts(n, table_limit_value >> count_check_selector_bits);
+        }
     }
 }
 
