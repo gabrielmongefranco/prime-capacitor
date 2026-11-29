@@ -12,7 +12,7 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 This page gives the time the library takes to find and prove primes, by the size
-of the number. It also relates those times to the prime sizes used by RSA keys,
+of the number, and to count primes. It also relates those times to the prime sizes used by RSA keys,
 and keeps room for the factoring functions planned in issue
 [#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8). It is for
 anyone who wants to know what the library costs before using it.
@@ -23,6 +23,14 @@ computer, build the library and run:
 
 ```sh
 build/bin/prime-capacitor-benchmark
+```
+
+To build the project and run every benchmark in one step, with the computer's
+details at the top of the report, run the benchmarks script. Add
+`--storage-limit 1000000000` to include the storage measurement.
+
+```sh
+python3 tools/run-benchmarks.py --output benchmark-report.txt
 ```
 
 The [verification and benchmarks page](verification.md) has more rows, Clang
@@ -55,6 +63,44 @@ The chart shows the same times as the table and the [usage page](usage.md):
 Rejecting a composite number stays under a tenth of a millisecond at every size,
 so almost all the time is spent proving primes. Doubling the size of a prime makes
 the proof take about 20 times as long.
+
+### Prime counts
+
+Each row times a single call. The counts and the n-th primes match published
+values.
+
+| Call | Time | Result |
+|---|---:|---:|
+| `count_primes(10^9)` | 3.3 ms | 50,847,534 |
+| `count_primes(10^10)` | 16 ms | 455,052,511 |
+| `count_primes(10^11)` | 0.11 s | 4,118,054,813 |
+| `count_primes(10^12)` | 0.63 s | 37,607,912,018 |
+| `count_primes(10^13)` | 3.5 s | 346,065,536,839 |
+| `count_primes(10^14)` | about 20 s ³ | 3,204,941,750,802 |
+| `nth_prime(10^9)` | 37 ms | 22,801,763,489 |
+| `nth_prime(10^10)` | 0.25 s | 252,097,800,623 |
+| `nth_prime(10^11)` | 1.4 s | 2,760,727,302,517 |
+| `count_primes_between`, 10^6 numbers from 10^12 | 2.8 ms | 36,249 |
+| `count_primes_between`, 10^9 numbers from 10^12 | 1.7 s | 36,190,991 |
+| `count_primes_between`, last 10^6 numbers below 2^64 | 3.9 s | 22,475 |
+
+³ Measured with a separate timing program, because the benchmark leaves it out.
+
+The time of `count_primes` grows about 5 to 6 times for each tenfold increase
+in x. Near 2^64, `count_primes_between` spends about 4 seconds collecting every
+prime below 2^32 before it starts, even for a short range.
+
+### Spacing of stored prime counts
+
+Above 10^14, prime counts will come from a list of stored counts plus one sieved
+block, as the [roadmap](roadmap.md) describes. The table shows the trade-off for
+counts up to 10^12: a shorter block means a faster query and a longer list.
+
+| Block length | Counts stored | Storage | Time to sieve one block |
+|---|---:|---:|---:|
+| 10^6 | 1,000,000 | 8.0 MB | 2.7 ms |
+| 10^7 | 100,000 | 800 kB | 17 ms |
+| 10^8 | 10,000 | 80 kB | 165 ms |
 
 ### Public key encryption
 
