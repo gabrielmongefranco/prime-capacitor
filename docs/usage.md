@@ -201,7 +201,7 @@ in C++. With GCC, link with `g++` or add `-lstdc++`.
 | `pc_table_create`, `pc_table_destroy`, `pc_table_limit` | Create and free a larger prime table, and read its limit |
 | `pc_table_is_prime_u64`, `pc_table_next_prime_u64`, `pc_table_prev_prime_u64` | The three operations with a larger table |
 | `pc_status_message` | A sentence that explains a status |
-| `pc_version_string` | The library version, such as `0.1.0` |
+| `pc_version_string` | The version of the library that the program is linked with, as text |
 
 ### Status codes and errors
 

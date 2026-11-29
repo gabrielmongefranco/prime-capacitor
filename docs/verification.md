@@ -35,6 +35,7 @@ These run with `ctest` in about 10 seconds. The
 | `test-edge-values` | 0 through 3, values next to 2^32, 2^53, 2^63, and 2^64, the largest 64-bit prime, the gap of 1,550, and the end of the built-in table |
 | `test-prime-table` | Tables with 12 different limits against a simple sieve, prime counts, and the errors for limits that are too large |
 | `test-cross-check` | The fixed-base test, the bounded-base test, and the table against each other, and against a reference test written only for the tests |
+| `test-mersenne` | Every Mersenne number 2^p - 1 that fits in 64 bits, against a Lucas-Lehmer test written for the tests, and the primes next to each power of two from 2^21 to 2^64 |
 | `test-c-interface` | Every C function and status, compiled as C |
 | Smoke tests | Short runs of the benchmark program and of the verification tool |
 
@@ -161,6 +162,8 @@ With a larger prime table whose limit is 2^32, measured with GCC 13:
   memory.
 - No test that forces the out-of-memory and internal-error paths.
 - No build for a 32-bit or big-endian computer.
+- No test of Mersenne primes above 2^64, such as 2^89 - 1. They need big
+  integers, which the library does not have yet.
 - No independent review of the pseudoprime list or of the search for prime gaps
   below 2^64. The library relies on both as published.
 

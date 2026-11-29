@@ -40,11 +40,13 @@ struct pc_table {
 
 namespace {
 
-#define PRIME_CAPACITOR_STRINGIFY_VALUE(value) #value
-#define PRIME_CAPACITOR_STRINGIFY(value) PRIME_CAPACITOR_STRINGIFY_VALUE(value)
+// The build system passes the version in. A build that does not pass it still
+// works and reports the version as unknown.
+#if !defined(PRIME_CAPACITOR_VERSION_TEXT)
+#  define PRIME_CAPACITOR_VERSION_TEXT "unknown"
+#endif
 
-constexpr const char* version_text = PRIME_CAPACITOR_STRINGIFY(PRIME_CAPACITOR_VERSION_MAJOR) "." PRIME_CAPACITOR_STRINGIFY(
-    PRIME_CAPACITOR_VERSION_MINOR) "." PRIME_CAPACITOR_STRINGIFY(PRIME_CAPACITOR_VERSION_PATCH);
+constexpr const char* version_text = PRIME_CAPACITOR_VERSION_TEXT;
 
 /// Runs one search and reports its outcome as a status. No exception leaves
 /// this function, because an exception must never cross into C code.

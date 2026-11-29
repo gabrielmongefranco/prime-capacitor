@@ -23,20 +23,9 @@
 
 cmake_minimum_required(VERSION 3.16)
 
-### Read The Version ###
-
-# The C header is the one place that states the version number.
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/include/prime-capacitor/prime-capacitor.h" PRIME_CAPACITOR_HEADER_TEXT)
-foreach(PART MAJOR MINOR PATCH)
-    string(REGEX MATCH "#define PRIME_CAPACITOR_VERSION_${PART} ([0-9]+)" PRIME_CAPACITOR_VERSION_MATCH "${PRIME_CAPACITOR_HEADER_TEXT}")
-    if(NOT PRIME_CAPACITOR_VERSION_MATCH)
-        message(FATAL_ERROR "Could not read PRIME_CAPACITOR_VERSION_${PART} from prime-capacitor.h. Check that the header still defines it.")
-    endif()
-    set(PRIME_CAPACITOR_VERSION_${PART} "${CMAKE_MATCH_1}")
-endforeach()
-
+# This is the one place that states the version number.
 project(PrimeCapacitor
-    VERSION "${PRIME_CAPACITOR_VERSION_MAJOR}.${PRIME_CAPACITOR_VERSION_MINOR}.${PRIME_CAPACITOR_VERSION_PATCH}"
+    VERSION 0.1.0
     DESCRIPTION "Exact primality testing and neighboring-prime search for 64-bit integers"
     HOMEPAGE_URL "https://github.com/gabrielmongefranco/prime-capacitor"
     LANGUAGES C CXX)
@@ -114,6 +103,9 @@ target_include_directories(prime-capacitor
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(prime-capacitor PUBLIC cxx_std_17)
+# The library reports its version through pc_version_string.
+set_source_files_properties(src/c-interface.cpp PROPERTIES
+    COMPILE_DEFINITIONS "PRIME_CAPACITOR_VERSION_TEXT=\"${PROJECT_VERSION}\"")
 target_link_libraries(prime-capacitor PRIVATE $<BUILD_INTERFACE:prime-capacitor-build-settings>)
 set_target_properties(prime-capacitor PROPERTIES
     VERSION ${PROJECT_VERSION}

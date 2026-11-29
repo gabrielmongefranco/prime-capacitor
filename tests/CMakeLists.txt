@@ -49,7 +49,8 @@ function(prime_capacitor_add_test TEST_NAME SOURCE_FILE)
     target_include_directories(${TEST_NAME} PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_definitions(${TEST_NAME} PRIVATE
         PRIME_CAPACITOR_TEST_DATA_DIRECTORY="${PRIME_CAPACITOR_TEST_DATA_DIRECTORY}"
-        PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS=${PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS})
+        PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS=${PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS}
+        PRIME_CAPACITOR_TEST_EXPECTED_VERSION="${PROJECT_VERSION}")
     set_target_properties(${TEST_NAME} PROPERTIES
         CXX_EXTENSIONS OFF
         C_EXTENSIONS OFF
@@ -65,4 +66,5 @@ prime_capacitor_add_test(test-vectors test-vectors.cpp)
 prime_capacitor_add_test(test-edge-values test-edge-values.cpp)
 prime_capacitor_add_test(test-prime-table test-prime-table.cpp)
 prime_capacitor_add_test(test-cross-check test-cross-check.cpp)
+prime_capacitor_add_test(test-mersenne test-mersenne.cpp)
 prime_capacitor_add_test(test-c-interface test-c-interface.c)

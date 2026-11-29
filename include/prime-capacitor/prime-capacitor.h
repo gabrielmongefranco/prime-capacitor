@@ -29,11 +29,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <stdbool.h>
 #include <stdint.h>
 
-/* The library version. The build system reads these three numbers from here. */
-#define PRIME_CAPACITOR_VERSION_MAJOR 0
-#define PRIME_CAPACITOR_VERSION_MINOR 1
-#define PRIME_CAPACITOR_VERSION_PATCH 0
-
 /*
  * Marks the functions that a shared library exports. PRIME_CAPACITOR_SHARED is
  * defined by the build system when the library is built or used as a shared
@@ -92,8 +87,10 @@ typedef enum pc_status {
 } pc_status;
 
 /*
- * Returns the library version as text, such as "0.1.0". The text is owned by
- * the library and stays valid for the life of the program.
+ * Returns the version of the library that the program is linked with, as text
+ * of the form "major.minor.patch". The build system sets it when it builds the
+ * library; a library built without that setting returns "unknown". The text is
+ * owned by the library and stays valid for the life of the program.
  */
 PRIME_CAPACITOR_API const char *pc_version_string(void);
 
