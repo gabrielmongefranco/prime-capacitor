@@ -210,18 +210,43 @@ not prove that no better method exists.
 A table of every prime below 2^64 is not practical. The bitmap would take about
 615 petabytes, and the coin-flip estimate is still about 200 petabytes.
 
-These numbers come from scripts that are not in the repository yet. Treat them as
-preliminary until the scripts are added and the runs are repeated.
+The script `tools/measure-storage.py` reproduces every row above except the
+digit-chunk dictionary, whose layout is not recorded. It stores each gap as half
+its size in one byte and compresses with xz preset 9. To repeat a run, build the
+project and run:
+
+```sh
+python3 tools/measure-storage.py --limit 1000000000
+```
+
+The same comparison for every prime below 10^10, which is 455,052,511 primes,
+gave these results:
+
+| Encoding | Size | Bits per prime |
+|---|---|---|
+| Decimal text, one prime per line | 4,948 MB | 87.0 |
+| Gaps between primes, half of each gap in one byte | 455 MB | 8.0 |
+| Elias-Fano code, size taken from its formula | 398 MB | 7.0 |
+| Bitmap with one bit for each number not divisible by 2, 3, or 5 | 333 MB | 5.9 |
+| Gaps between primes, compressed with xz | 263 MB | 4.6 |
+| The same bitmap, compressed with xz | 225 MB | 3.9 |
+| Coin-flip estimate for that bitmap | 220 MB | 3.9 |
+| Coin-flip estimate after also removing multiples of 7, 11, 13, 17, and 19 | 179 MB | 3.1 |
+
+At 10^10 the compressed bitmap is still smaller than the compressed gaps. The
+bitmap grows by one bit for every 3.75 numbers, while the primes thin out, so its
+cost per prime rose from 5.2 to 5.9 bits. The gap formats stayed near the same
+cost per prime. Gap formats are expected to pass the bitmap at larger ranges, but
+these runs do not reach that point.
 
 #### Next steps
 
-1. Add the measurement scripts to the repository so the storage numbers above
-   can be reproduced.
-2. Repeat the storage comparison at larger ranges, where gap-based formats are
-   expected to become smaller than the bitmap.
-3. Choose the spacing of stored counts from the block times on the
+1. Repeat the storage comparison above 10^10, where gap-based formats are
+   expected to become smaller than the bitmap. The script accepts limits up to
+   10^11.
+2. Choose the spacing of stored counts from the block times on the
    [benchmarks page](benchmarks.md), and decide how to compute and ship them.
-4. Compare the speed of `count_primes` with primecount, which uses faster and more
+3. Compare the speed of `count_primes` with primecount, which uses faster and more
    complex methods.
 
 ### Work area 4: research on next-prime search

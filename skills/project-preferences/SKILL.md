@@ -40,9 +40,9 @@ Build and test from the repository folder:
 
 Before finishing a change to `src/` or `include/`, also run the tests with
 `-DPRIME_CAPACITOR_SANITIZERS=address,undefined` and with
-`-DPRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY=ON`. Run the benchmark
-(`build/bin/prime-capacitor-benchmark`) before and after any change meant to
-affect speed. The long checks are described in
+`-DPRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY=ON`. Run the benchmarks
+(`python3 tools/run-benchmarks.py`) before and after any change meant to affect
+speed, and update `docs/benchmarks.md` from its report. The long checks are described in
 [verification and benchmarks](../../docs/verification.md).
 
 Public headers are in `include/prime-capacitor/`, the library sources in `src/`, and the
