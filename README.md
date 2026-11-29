@@ -20,8 +20,8 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 
+Copyright © 2026 Gabriel Mongefranco. Based on @DepressionCenter/EFDC-Repo-Template (GPLv3/FDL).
 -->
-> <sub>Copyright © 2026 Gabriel Mongefranco. Based on [@DepressionCenter/EFDC-Repo-Template](https://github.com/DepressionCenter/EFDC-Repo-Template) (GPLv3/FDL).</sub>
 
 
 # Prime Capacitor
@@ -143,6 +143,19 @@ See the [contributor history](https://github.com/gabrielmongefranco/prime-capaci
   based on [EFDC-Repo-Template](https://github.com/DepressionCenter/EFDC-Repo-Template),
   provides the repository structure, documentation templates, and project instructions.
   Software is licensed under GNU GPL v3.0 or later; documentation is licensed under GNU FDL v1.3 or later.
++ The C++ library uses no third-party libraries. It needs only the C++17 standard library and,
+  when threads are turned on, the thread library of the operating system.
++ [The On-Line Encyclopedia of Integer Sequences (OEIS)](https://oeis.org) provides the published
+  values that the tests check against: Mersenne prime exponents
+  ([A000043](https://oeis.org/A000043)), exponents m for which 3 * 2^m + 1 is prime
+  ([A002253](https://oeis.org/A002253)), prime counts ([A006880](https://oeis.org/A006880)),
+  and the 10^k-th primes ([A006988](https://oeis.org/A006988)).
++ The list of base-2 Fermat pseudoprimes below 2^64, computed by Jan Feitsma and arranged by
+  William Galway, is used by the optional pseudoprime check of the verify tool.
++ [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8)
+  by Eric Bach, and [Conditional bounds for the least quadratic non-residue and related problems](https://arxiv.org/abs/1309.3595)
+  by Youness Lamzouri, Xiannan Li, and Kannan Soundararajan, give the limits on the bases
+  that the large-number primality test tries.
 
 
 
