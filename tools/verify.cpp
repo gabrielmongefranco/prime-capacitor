@@ -3,11 +3,13 @@ This file is part of Prime Capacitor
 verify.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: The full verification tool. It runs the long checks of the library:
          every small input against a sieve, the two primality tests against
-         each other, the published list of base-2 pseudoprimes, and the largest
-         gap between 64-bit primes.
+         each other, the published list of base-2 pseudoprimes, the largest
+         gap between 64-bit primes, the BigInteger functions against the 64-bit
+         ones, and large numbers against independent Miller-Rabin and
+         Lucas-Lehmer tests.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -53,6 +55,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 namespace {
 
+using prime_capacitor::BigInteger;
 using prime_capacitor::Mode;
 
 // ### Configuration ###
@@ -110,6 +113,43 @@ constexpr std::uint64_t largest_gap_start = 18361375334787046697u;
 
 /// The number of primes that the gap check walks through below 2^64.
 constexpr std::size_t gap_walk_prime_count = 100000;
+
+constexpr std::uint64_t default_big_small_count = 2000000u;
+
+/// The big-small check uses pseudo-random values with 2 to 64 bits. It also
+/// checks every value below this count and the same number of values just
+/// below 2^64, where next_prime crosses 2^64.
+constexpr unsigned big_small_smallest_bit_length = 2;
+constexpr std::uint64_t big_small_edge_count = 1024;
+
+constexpr std::uint64_t default_big_random_count = 2000u;
+
+/// The big-random check uses odd values of every bit length from 65 to its
+/// largest bit length, in turn.
+constexpr std::size_t big_random_smallest_bit_length = 65;
+constexpr std::size_t default_big_random_largest_bit_length = 256;
+
+/// The number of values that one thread takes at a time in the big-random
+/// check. A prime value takes far longer than a composite one, so the blocks
+/// are small.
+constexpr std::uint64_t big_random_block_size = 16;
+
+constexpr std::size_t maximum_big_bit_length = prime_capacitor::maximum_big_integer_bits;
+constexpr std::size_t maximum_big_words = maximum_big_bit_length / 64;
+
+/// The independent checks of large numbers divide by every prime below this
+/// bound, as the library's trial division does.
+constexpr std::uint32_t independent_trial_division_limit = 1024;
+
+/// The bases of the independent Miller-Rabin test in the big-random check.
+constexpr std::array<std::uint32_t, 3> independent_bases = {{2, 3, 5}};
+
+constexpr std::size_t default_maximum_exponent = 1279;
+
+/// Every exponent p up to maximum_big_bit_length for which 2^p - 1 is prime,
+/// from the published list of Mersenne prime exponents (OEIS A000043).
+constexpr std::array<std::size_t, 18> known_mersenne_prime_exponents = {
+    {2, 3, 5, 7, 13, 17, 19, 31, 61, 89, 107, 127, 521, 607, 1279, 2203, 2281, 3217}};
 
 /// A limit for which the number of primes below it is known.
 struct KnownPrimeCount {
@@ -199,6 +239,11 @@ public:
     }
 
     bool empty() const noexcept { return count_ == 0; }
+
+    /// The values in ascending order.
+    std::vector<std::uint64_t> values() const {
+        return std::vector<std::uint64_t>(values_.begin(), values_.begin() + static_cast<std::ptrdiff_t>(count_));
+    }
 
     /// The values as a list such as "9, 15, 21".
     std::string to_text() const {
@@ -401,13 +446,21 @@ std::uint64_t splitmix64_value(std::uint64_t seed, std::uint64_t index) noexcept
     return z ^ (z >> 31);
 }
 
+/// Returns value number index of a pseudo-random sequence: a value with exactly
+/// k bits, where k takes each bit length from smallest to largest in turn.
+/// smallest must be at least 1 and largest at most 64.
+std::uint64_t value_with_cycling_bit_length(std::uint64_t seed, std::uint64_t index, unsigned smallest,
+                                            unsigned largest) noexcept {
+    const unsigned bit_length_count = largest - smallest + 1;
+    const unsigned bit_length = smallest + static_cast<unsigned>(index % bit_length_count);
+    const std::uint64_t top_bits = splitmix64_value(seed, index) >> (64 - bit_length);
+    return top_bits | (std::uint64_t{1} << (bit_length - 1));
+}
+
 /// Returns input number index of the random check: a pseudo-random value with
 /// exactly k bits, where k takes each bit length of the check in turn.
 std::uint64_t random_check_input(std::uint64_t seed, std::uint64_t index) noexcept {
-    const unsigned bit_length_count = random_largest_bit_length - random_smallest_bit_length + 1;
-    const unsigned bit_length = random_smallest_bit_length + static_cast<unsigned>(index % bit_length_count);
-    const std::uint64_t top_bits = splitmix64_value(seed, index) >> (64 - bit_length);
-    return top_bits | (std::uint64_t{1} << (bit_length - 1));
+    return value_with_cycling_bit_length(seed, index, random_smallest_bit_length, random_largest_bit_length);
 }
 
 struct RandomCheckTally {
@@ -1071,6 +1124,631 @@ bool check_gaps(unsigned thread_count) {
     return report_result(problems == 0 && walk_primes.size() == gap_walk_prime_count, check_name, details, stopwatch);
 }
 
+// ### Big-Small Check ###
+
+/// Returns input number index of the big-small check. The first inputs are
+/// every value below big_small_edge_count and then the same number of values
+/// just below 2^64, from the top down. The rest are pseudo-random values with
+/// 2 to 64 bits.
+std::uint64_t big_small_input(std::uint64_t seed, std::uint64_t index) noexcept {
+    if (index < big_small_edge_count) {
+        return index;
+    }
+    if (index < 2 * big_small_edge_count) {
+        return std::numeric_limits<std::uint64_t>::max() - (index - big_small_edge_count);
+    }
+    return value_with_cycling_bit_length(seed, index - 2 * big_small_edge_count, big_small_smallest_bit_length, 64);
+}
+
+/// What the big-small check found for one input.
+enum class BigSmallResult { mismatch, composite, prime };
+
+/// Compares is_prime, next_prime, and previous_prime for BigInteger with the
+/// 64-bit functions for n. For n from largest_64_bit_prime up, the 64-bit
+/// next_prime has no answer and the BigInteger one must return
+/// prime_above_2_to_64.
+BigSmallResult compare_big_with_small(std::uint64_t n, const BigInteger& prime_above_2_to_64) {
+    const BigInteger big(n);
+    const bool small_is_prime = prime_capacitor::is_prime(n);
+    if (prime_capacitor::is_prime(big) != small_is_prime) {
+        return BigSmallResult::mismatch;
+    }
+
+    const std::optional<std::uint64_t> small_next = prime_capacitor::next_prime(n);
+    const BigInteger big_next = prime_capacitor::next_prime(big);
+    if (n >= prime_capacitor::largest_64_bit_prime) {
+        if (small_next || big_next != prime_above_2_to_64) {
+            return BigSmallResult::mismatch;
+        }
+    } else if (!small_next || big_next != BigInteger(*small_next)) {
+        return BigSmallResult::mismatch;
+    }
+
+    const std::optional<std::uint64_t> small_previous = prime_capacitor::previous_prime(n);
+    const std::optional<BigInteger> big_previous = prime_capacitor::previous_prime(big);
+    if (small_previous.has_value() != big_previous.has_value() ||
+        (small_previous && *big_previous != BigInteger(*small_previous))) {
+        return BigSmallResult::mismatch;
+    }
+    return small_is_prime ? BigSmallResult::prime : BigSmallResult::composite;
+}
+
+/// Checks that is_prime, next_prime, and previous_prime give the same answers
+/// for a BigInteger below 2^64 as for the same 64-bit value.
+bool check_big_small(std::uint64_t count, std::uint64_t seed, unsigned thread_count) {
+    const std::string_view check_name = "big-small";
+    const Stopwatch stopwatch;
+    std::cout << "Check big-small: compares is_prime, next_prime, and previous_prime for BigInteger with the 64-bit "
+                 "functions on every value below "
+              << format_count(big_small_edge_count) << ", the " << format_count(big_small_edge_count)
+              << " values just below 2^64, and " << count_of(count, "pseudo-random value", "pseudo-random values")
+              << " with " << big_small_smallest_bit_length << " to 64 bits from seed " << seed << ", on "
+              << count_of(thread_count, "thread", "threads") << '.' << std::endl;
+
+    // 2^64 + 13 is the smallest prime above 2^64.
+    const BigInteger prime_above_2_to_64 = BigInteger::power_of_two(64).plus(13);
+    const std::uint64_t total = count + 2 * big_small_edge_count;
+    std::vector<RandomCheckTally> tallies(thread_count);
+    run_in_blocks(check_name, "values", total, random_check_block_size, thread_count,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned thread_index) {
+                      RandomCheckTally block_tally;
+                      for (std::uint64_t index = begin; index < end; ++index) {
+                          const std::uint64_t n = big_small_input(seed, index);
+                          BigSmallResult result = BigSmallResult::mismatch;
+                          try {
+                              result = compare_big_with_small(n, prime_above_2_to_64);
+                          } catch (const std::exception&) {
+                              // An exception for a value below 2^64 is a defect, so it counts as a mismatch.
+                              result = BigSmallResult::mismatch;
+                          }
+                          if (result == BigSmallResult::mismatch) {
+                              ++block_tally.mismatches;
+                              block_tally.first_mismatches.add(n);
+                          } else if (result == BigSmallResult::prime) {
+                              ++block_tally.primes;
+                          }
+                      }
+                      RandomCheckTally& tally = tallies[thread_index];
+                      tally.primes += block_tally.primes;
+                      tally.mismatches += block_tally.mismatches;
+                      tally.first_mismatches.add_all(block_tally.first_mismatches);
+                  });
+
+    RandomCheckTally total_tally;
+    for (const RandomCheckTally& tally : tallies) {
+        total_tally.primes += tally.primes;
+        total_tally.mismatches += tally.mismatches;
+        total_tally.first_mismatches.add_all(tally.first_mismatches);
+    }
+
+    std::string details = "compared " + count_of(total, "value", "values") + " and found " +
+                          count_of(total_tally.mismatches, "mismatch", "mismatches") + ". Both versions called " +
+                          count_of(total_tally.primes, "value", "values") + " prime.";
+    if (!total_tally.first_mismatches.empty()) {
+        details += " A mismatch is a different answer from any of the three functions, or an exception. The smallest "
+                   "mismatching inputs are " +
+                   total_tally.first_mismatches.to_text() +
+                   ". Please report them, because a mismatch is a defect in the library.";
+    }
+    return report_result(total_tally.mismatches == 0, check_name, details, stopwatch);
+}
+
+// ### Independent Arithmetic For Large Numbers ###
+
+// The big-random and mersenne checks compute with the plain schoolbook methods
+// below instead of the library's own arithmetic, so a defect in the library
+// cannot hide itself. A number is a list of 32-bit digits, lowest digit first,
+// with no zero digit at the top, and zero is the empty list. A product of two
+// digits plus two more digits fits in 64 bits, so no wider type is needed.
+
+using Digits = std::vector<std::uint32_t>;
+
+constexpr unsigned digit_bits = 32;
+constexpr std::uint64_t digit_mask = 0xFFFFFFFFu;
+
+void remove_top_zero_digits(Digits& value) {
+    while (!value.empty() && value.back() == 0) {
+        value.pop_back();
+    }
+}
+
+/// The number of zero bits above the highest set bit of value, which must not be 0.
+unsigned leading_zero_bits(std::uint32_t value) noexcept {
+    unsigned count = 0;
+    while ((value & 0x80000000u) == 0) {
+        value <<= 1;
+        ++count;
+    }
+    return count;
+}
+
+/// Converts the 64-bit words of a BigInteger, lowest word first, to digits.
+Digits digits_from_words(const std::vector<std::uint64_t>& words) {
+    Digits digits;
+    digits.reserve(words.size() * 2);
+    for (const std::uint64_t word : words) {
+        digits.push_back(static_cast<std::uint32_t>(word & digit_mask));
+        digits.push_back(static_cast<std::uint32_t>(word >> digit_bits));
+    }
+    remove_top_zero_digits(digits);
+    return digits;
+}
+
+/// Compares two numbers: negative when a is smaller, 0 when they are equal,
+/// and positive when a is larger.
+int compare_digits(const Digits& a, const Digits& b) noexcept {
+    if (a.size() != b.size()) {
+        return a.size() < b.size() ? -1 : 1;
+    }
+    for (std::size_t index = a.size(); index-- > 0;) {
+        if (a[index] != b[index]) {
+            return a[index] < b[index] ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+std::size_t bit_length_of(const Digits& value) noexcept {
+    if (value.empty()) {
+        return 0;
+    }
+    return (value.size() - 1) * digit_bits + (digit_bits - leading_zero_bits(value.back()));
+}
+
+bool bit_is_set(const Digits& value, std::size_t bit) noexcept {
+    const std::size_t index = bit / digit_bits;
+    return index < value.size() && ((value[index] >> (bit % digit_bits)) & 1u) != 0;
+}
+
+/// Returns value - amount. value must be at least amount.
+Digits subtract_digit(const Digits& value, std::uint32_t amount) {
+    Digits result = value;
+    std::uint64_t borrow = amount;
+    for (std::size_t index = 0; index < result.size() && borrow != 0; ++index) {
+        const std::uint64_t current = result[index];
+        result[index] = static_cast<std::uint32_t>((current - borrow) & digit_mask);
+        borrow = current < borrow ? 1 : 0;
+    }
+    remove_top_zero_digits(result);
+    return result;
+}
+
+/// Returns a * b by schoolbook multiplication.
+Digits multiply_digits(const Digits& a, const Digits& b) {
+    if (a.empty() || b.empty()) {
+        return {};
+    }
+    Digits product(a.size() + b.size(), 0);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        std::uint64_t carry = 0;
+        for (std::size_t j = 0; j < b.size(); ++j) {
+            // At most (2^32 - 1)^2 + 2 * (2^32 - 1), which is 2^64 - 1.
+            const std::uint64_t sum = std::uint64_t{a[i]} * b[j] + product[i + j] + carry;
+            product[i + j] = static_cast<std::uint32_t>(sum & digit_mask);
+            carry = sum >> digit_bits;
+        }
+        product[i + b.size()] = static_cast<std::uint32_t>(carry);
+    }
+    remove_top_zero_digits(product);
+    return product;
+}
+
+/// Returns value modulo divisor, which must be from 1 to 2^32 - 1.
+std::uint32_t remainder_of_digit(const Digits& value, std::uint32_t divisor) noexcept {
+    std::uint64_t remainder = 0;
+    for (std::size_t index = value.size(); index-- > 0;) {
+        remainder = ((remainder << digit_bits) | value[index]) % divisor;
+    }
+    return static_cast<std::uint32_t>(remainder);
+}
+
+/// Returns dividend modulo divisor by long division, which is Algorithm D in
+/// section 4.3.1 of Knuth's The Art of Computer Programming, volume 2. The
+/// divisor must not be zero.
+Digits remainder_of(const Digits& dividend, const Digits& divisor) {
+    if (compare_digits(dividend, divisor) < 0) {
+        return dividend;
+    }
+    if (divisor.size() == 1) {
+        const std::uint32_t remainder = remainder_of_digit(dividend, divisor[0]);
+        return remainder == 0 ? Digits{} : Digits{remainder};
+    }
+
+    // ### Normalize ###
+
+    // Both numbers are shifted left until the top digit of the divisor has its
+    // highest bit set. Then a quotient digit estimated from the top digits is
+    // at most 2 too large. The dividend gains one digit at the top.
+    const std::size_t n = divisor.size();
+    const std::size_t m = dividend.size() - n;
+    const unsigned shift = leading_zero_bits(divisor.back());
+    const auto shifted_digit = [shift](const Digits& value, std::size_t index) {
+        const std::uint64_t high = index < value.size() ? std::uint64_t{value[index]} << shift : 0;
+        // A 64-bit shift by 32 gives 0, so a shift of 0 needs no special case.
+        const std::uint64_t low = index > 0 ? std::uint64_t{value[index - 1]} >> (digit_bits - shift) : 0;
+        return static_cast<std::uint32_t>((high | low) & digit_mask);
+    };
+    Digits v(n);
+    for (std::size_t index = 0; index < n; ++index) {
+        v[index] = shifted_digit(divisor, index);
+    }
+    Digits u(m + n + 1);
+    for (std::size_t index = 0; index <= m + n; ++index) {
+        u[index] = shifted_digit(dividend, index);
+    }
+
+    // ### Divide ###
+
+    const std::uint64_t top = v[n - 1];
+    const std::uint64_t second = v[n - 2];
+    for (std::size_t j = m + 1; j-- > 0;) {
+        // Estimate the quotient digit from the top two digits of the current
+        // remainder, then lower it while the next digit shows it is too large.
+        const std::uint64_t numerator = (std::uint64_t{u[j + n]} << digit_bits) | u[j + n - 1];
+        std::uint64_t estimate = numerator / top;
+        std::uint64_t estimate_remainder = numerator % top;
+        while (estimate > digit_mask || estimate * second > ((estimate_remainder << digit_bits) | u[j + n - 2])) {
+            --estimate;
+            estimate_remainder += top;
+            if (estimate_remainder > digit_mask) {
+                break;
+            }
+        }
+
+        // Subtract estimate * v from the digits u[j] to u[j + n].
+        std::uint64_t carry = 0;
+        std::uint64_t borrow = 0;
+        for (std::size_t index = 0; index < n; ++index) {
+            const std::uint64_t product = estimate * v[index] + carry;
+            carry = product >> digit_bits;
+            const std::uint64_t subtrahend = (product & digit_mask) + borrow;
+            const std::uint64_t current = u[index + j];
+            u[index + j] = static_cast<std::uint32_t>((current - subtrahend) & digit_mask);
+            borrow = current < subtrahend ? 1 : 0;
+        }
+        const std::uint64_t subtrahend = carry + borrow;
+        const std::uint64_t current = u[j + n];
+        u[j + n] = static_cast<std::uint32_t>((current - subtrahend) & digit_mask);
+
+        // In rare cases the estimate is still 1 too large and the result went
+        // below zero. Adding the divisor back once corrects it.
+        if (current < subtrahend) {
+            std::uint64_t sum_carry = 0;
+            for (std::size_t index = 0; index < n; ++index) {
+                const std::uint64_t sum = std::uint64_t{u[index + j]} + v[index] + sum_carry;
+                u[index + j] = static_cast<std::uint32_t>(sum & digit_mask);
+                sum_carry = sum >> digit_bits;
+            }
+            u[j + n] = static_cast<std::uint32_t>((u[j + n] + sum_carry) & digit_mask);
+        }
+    }
+
+    // ### Undo The Shift ###
+
+    // The remainder is in u[0] to u[n - 1], still shifted left.
+    Digits remainder(n);
+    for (std::size_t index = 0; index < n; ++index) {
+        const std::uint64_t low = std::uint64_t{u[index]} >> shift;
+        const std::uint64_t high = (std::uint64_t{u[index + 1]} << (digit_bits - shift)) & digit_mask;
+        remainder[index] = static_cast<std::uint32_t>(low | high);
+    }
+    remove_top_zero_digits(remainder);
+    return remainder;
+}
+
+/// Every prime below limit, found with a plain sieve.
+std::vector<std::uint32_t> primes_below(std::uint32_t limit) {
+    std::vector<std::uint8_t> is_composite(limit, 0);
+    std::vector<std::uint32_t> primes;
+    for (std::uint32_t candidate = 2; candidate < limit; ++candidate) {
+        if (is_composite[candidate] != 0) {
+            continue;
+        }
+        primes.push_back(candidate);
+        for (std::uint64_t multiple = std::uint64_t{candidate} * candidate; multiple < limit; multiple += candidate) {
+            is_composite[static_cast<std::size_t>(multiple)] = 1;
+        }
+    }
+    return primes;
+}
+
+/// Returns true when one of the primes divides n. n must be larger than every
+/// one of them, so that a divisor proves n composite.
+bool has_factor_among(const Digits& n, const std::vector<std::uint32_t>& primes) noexcept {
+    for (const std::uint32_t prime : primes) {
+        if (remainder_of_digit(n, prime) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Returns true when n passes the Miller-Rabin test for base. A prime passes
+/// for every base, so a failure proves that n is composite. n must be odd and
+/// larger than base + 1.
+bool passes_independent_miller_rabin(const Digits& n, std::uint32_t base) {
+    // Write n - 1 as odd_part * 2^twos.
+    const Digits n_minus_one = subtract_digit(n, 1);
+    std::size_t twos = 0;
+    while (!bit_is_set(n_minus_one, twos)) {
+        ++twos;
+    }
+
+    // value = base^odd_part modulo n. The exponent bits of odd_part are the
+    // bits of n - 1 from position twos up, read from the top down.
+    const Digits base_digits{base};
+    Digits value{1};
+    for (std::size_t bit = bit_length_of(n_minus_one); bit-- > twos;) {
+        value = remainder_of(multiply_digits(value, value), n);
+        if (bit_is_set(n_minus_one, bit)) {
+            value = remainder_of(multiply_digits(value, base_digits), n);
+        }
+    }
+
+    // n passes when base^odd_part is 1 or n - 1, or when squaring it up to
+    // twos - 1 times reaches n - 1.
+    if (value == Digits{1} || value == n_minus_one) {
+        return true;
+    }
+    for (std::size_t round = 1; round < twos; ++round) {
+        value = remainder_of(multiply_digits(value, value), n);
+        if (value == n_minus_one) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ### Big-Random Check ###
+
+/// Returns the 64-bit words of input number index of the big-random check: a
+/// pseudo-random odd value with exactly k bits, where k takes each bit length
+/// from 65 to largest_bit_length in turn.
+std::vector<std::uint64_t> big_random_input(std::uint64_t seed, std::uint64_t index, std::size_t largest_bit_length) {
+    const std::size_t bit_length_count = largest_bit_length - big_random_smallest_bit_length + 1;
+    const std::size_t bit_length = big_random_smallest_bit_length + static_cast<std::size_t>(index % bit_length_count);
+    const std::size_t word_count = (bit_length + 63) / 64;
+    std::vector<std::uint64_t> words(word_count);
+    for (std::size_t word = 0; word < word_count; ++word) {
+        // Each value reads its own stretch of the generator, so no two values share a word.
+        words[word] = splitmix64_value(seed, index * maximum_big_words + word);
+    }
+    const std::size_t top_word_bits = bit_length - (word_count - 1) * 64;
+    if (top_word_bits < 64) {
+        words.back() &= (std::uint64_t{1} << top_word_bits) - 1;
+    }
+    words.back() |= std::uint64_t{1} << (top_word_bits - 1);
+    words.front() |= 1u;
+    return words;
+}
+
+struct BigRandomTally {
+    std::uint64_t called_prime = 0;
+    std::uint64_t composite_by_factor = 0;
+    std::uint64_t composite_by_failed_test = 0;
+    std::uint64_t mismatches = 0;
+    SmallestValues first_mismatch_indexes;
+};
+
+/// Checks one big-random value and adds the outcome to the tally.
+void check_big_random_value(const std::vector<std::uint64_t>& words, const std::vector<std::uint32_t>& trial_primes,
+                            BigRandomTally& tally) {
+    const bool called_prime = prime_capacitor::is_prime(BigInteger::from_words(words));
+    const Digits n = digits_from_words(words);
+    const bool has_small_factor = has_factor_among(n, trial_primes);
+    bool passes_every_base = true;
+    for (const std::uint32_t base : independent_bases) {
+        if (!passes_independent_miller_rabin(n, base)) {
+            passes_every_base = false;
+            break;
+        }
+    }
+
+    if (called_prime) {
+        if (has_small_factor || !passes_every_base) {
+            ++tally.mismatches;
+            return;
+        }
+        ++tally.called_prime;
+    } else if (has_small_factor) {
+        ++tally.composite_by_factor;
+    } else if (!passes_every_base) {
+        ++tally.composite_by_failed_test;
+    } else {
+        ++tally.mismatches;
+    }
+}
+
+/// Checks is_prime for BigInteger on pseudo-random odd values of 65 bits or
+/// more with the independent arithmetic. A composite answer is confirmed by a
+/// factor below 1,024 or by a failed Miller-Rabin test. A prime answer can only
+/// be confirmed in part, by passing the Miller-Rabin test for bases 2, 3, and 5.
+bool check_big_random(std::uint64_t count, std::uint64_t seed, std::size_t largest_bit_length, unsigned thread_count) {
+    const std::string_view check_name = "big-random";
+    const Stopwatch stopwatch;
+    std::cout << "Check big-random: checks is_prime for BigInteger on "
+              << count_of(count, "pseudo-random odd value", "pseudo-random odd values") << " with "
+              << big_random_smallest_bit_length << " to " << format_count(largest_bit_length) << " bits from seed "
+              << seed << ", on " << count_of(thread_count, "thread", "threads")
+              << ", with arithmetic written separately from the library. It confirms each composite answer fully, by "
+                 "a factor below "
+              << format_count(independent_trial_division_limit)
+              << " or a failed Miller-Rabin test, and each prime answer only in part, by the Miller-Rabin test for "
+                 "bases 2, 3, and 5."
+              << std::endl;
+
+    const std::vector<std::uint32_t> trial_primes = primes_below(independent_trial_division_limit);
+    std::vector<BigRandomTally> tallies(thread_count);
+    run_in_blocks(check_name, "values", count, big_random_block_size, thread_count,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned thread_index) {
+                      BigRandomTally& tally = tallies[thread_index];
+                      for (std::uint64_t index = begin; index < end; ++index) {
+                          const std::uint64_t mismatches_before = tally.mismatches;
+                          try {
+                              check_big_random_value(big_random_input(seed, index, largest_bit_length), trial_primes,
+                                                     tally);
+                          } catch (const std::exception&) {
+                              // The values are far below the size limit, so an exception is a defect.
+                              ++tally.mismatches;
+                          }
+                          if (tally.mismatches != mismatches_before) {
+                              tally.first_mismatch_indexes.add(index);
+                          }
+                      }
+                  });
+
+    BigRandomTally total;
+    for (const BigRandomTally& tally : tallies) {
+        total.called_prime += tally.called_prime;
+        total.composite_by_factor += tally.composite_by_factor;
+        total.composite_by_failed_test += tally.composite_by_failed_test;
+        total.mismatches += tally.mismatches;
+        total.first_mismatch_indexes.add_all(tally.first_mismatch_indexes);
+    }
+
+    const std::uint64_t called_composite = total.composite_by_factor + total.composite_by_failed_test;
+    std::string details = "checked " + count_of(count, "value", "values") + " and found " +
+                          count_of(total.mismatches, "mismatch", "mismatches") + ". is_prime called " +
+                          format_count(total.called_prime) + " of them prime, and each of those passes the "
+                          "Miller-Rabin test for bases 2, 3, and 5. It called " +
+                          format_count(called_composite) + " of them composite, and the independent arithmetic "
+                          "confirmed " +
+                          format_count(total.composite_by_factor) + " of those by a factor and " +
+                          format_count(total.composite_by_failed_test) +
+                          " by a failed Miller-Rabin test. Passing three bases does not prove a number prime, so the "
+                          "prime answers are checked only in part.";
+    if (total.mismatches != 0) {
+        details += " A mismatch is a value called prime that has a small factor or fails the test, a value called "
+                   "composite that has no small factor and passes the test for all three bases, or an exception. The "
+                   "first mismatching values are:";
+        for (const std::uint64_t index : total.first_mismatch_indexes.values()) {
+            details += " " + BigInteger::from_words(big_random_input(seed, index, largest_bit_length)).to_decimal() +
+                       " (value " + format_count(index) + ")";
+        }
+        details += ". Please report them, because a mismatch is a defect in the library or in this tool.";
+    }
+    return report_result(total.mismatches == 0, check_name, details, stopwatch);
+}
+
+// ### Mersenne Check ###
+
+/// 2^exponent - 1 in the digits of the independent arithmetic.
+Digits mersenne_digits(std::size_t exponent) {
+    Digits digits(exponent / digit_bits, 0xFFFFFFFFu);
+    const std::size_t top_bits = exponent % digit_bits;
+    if (top_bits != 0) {
+        digits.push_back((std::uint32_t{1} << top_bits) - 1u);
+    }
+    return digits;
+}
+
+/// The Lucas-Lehmer test with the independent arithmetic. For an odd prime
+/// exponent p, 2^p - 1 is prime exactly when s reaches 0 modulo 2^p - 1, where
+/// s starts at 4 and each of p - 2 steps replaces s with s^2 - 2.
+bool lucas_lehmer_says_prime(std::size_t exponent) {
+    if (exponent == 2) {
+        return true; // The test needs an odd exponent. 2^2 - 1 = 3, which is prime.
+    }
+    const Digits modulus = mersenne_digits(exponent);
+    const Digits two{2};
+    Digits s{4};
+    for (std::size_t step = 0; step + 2 < exponent; ++step) {
+        s = remainder_of(multiply_digits(s, s), modulus);
+        // s is below the modulus, so s - 2 modulo it is s + modulus - 2 when s is 0 or 1.
+        s = compare_digits(s, two) >= 0 ? subtract_digit(s, 2) : subtract_digit(modulus, s.empty() ? 2u : 1u);
+    }
+    return s.empty();
+}
+
+/// Compares is_prime(2^p - 1) with the Lucas-Lehmer test for every prime p
+/// from 2 to maximum_exponent, and the Lucas-Lehmer results with the published
+/// list of Mersenne prime exponents.
+bool check_mersenne(std::size_t maximum_exponent, unsigned thread_count) {
+    const std::string_view check_name = "mersenne";
+    const Stopwatch stopwatch;
+    const std::vector<std::uint32_t> exponents = primes_below(static_cast<std::uint32_t>(maximum_exponent + 1));
+    std::cout << "Check mersenne: compares is_prime(2^p - 1) with an independent Lucas-Lehmer test for each of the "
+              << count_of(exponents.size(), "prime exponent", "prime exponents") << " p from 2 to "
+              << format_count(maximum_exponent) << ", on " << count_of(thread_count, "thread", "threads")
+              << ". The largest exponents go first, because a prime 2^p - 1 takes far longer than a composite one.";
+    if (maximum_exponent >= 1279) {
+        std::cout << " Proving 2^1279 - 1 prime takes a minute or more, and larger Mersenne primes take much longer.";
+    }
+    std::cout << std::endl;
+
+    // ### Test Every Exponent ###
+
+    // Each thread writes only the entries of the exponents it takes.
+    std::vector<std::uint8_t> library_says_prime(exponents.size(), 0);
+    std::vector<std::uint8_t> test_says_prime(exponents.size(), 0);
+    std::vector<std::uint8_t> failed_to_run(exponents.size(), 0);
+    run_in_blocks(check_name, "exponents", exponents.size(), 1, thread_count,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned) {
+                      for (std::uint64_t position = begin; position < end; ++position) {
+                          const std::size_t index = exponents.size() - 1 - static_cast<std::size_t>(position);
+                          const std::size_t exponent = exponents[index];
+                          try {
+                              const BigInteger mersenne = BigInteger::power_of_two(exponent).minus(1);
+                              library_says_prime[index] = prime_capacitor::is_prime(mersenne) ? 1 : 0;
+                              test_says_prime[index] = lucas_lehmer_says_prime(exponent) ? 1 : 0;
+                          } catch (const std::exception&) {
+                              failed_to_run[index] = 1;
+                          }
+                      }
+                  });
+
+    // ### Compare The Answers ###
+
+    std::vector<std::size_t> mismatches;
+    std::vector<std::size_t> list_disagreements;
+    std::vector<std::size_t> mersenne_primes;
+    for (std::size_t index = 0; index < exponents.size(); ++index) {
+        const std::size_t exponent = exponents[index];
+        if (failed_to_run[index] != 0 || library_says_prime[index] != test_says_prime[index]) {
+            mismatches.push_back(exponent);
+            continue;
+        }
+        const bool published = std::find(known_mersenne_prime_exponents.begin(), known_mersenne_prime_exponents.end(),
+                                         exponent) != known_mersenne_prime_exponents.end();
+        if ((test_says_prime[index] != 0) != published) {
+            list_disagreements.push_back(exponent);
+        }
+        if (test_says_prime[index] != 0) {
+            mersenne_primes.push_back(exponent);
+        }
+    }
+    const auto list_text = [](const std::vector<std::size_t>& values) {
+        std::string text;
+        for (std::size_t index = 0; index < values.size(); ++index) {
+            if (index != 0) {
+                text += values.size() == 2 ? " and " : index + 1 == values.size() ? ", and " : ", ";
+            }
+            text += format_count(values[index]);
+        }
+        return text;
+    };
+
+    // ### Report ###
+
+    std::string details = "checked " + count_of(exponents.size(), "prime exponent", "prime exponents") +
+                          " and found " + count_of(mismatches.size(), "mismatch", "mismatches") + ". Both tests found " +
+                          count_of(mersenne_primes.size(), "Mersenne prime", "Mersenne primes");
+    if (!mersenne_primes.empty()) {
+        details += mersenne_primes.size() == 1 ? ", with the exponent " : ", with the exponents ";
+        details += list_text(mersenne_primes);
+    }
+    details += list_disagreements.empty() ? ", which matches the published list." : ".";
+    if (!mismatches.empty()) {
+        details += " is_prime and the Lucas-Lehmer test disagree, or one of them failed to run, for the exponents " +
+                   list_text(mismatches) + ". Please report them, because a mismatch is a defect in the library.";
+    }
+    if (!list_disagreements.empty()) {
+        details += " The Lucas-Lehmer test disagrees with the published list of Mersenne prime exponents for " +
+                   list_text(list_disagreements) + ". Please report this, because it is a defect in this tool.";
+    }
+    return report_result(mismatches.empty() && list_disagreements.empty(), check_name, details, stopwatch);
+}
+
 // ### Command Line ###
 
 /// What the command line asked for.
@@ -1080,17 +1758,26 @@ struct Options {
     bool run_random = false;
     bool run_pseudoprimes = false;
     bool run_gaps = false;
+    bool run_big_small = false;
+    bool run_big_random = false;
+    bool run_mersenne = false;
     bool show_help = false;
 
     std::optional<std::uint64_t> limit;
     std::optional<std::uint64_t> count;
     std::optional<std::uint64_t> seed;
     std::optional<std::uint64_t> threads;
+    std::optional<std::uint64_t> bits;
+    std::optional<std::uint64_t> maximum_exponent;
     std::optional<std::string> file;
 
     bool any_check_named() const {
-        return run_exhaustive || run_bounded || run_random || run_pseudoprimes || run_gaps;
+        return run_exhaustive || run_bounded || run_random || run_pseudoprimes || run_gaps || run_big_small ||
+               run_big_random || run_mersenne;
     }
+
+    /// True when a check that uses --count and --seed is named.
+    bool any_counted_check_named() const { return run_random || run_big_small || run_big_random; }
 };
 
 void print_help() {
@@ -1100,9 +1787,9 @@ void print_help() {
            "Usage:\n"
            "  prime-capacitor-verify [check ...] [options]\n"
            "\n"
-           "With no check named, the tool runs gaps, random, bounded, and exhaustive, and\n"
-           "also pseudoprimes when you give --file. The full run takes a minute or more,\n"
-           "depending on the computer.\n"
+           "With no check named, the tool runs gaps, random, bounded, exhaustive,\n"
+           "big-small, big-random, and mersenne, and also pseudoprimes when you give\n"
+           "--file. The full run takes a few minutes, depending on the computer.\n"
            "\n"
            "Checks:\n"
            "  exhaustive    Compares the fixed-base test with a prime table from a sieve\n"
@@ -1116,11 +1803,29 @@ void print_help() {
            "                2^64 composite. Needs --file.\n"
            "  gaps          Checks the largest gap between 64-bit primes, which is 1,550,\n"
            "                and the gaps between the 100,000 largest 64-bit primes.\n"
+           "  big-small     Compares is_prime, next_prime, and previous_prime for\n"
+           "                BigInteger with the 64-bit functions on pseudo-random values\n"
+           "                below 2^64 and on the values at both ends of that range.\n"
+           "  big-random    Checks is_prime for BigInteger on pseudo-random odd values of\n"
+           "                65 bits or more, with arithmetic written separately from the\n"
+           "                library. It confirms each composite answer fully and each\n"
+           "                prime answer only in part.\n"
+           "  mersenne      Compares is_prime(2^p - 1) with a Lucas-Lehmer test for every\n"
+           "                prime exponent p up to the maximum. Proving 2^1279 - 1 prime\n"
+           "                takes a minute or more, and larger exponents take much longer.\n"
            "\n"
            "Options:\n"
            "  --limit N     The limit for exhaustive and bounded, from 1 to 68,719,476,736.\n"
-           "  --count C     The number of values for random. The default is 20,000,000.\n"
-           "  --seed S      The seed for random. The default is 1.\n"
+           "  --count C     The number of values for random (default 20,000,000), big-small\n"
+           "                (default 2,000,000), and big-random (default 2,000).\n"
+           "  --seed S      The seed for random, big-small, and big-random. The default\n"
+           "                is 1.\n"
+           "  --bits B      The largest bit length for big-random, from 65 to 4,096. The\n"
+           "                values take every bit length from 65 to B in turn. The\n"
+           "                default is 256.\n"
+           "  --maximum-exponent P\n"
+           "                The largest exponent for mersenne, from 2 to 4,096. The\n"
+           "                default is 1,279.\n"
            "  --file PATH   The uncompressed file psps-below-2-to-64.txt from\n"
            "                https://www.cecm.sfu.ca/Pseudoprimes/ (2.35 GB). The tool only\n"
            "                reads it.\n"
@@ -1194,6 +1899,18 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             options.run_gaps = true;
             continue;
         }
+        if (argument == "big-small") {
+            options.run_big_small = true;
+            continue;
+        }
+        if (argument == "big-random") {
+            options.run_big_random = true;
+            continue;
+        }
+        if (argument == "mersenne") {
+            options.run_mersenne = true;
+            continue;
+        }
         if (argument.substr(0, 2) != "--") {
             return report_usage_error("\"" + std::string(argument) + "\" is not a check that this tool knows.");
         }
@@ -1207,7 +1924,8 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             name = argument.substr(0, equals);
             value = argument.substr(equals + 1);
         }
-        if (name != "--limit" && name != "--count" && name != "--seed" && name != "--threads" && name != "--file") {
+        if (name != "--limit" && name != "--count" && name != "--seed" && name != "--threads" && name != "--file" &&
+            name != "--bits" && name != "--maximum-exponent") {
             return report_usage_error("\"" + std::string(name) + "\" is not an option that this tool knows.");
         }
         if (!value) {
@@ -1241,6 +1959,14 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             smallest = 1;
             largest = maximum_thread_count;
             target = &options.threads;
+        } else if (name == "--bits") {
+            smallest = big_random_smallest_bit_length;
+            largest = maximum_big_bit_length;
+            target = &options.bits;
+        } else if (name == "--maximum-exponent") {
+            smallest = 2;
+            largest = maximum_big_bit_length;
+            target = &options.maximum_exponent;
         }
         const std::optional<std::uint64_t> number = parse_number(*value);
         if (!number || *number < smallest || *number > largest) {
@@ -1263,8 +1989,15 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
     if (options.limit && !options.run_exhaustive && !options.run_bounded) {
         return report_usage_error("The option --limit applies to the exhaustive and bounded checks only.");
     }
-    if ((options.count || options.seed) && !options.run_random) {
-        return report_usage_error("The options --count and --seed apply to the random check only.");
+    if ((options.count || options.seed) && !options.any_counted_check_named()) {
+        return report_usage_error("The options --count and --seed apply to the random, big-small, and big-random "
+                                  "checks only.");
+    }
+    if (options.bits && !options.run_big_random) {
+        return report_usage_error("The option --bits applies to the big-random check only.");
+    }
+    if (options.maximum_exponent && !options.run_mersenne) {
+        return report_usage_error("The option --maximum-exponent applies to the mersenne check only.");
     }
     if (options.file && !options.run_pseudoprimes) {
         return report_usage_error("The option --file applies to the pseudoprimes check only.");
@@ -1306,6 +2039,19 @@ int run_checks(const Options& options) {
     if (run_all || options.run_exhaustive) {
         record(check_against_table("exhaustive", "fixed-base", prime_capacitor::is_prime_fixed_base,
                                    options.limit.value_or(default_exhaustive_limit), thread_count));
+    }
+    const std::uint64_t seed = options.seed.value_or(default_random_seed);
+    if (run_all || options.run_big_small) {
+        record(check_big_small(options.count.value_or(default_big_small_count), seed, thread_count));
+    }
+    if (run_all || options.run_big_random) {
+        record(check_big_random(options.count.value_or(default_big_random_count), seed,
+                                static_cast<std::size_t>(options.bits.value_or(default_big_random_largest_bit_length)),
+                                thread_count));
+    }
+    if (run_all || options.run_mersenne) {
+        record(check_mersenne(static_cast<std::size_t>(options.maximum_exponent.value_or(default_maximum_exponent)),
+                              thread_count));
     }
     if (options.file) {
         record(check_pseudoprimes(*options.file, thread_count));
