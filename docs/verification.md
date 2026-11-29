@@ -24,19 +24,23 @@ rests on.
 
 ### Automated tests
 
-These run with `ctest` in about 10 seconds. The
-[usage page](usage.md) has the build commands.
+These run with `ctest` in about 50 seconds in an optimized build. Most of that
+time is the test of the large-number vectors, which proves hundreds of primes of
+up to 607 bits. The [usage page](usage.md) has the build commands.
 
 | Test | Coverage |
 |---|---|
 | `test-arithmetic` | The three multiplication paths, Montgomery arithmetic against a slow independent version, trial division constants, and the bitmap layout |
 | `test-datasets` | Every integer from 0 through 100,000, against the [datasets](datasets.md) |
-| `test-vectors` | All 7,133 test vectors, in standard and strict mode, through C++ and C |
+| `test-vectors` | All 7,133 test vectors below 2^64, in standard and strict mode, through C++ and C |
+| `test-big-vectors` | The 423 test vectors for large numbers. Rows of up to 320 bits get every check; larger rows get is prime and a sample of searches. |
 | `test-edge-values` | 0 through 3, values next to 2^32, 2^53, 2^63, and 2^64, the largest 64-bit prime, the gap of 1,550, and the end of the built-in table |
 | `test-prime-table` | Tables with 12 different limits against a simple sieve, prime counts, and the errors for limits that are too large |
 | `test-cross-check` | The fixed-base test, the bounded-base test, and the table against each other, and against a reference test written only for the tests |
-| `test-mersenne` | Every Mersenne number 2^p - 1 that fits in 64 bits, against a Lucas-Lehmer test written for the tests, and the primes next to each power of two from 2^21 to 2^64 |
-| `test-c-interface` | Every C function and status, compiled as C |
+| `test-mersenne` | Every Mersenne number 2^p - 1 for p up to 128, and for p of 257, 521, and 607, against a Lucas-Lehmer test written for the tests; the primes next to each power of two from 2^21 to 2^64 |
+| `test-tricky-composites` | Composite numbers that fool weaker tests: numbers that pass every prime base up to 31, 37, or 41, Carmichael numbers, squares of primes, and products such as p(2p - 1). Each is proven composite by multiplying its factors back. |
+| `test-big-integer` | Reading and writing decimal text, arithmetic, and every kind of invalid input, including a ten-million-digit number that must be rejected quickly |
+| `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers |
 | Smoke tests | Short runs of the benchmark program and of the verification tool |
 
 The continuous integration workflow runs the tests on every pull request in
@@ -49,8 +53,9 @@ these configurations.
 - A 60-second run of the fuzz target with Clang and sanitizers.
 - A check that `data/test-vectors.csv` matches what its script produces.
 
-As a check of the tests themselves, 13 defects were put into a scratch copy of
-the library, one at a time. Each one made at least one test fail.
+As a check of the tests themselves, 27 defects were put into a scratch copy of
+the library, one at a time: 13 in the 64-bit code and 14 in the large-number
+code. Each one made at least one test fail.
 
 ### Full verification
 

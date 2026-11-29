@@ -2,7 +2,7 @@
 # tests/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-28
+# Last Modified: 2026-11-29
 # Summary: Builds the test programs and registers each one with CTest.
 # Notes: See README file for documentation and full license information.
 #
@@ -26,8 +26,9 @@
 set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 
 # A test that runs longer than this many seconds counts as failed. The whole
-# suite takes a few seconds in an optimized build, and the generous limit
-# leaves room for sanitizer builds on slow computers.
+# suite takes under a minute in an optimized build. The longest test is
+# test-big-vectors, which proves large primes and takes about 35 seconds. The
+# generous limit leaves room for sanitizer builds on slow computers.
 set(PRIME_CAPACITOR_TEST_TIMEOUT_SECONDS 900)
 
 # A shared library exports only the public functions. The checks of internal
@@ -68,3 +69,6 @@ prime_capacitor_add_test(test-prime-table test-prime-table.cpp)
 prime_capacitor_add_test(test-cross-check test-cross-check.cpp)
 prime_capacitor_add_test(test-mersenne test-mersenne.cpp)
 prime_capacitor_add_test(test-c-interface test-c-interface.c)
+prime_capacitor_add_test(test-big-integer test-big-integer.cpp)
+prime_capacitor_add_test(test-big-vectors test-big-vectors.cpp)
+prime_capacitor_add_test(test-tricky-composites test-tricky-composites.cpp)

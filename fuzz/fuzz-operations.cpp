@@ -3,10 +3,12 @@ This file is part of Prime Capacitor
 fuzz-operations.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Fuzz target that checks the three operations, the C interface, and a
-         small prime table against each other on arbitrary input bytes. It can
-         also be built as a program that makes its own pseudo-random inputs.
+         small prime table against each other on arbitrary input bytes, and
+         reads the same bytes as decimal text for the big-integer functions.
+         It can also be built as a program that makes its own pseudo-random
+         inputs.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -33,9 +35,13 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 
 namespace {
 
+using prime_capacitor::BigInteger;
 using prime_capacitor::Mode;
 
 // ### Configuration ###
@@ -64,6 +70,29 @@ constexpr int maximum_bounded_base_primes_per_input = 1;
 // that reports no result left the caller's variable unchanged.
 constexpr std::uint64_t untouched_result = 4;
 
+// The whole input is also read as decimal text with this maximum size. A
+// small maximum keeps every accepted value quick to test.
+constexpr std::size_t text_maximum_bits = 256;
+
+// 2^256 - 1 has 78 digits. Every number with at most 77 digits is below 10^77,
+// which is below 2^256, so it must be accepted; every number with 79 digits
+// or more is at least 10^78, which is above 2^256, so it must be refused.
+constexpr std::size_t text_digits_always_accepted = 77;
+constexpr std::size_t text_digits_always_refused = 79;
+
+// The searches run on values of at most this many bits. Each value needs
+// about five proofs that a number is prime, and one proof for 160 bits takes
+// about 10 milliseconds in an optimized build.
+constexpr std::size_t text_search_maximum_bits = 160;
+
+// The C function for large numbers gets this maximum, so it gives an answer
+// only for values below 2^64, which is quick, and reports every larger value
+// as too large.
+constexpr std::size_t c_text_maximum_bits = 64;
+
+// The longest part of a text input shown in a failure message.
+constexpr std::size_t shown_text_length = 200;
+
 // Stops the program when a condition about the value n does not hold. Both the
 // fuzzing engine and the test runner treat the abort as a failure.
 #define PRIME_CAPACITOR_FUZZ_CHECK(n, condition)                                                             \
@@ -76,6 +105,39 @@ constexpr std::uint64_t untouched_result = 4;
                          static_cast<std::uint64_t>(n), #condition, __FILE__, __LINE__);                     \
             std::abort();                                                                                    \
         }                                                                                                    \
+    } while (false)
+
+/// Prints a failed check about a text input and stops the program. Every byte
+/// that is not printable ASCII is shown as \xNN, so the input cannot change
+/// the terminal, and a long input is shortened.
+[[noreturn]] void report_text_failure(std::string_view text, const char* condition, const char* file, int line) {
+    std::string shown;
+    for (std::size_t index = 0; index < text.size() && index < shown_text_length; ++index) {
+        const unsigned char byte = static_cast<unsigned char>(text[index]);
+        if (byte >= 0x20 && byte < 0x7F && byte != '\\') {
+            shown.push_back(static_cast<char>(byte));
+        } else {
+            char escaped[8];
+            std::snprintf(escaped, sizeof(escaped), "\\x%02X", static_cast<unsigned>(byte));
+            shown += escaped;
+        }
+    }
+    if (text.size() > shown_text_length) {
+        shown += "...";
+    }
+    std::fprintf(stderr,
+                 "A check failed for the text input \"%s\" (%zu bytes). The check was: %s (%s, line %d). "
+                 "This is a defect in the library or in the fuzz target. Please report it together with this input.\n",
+                 shown.c_str(), text.size(), condition, file, line);
+    std::abort();
+}
+
+// Stops the program when a condition about a text input does not hold.
+#define PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, condition)                    \
+    do {                                                                    \
+        if (!(condition)) {                                                 \
+            report_text_failure((text), #condition, __FILE__, __LINE__);    \
+        }                                                                   \
     } while (false)
 
 // ### Read The Input ###
@@ -204,10 +266,131 @@ void check_prime_table(const prime_capacitor::PrimeTable& table, std::uint64_t n
     PRIME_CAPACITOR_FUZZ_CHECK(inside, table.previous_prime(inside) == prime_capacitor::previous_prime(inside));
 }
 
+// ### Check The Input As Decimal Text ###
+
+/// Checks the next prime after a value of up to text_search_maximum_bits
+/// bits: it is prime, it is above n, and searching back from it returns to n
+/// or passes below it. A value below 2^64 must give the 64-bit answer.
+void check_big_next_prime(std::string_view text, const BigInteger& n, bool n_is_prime) {
+    const BigInteger next = prime_capacitor::next_prime(n);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, next > n);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, prime_capacitor::is_prime(next));
+
+    const std::optional<BigInteger> back = prime_capacitor::previous_prime(next);
+    if (back.has_value()) {
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, *back <= n);
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, !n_is_prime || *back == n);
+    } else {
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, next == BigInteger(2));
+    }
+
+    if (const std::optional<std::uint64_t> small = n.to_uint64()) {
+        const std::optional<std::uint64_t> next_64 = prime_capacitor::next_prime(*small);
+        if (next_64.has_value()) {
+            PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, next == BigInteger(*next_64));
+        } else {
+            // The next prime after the largest 64-bit prime is 2^64 + 13.
+            PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, *small >= prime_capacitor::largest_64_bit_prime);
+            PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, next == BigInteger(UINT64_MAX).plus(14));
+        }
+    }
+}
+
+/// Checks the previous prime before a value of up to
+/// text_search_maximum_bits bits: it exists exactly when n is above 2, and it
+/// is a prime below n. A value below 2^64 must give the 64-bit answer.
+void check_big_previous_prime(std::string_view text, const BigInteger& n) {
+    const std::optional<BigInteger> previous = prime_capacitor::previous_prime(n);
+    if (n <= BigInteger(2)) {
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, !previous.has_value());
+        return;
+    }
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, previous.has_value());
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, *previous < n);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, prime_capacitor::is_prime(*previous));
+
+    if (const std::optional<std::uint64_t> small = n.to_uint64()) {
+        const std::optional<std::uint64_t> previous_64 = prime_capacitor::previous_prime(*small);
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, previous_64.has_value() && *previous == BigInteger(*previous_64));
+    }
+}
+
+/// Reads the whole input as decimal text. The reader must refuse it with
+/// InvalidNumberError when it holds anything but digits, refuse it with
+/// std::length_error only when the value has more than text_maximum_bits
+/// bits, and otherwise return the value that the text names. The C function
+/// must give the matching status. Values of up to text_search_maximum_bits
+/// bits then go through is prime and both searches.
+void check_decimal_text(const std::uint8_t* data, std::size_t size) {
+    // An empty input may come with a null pointer, which the C function
+    // rightly refuses, so empty text is passed as "" instead.
+    const char* const characters = size == 0 ? "" : reinterpret_cast<const char*>(data);
+    const std::string_view text(characters, size);
+
+    bool all_digits = !text.empty();
+    for (const char character : text) {
+        all_digits = all_digits && character >= '0' && character <= '9';
+    }
+    std::size_t first_significant = 0;
+    while (all_digits && first_significant + 1 < text.size() && text[first_significant] == '0') {
+        ++first_significant;
+    }
+    const std::string_view significant = all_digits ? text.substr(first_significant) : std::string_view();
+
+    bool c_result = false;
+    const pc_status c_status = pc_is_prime_decimal(characters, size, c_text_maximum_bits, &c_result);
+
+    // ### Read The Text ###
+    std::optional<BigInteger> parsed;
+    try {
+        parsed = BigInteger::from_decimal(text, text_maximum_bits);
+    } catch (const prime_capacitor::InvalidNumberError&) {
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, !all_digits);
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, c_status == PC_INVALID_NUMBER);
+        return;
+    } catch (const std::length_error&) {
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, all_digits);
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, significant.size() > text_digits_always_accepted);
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, c_status == PC_NUMBER_TOO_LARGE);
+        return;
+    } catch (const std::exception&) {
+        report_text_failure(text, "BigInteger::from_decimal threw an exception of an unexpected type", __FILE__, __LINE__);
+    }
+    const BigInteger& n = *parsed;
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, all_digits);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, significant.size() < text_digits_always_refused);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, n.bit_length() <= text_maximum_bits);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, n.to_decimal() == significant);
+
+    // ### Is Prime ###
+    if (n.bit_length() > c_text_maximum_bits) {
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, c_status == PC_NUMBER_TOO_LARGE);
+    }
+    if (n.bit_length() > text_search_maximum_bits) {
+        return;
+    }
+    const bool n_is_prime = prime_capacitor::is_prime(n);
+    if (const std::optional<std::uint64_t> small = n.to_uint64()) {
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, n_is_prime == prime_capacitor::is_prime(*small));
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, prime_capacitor::is_prime(n, Mode::strict) == n_is_prime);
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, c_status == PC_OK && c_result == n_is_prime);
+    } else if (!n_is_prime) {
+        // The bounded-base test rejects a composite number quickly, so it is
+        // compared only for composite values.
+        PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, !prime_capacitor::is_prime_bounded_base(n));
+    }
+
+    // ### Searches ###
+    check_big_next_prime(text, n, n_is_prime);
+    check_big_previous_prime(text, n);
+}
+
 // ### Check One Input ###
 
 /// Runs every check on one input. Any sequence of bytes is a valid input.
 void check_one_input(const std::uint8_t* data, std::size_t size) {
+    check_decimal_text(data, size);
+
     const std::uint64_t requested_limit =
         read_little_endian(data, size, table_limit_byte_count) % (largest_fuzz_table_limit + 1);
     const prime_capacitor::PrimeTable table(requested_limit);
@@ -273,6 +456,23 @@ constexpr std::uint64_t boundary_spread = 64;
 
 constexpr std::size_t input_capacity = table_limit_byte_count + maximum_values_per_input * value_byte_count;
 
+// One input in this many is decimal text instead of random bytes. Random
+// bytes are almost never valid decimal text, so the text check would
+// otherwise see only refusals. Text inputs with large values cost a few
+// proofs that a number is prime each, which limits how common they can be.
+constexpr std::uint64_t text_input_interval = 128;
+
+// A text input has at most this many leading zeros and this many digits. The
+// longest texts pass the 256-bit maximum, which has 78 digits.
+constexpr std::size_t maximum_leading_zeros = 40;
+constexpr std::size_t maximum_text_digits = 90;
+constexpr std::size_t text_capacity = maximum_leading_zeros + maximum_text_digits;
+
+// Random-digit texts for the searches have from 20 digits (65 bits or more)
+// up to 49 digits, which reaches just past text_search_maximum_bits.
+constexpr std::size_t search_text_shortest = 20;
+constexpr std::size_t search_text_longest = 49;
+
 // ### Pseudo-Random Inputs ###
 
 /// The splitmix64 generator: returns the next value and advances the state.
@@ -312,6 +512,99 @@ std::size_t make_input(std::uint64_t& state, std::uint8_t* buffer) {
         for (std::size_t index = 0; index < value_byte_count; ++index) {
             buffer[size++] = static_cast<std::uint8_t>(value >> (8 * index));
         }
+    }
+    return size;
+}
+
+/// Appends count pseudo-random decimal digits to buffer. The first digit is
+/// not 0, so the text has exactly count significant digits.
+void append_random_digits(std::uint64_t& state, std::uint8_t* buffer, std::size_t& size, std::size_t count) {
+    for (std::size_t index = 0; index < count; ++index) {
+        const std::uint64_t digit = index == 0 ? 1 + next_random(state) % 9 : next_random(state) % 10;
+        buffer[size++] = static_cast<std::uint8_t>('0' + digit);
+    }
+}
+
+/// Appends the decimal text of a value to buffer.
+void append_text(const std::string& text, std::uint8_t* buffer, std::size_t& size) {
+    for (const char character : text) {
+        buffer[size++] = static_cast<std::uint8_t>(character);
+    }
+}
+
+/// Fills buffer with one decimal text input and returns its size in bytes.
+/// The texts cover 64-bit values, values just above 2^64, values with up to
+/// 160 bits, values next to the 256-bit maximum, longer values, and texts
+/// with a character that is not a digit.
+std::size_t make_text_input(std::uint64_t& state, std::uint8_t* buffer) {
+    std::size_t size = 0;
+    // One text in four starts with leading zeros.
+    if (next_random(state) % 4 == 0) {
+        const std::size_t zeros = static_cast<std::size_t>(next_random(state) % (maximum_leading_zeros + 1));
+        for (std::size_t index = 0; index < zeros; ++index) {
+            buffer[size++] = '0';
+        }
+    }
+
+    // The kinds are picked from 16 slots. A random-digit value for the
+    // searches costs about 20 milliseconds, many times more than any other
+    // kind, so it gets one slot only.
+    switch (next_random(state) % 16) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+        append_text(std::to_string(make_value(state)), buffer, size);
+        break;
+    case 6:
+    case 7:
+        // 2^64 + 1 to 2^64 + 4,096, where the library changes from 64-bit to big-integer arithmetic.
+        append_text(BigInteger(UINT64_MAX).plus(1 + next_random(state) % 4096).to_decimal(), buffer, size);
+        break;
+    case 8: {
+        const std::uint64_t span = search_text_longest - search_text_shortest + 1;
+        const std::size_t digits = search_text_shortest + static_cast<std::size_t>(next_random(state) % span);
+        append_random_digits(state, buffer, size, digits);
+        break;
+    }
+    case 9:
+    case 10: {
+        // Values next to 2^256, the largest size the text check accepts.
+        const BigInteger power = BigInteger::power_of_two(text_maximum_bits);
+        const std::uint64_t offset = next_random(state) % 1000;
+        const BigInteger value = next_random(state) % 2 == 0 ? power.minus(1 + offset) : power.plus(offset);
+        append_text(value.to_decimal(), buffer, size);
+        break;
+    }
+    case 11:
+    case 12: {
+        const std::uint64_t span = maximum_text_digits - search_text_longest;
+        const std::size_t digits = search_text_longest + 1 + static_cast<std::size_t>(next_random(state) % span);
+        append_random_digits(state, buffer, size, digits);
+        break;
+    }
+    case 13:
+    case 14: {
+        // A short number with one byte replaced by a byte that is not a digit.
+        const std::size_t start = size;
+        append_random_digits(state, buffer, size, 1 + static_cast<std::size_t>(next_random(state) % 30));
+        std::uint8_t byte = static_cast<std::uint8_t>(next_random(state));
+        if (byte >= '0' && byte <= '9') {
+            byte = 'x';
+        }
+        buffer[start + static_cast<std::size_t>(next_random(state) % (size - start))] = byte;
+        break;
+    }
+    default: {
+        // Up to 20 random bytes, possibly none.
+        const std::size_t count = static_cast<std::size_t>(next_random(state) % 21);
+        for (std::size_t index = 0; index < count; ++index) {
+            buffer[size++] = static_cast<std::uint8_t>(next_random(state));
+        }
+        break;
+    }
     }
     return size;
 }
@@ -359,16 +652,29 @@ int main(int argument_count, char** arguments) {
     // ### Run The Checks ###
     std::uint64_t state = random_seed;
     std::uint8_t buffer[input_capacity];
+    std::uint8_t text_buffer[text_capacity];
+    std::uint64_t text_input_count = 0;
     for (std::uint64_t index = 0; index < input_count; ++index) {
-        const std::size_t size = make_input(state, buffer);
-        check_one_input(buffer, size);
+        if (next_random(state) % text_input_interval == 0) {
+            const std::size_t size = make_text_input(state, text_buffer);
+            check_one_input(text_buffer, size);
+            ++text_input_count;
+        } else {
+            const std::size_t size = make_input(state, buffer);
+            check_one_input(buffer, size);
+        }
     }
 
     // ### Report ###
     if (input_count == 1) {
-        std::printf("Every check passed for 1 pseudo-random input.\n");
+        std::printf("Every check passed for 1 pseudo-random input");
     } else {
-        std::printf("Every check passed for %" PRIu64 " pseudo-random inputs.\n", input_count);
+        std::printf("Every check passed for %" PRIu64 " pseudo-random inputs", input_count);
+    }
+    if (text_input_count == 1) {
+        std::printf(", of which 1 was decimal text.\n");
+    } else {
+        std::printf(", of which %" PRIu64 " were decimal text.\n", text_input_count);
     }
     return 0;
 }

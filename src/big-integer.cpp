@@ -58,9 +58,19 @@ void remove_leading_zeros(std::vector<Word>& words) noexcept {
     }
 }
 
+/// A count written with commas between groups of three digits, such as
+/// "4,096", to match the way numbers appear in the rest of the messages.
+std::string with_commas(std::size_t count) {
+    std::string digits = std::to_string(count);
+    for (std::size_t position = digits.size(); position > 3; position -= 3) {
+        digits.insert(position - 3, 1, ',');
+    }
+    return digits;
+}
+
 [[noreturn]] void throw_too_large(std::size_t bits, std::size_t maximum_bits) {
-    throw std::length_error("The number has " + std::to_string(bits) + " bits, which is more than the maximum of " +
-                            std::to_string(maximum_bits) + " bits. Use a smaller number.");
+    throw std::length_error("The number has " + with_commas(bits) + " bits, which is more than the maximum of " +
+                            with_commas(maximum_bits) + " bits. Use a smaller number.");
 }
 
 /// words = words * factor + addend, with factor and addend below 2^64.
@@ -137,8 +147,8 @@ BigInteger BigInteger::from_decimal(std::string_view text, std::size_t maximum_b
     }
     const std::string_view digits = text.substr(first_digit);
     if (digits.size() > maximum_digits_for_bits(maximum_bits)) {
-        throw std::length_error("The number has " + std::to_string(digits.size()) +
-                                " digits, which is more than a number of at most " + std::to_string(maximum_bits) +
+        throw std::length_error("The number has " + with_commas(digits.size()) +
+                                " digits, which is more than a number of at most " + with_commas(maximum_bits) +
                                 " bits can have. Use a smaller number.");
     }
 
@@ -174,7 +184,10 @@ BigInteger BigInteger::from_decimal(std::string_view text, std::size_t maximum_b
 
 BigInteger BigInteger::power_of_two(std::size_t exponent) {
     if (exponent >= maximum_big_integer_bits) {
-        throw_too_large(exponent + 1, maximum_big_integer_bits);
+        // The exponent is not echoed back, because adding 1 to it to count
+        // the bits could overflow.
+        throw std::length_error("A power of two with that exponent has more than 4,096 bits. Use an exponent "
+                                "below 4,096.");
     }
     std::vector<Word> words(exponent / 64 + 1, 0);
     words.back() = Word{1} << (exponent % 64);

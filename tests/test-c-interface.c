@@ -3,10 +3,11 @@ This file is part of Prime Capacitor
 test-c-interface.c
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Tests the C interface from a program written in C99, which also
          proves that the public header is valid C: every function, every
-         status value, the version text, and the handling of null pointers.
+         status value, the version text, the handling of null pointers, and
+         the functions for large numbers written in decimal.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -57,8 +58,35 @@ static void check_equal(uint64_t actual, uint64_t expected, const char *expressi
     }
 }
 
+/*
+ * Counts one check and prints the input and both numbers when they differ.
+ * A long input is shortened in the message.
+ */
+static void check_equal_for(const char *input, uint64_t actual, uint64_t expected, const char *expression,
+                            const char *file, int line) {
+    ++check_count;
+    if (actual != expected) {
+        ++failure_count;
+        fprintf(stderr, "%s:%d: Check failed for input \"%.60s%s\": %s gave %" PRIu64 ", but the expected value is %" PRIu64 ".\n",
+                file, line, input, strlen(input) > 60 ? "..." : "", expression, actual, expected);
+    }
+}
+
+/* Counts one check and prints both texts when they differ. */
+static void check_text(const char *actual, const char *expected, const char *expression, const char *file, int line) {
+    ++check_count;
+    if (strcmp(actual, expected) != 0) {
+        ++failure_count;
+        fprintf(stderr, "%s:%d: Check failed: %s gave \"%.80s\", but the expected text is \"%.80s\".\n", file, line,
+                expression, actual, expected);
+    }
+}
+
 #define CHECK(condition) check_true((condition), #condition, __FILE__, __LINE__)
 #define CHECK_EQUAL(actual, expected) check_equal((uint64_t)(actual), (uint64_t)(expected), #actual, __FILE__, __LINE__)
+#define CHECK_EQUAL_FOR(input, actual, expected) \
+    check_equal_for((input), (uint64_t)(actual), (uint64_t)(expected), #actual, __FILE__, __LINE__)
+#define CHECK_TEXT(actual, expected) check_text((actual), (expected), #actual, __FILE__, __LINE__)
 
 /* ### Known Values ### */
 
@@ -72,8 +100,36 @@ static void check_equal(uint64_t actual, uint64_t expected, const char *expressi
 #define PRIME_ABOVE_TWO_TO_32 UINT64_C(4294967311)
 #define PRIME_BELOW_TWO_TO_32 UINT64_C(4294967291)
 
-/* A status value that the library does not use. */
-#define UNKNOWN_STATUS ((pc_status)7)
+/*
+ * A status value that the library does not use. The largest status, 8, needs
+ * 4 bits, so the type can hold every value up to 15, and passing 15 is well
+ * defined in C++ as well as in C.
+ */
+#define UNKNOWN_STATUS ((pc_status)15)
+
+/* Decimal values next to 2^64, 2^127 - 1, and 2^128, for the functions for large numbers. */
+#define LARGEST_PRIME_U64_TEXT "18446744073709551557"
+#define LARGEST_U64_TEXT "18446744073709551615"
+#define TWO_TO_64_TEXT "18446744073709551616"
+#define PRIME_ABOVE_TWO_TO_64_TEXT "18446744073709551629"
+#define MERSENNE_127_TEXT "170141183460469231731687303715884105727"
+#define PRIME_BELOW_MERSENNE_127_TEXT "170141183460469231731687303715884105703"
+#define PRIME_ABOVE_MERSENNE_127_TEXT "170141183460469231731687303715884105757"
+#define PRIME_BELOW_TWO_TO_128_TEXT "340282366920938463463374607431768211297"
+#define TWO_TO_128_TEXT "340282366920938463463374607431768211456"
+#define PRIME_ABOVE_TWO_TO_128_TEXT "340282366920938463463374607431768211507"
+
+/*
+ * The output buffers are filled with this character before each call, so a
+ * check can tell whether the call wrote to them.
+ */
+#define BUFFER_MARKER '#'
+
+/* The number of decimal digits of 2^4096 and of 2^4096 - 1. */
+#define DIGITS_OF_LARGEST_POWER (PC_DECIMAL_BUFFER_SIZE - 1)
+
+typedef pc_status (*decimal_search_function)(const char *text, size_t text_length, size_t maximum_bits, char *buffer,
+                                             size_t buffer_size);
 
 typedef pc_status (*search_function)(uint64_t n, uint64_t *result);
 
@@ -97,9 +153,13 @@ static void test_status_values(void) {
     CHECK_EQUAL(PC_LIMIT_TOO_LARGE, 3);
     CHECK_EQUAL(PC_OUT_OF_MEMORY, 4);
     CHECK_EQUAL(PC_INTERNAL_ERROR, 5);
+    CHECK_EQUAL(PC_INVALID_NUMBER, 6);
+    CHECK_EQUAL(PC_NUMBER_TOO_LARGE, 7);
+    CHECK_EQUAL(PC_BUFFER_TOO_SMALL, 8);
 
-    const pc_status statuses[] = {PC_OK,           PC_NO_RESULT,      PC_INVALID_ARGUMENT, PC_LIMIT_TOO_LARGE,
-                                  PC_OUT_OF_MEMORY, PC_INTERNAL_ERROR, UNKNOWN_STATUS};
+    const pc_status statuses[] = {PC_OK,             PC_NO_RESULT,        PC_INVALID_ARGUMENT, PC_LIMIT_TOO_LARGE,
+                                  PC_OUT_OF_MEMORY,  PC_INTERNAL_ERROR,   PC_INVALID_NUMBER,   PC_NUMBER_TOO_LARGE,
+                                  PC_BUFFER_TOO_SMALL, UNKNOWN_STATUS};
     const size_t status_count = sizeof(statuses) / sizeof(statuses[0]);
     for (size_t i = 0; i < status_count; ++i) {
         const char *message = pc_status_message(statuses[i]);
@@ -266,6 +326,272 @@ static void test_table(void) {
     }
 }
 
+/* ### Large Numbers In Decimal ### */
+
+static void fill_buffer(char *buffer, size_t size) {
+    memset(buffer, BUFFER_MARKER, size);
+}
+
+/* True when no character of the buffer was changed since fill_buffer. */
+static bool buffer_is_untouched(const char *buffer, size_t size) {
+    for (size_t i = 0; i < size; ++i) {
+        if (buffer[i] != BUFFER_MARKER) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * Writes 2^exponent in decimal into text, which holds capacity characters,
+ * and returns the number of digits, or 0 when they do not fit. The digits are
+ * found by doubling 1 exponent times, lowest digit first, and then reversed.
+ */
+static size_t write_power_of_two(unsigned exponent, char *text, size_t capacity) {
+    size_t length = 1;
+    text[0] = 1;
+    for (unsigned step = 0; step < exponent; ++step) {
+        int carry = 0;
+        for (size_t i = 0; i < length; ++i) {
+            const int doubled = text[i] * 2 + carry;
+            text[i] = (char)(doubled % 10);
+            carry = doubled / 10;
+        }
+        if (carry != 0) {
+            if (length + 1 >= capacity) {
+                return 0;
+            }
+            text[length++] = (char)carry;
+        }
+    }
+    for (size_t i = 0; i < length / 2; ++i) {
+        const char swapped = text[i];
+        text[i] = text[length - 1 - i];
+        text[length - 1 - i] = swapped;
+    }
+    for (size_t i = 0; i < length; ++i) {
+        text[i] = (char)('0' + text[i]);
+    }
+    text[length] = '\0';
+    return length;
+}
+
+/* pc_is_prime_decimal must return PC_OK and the expected answer. */
+static void expect_decimal_is_prime(const char *text, size_t text_length, bool expected) {
+    bool result = !expected;
+    CHECK_EQUAL_FOR(text, pc_is_prime_decimal(text, text_length, PC_BIG_INTEGER_MAX_BITS, &result), PC_OK);
+    CHECK_EQUAL_FOR(text, result, expected);
+}
+
+/* pc_is_prime_decimal must return the expected status and leave the result alone. */
+static void expect_is_prime_status(const char *text, size_t text_length, size_t maximum_bits, pc_status expected) {
+    const char *label = text != NULL ? text : "(null)";
+    bool result = true;
+    CHECK_EQUAL_FOR(label, pc_is_prime_decimal(text, text_length, maximum_bits, &result), expected);
+    CHECK_EQUAL_FOR(label, result, true);
+    result = false;
+    CHECK_EQUAL_FOR(label, pc_is_prime_decimal(text, text_length, maximum_bits, &result), expected);
+    CHECK_EQUAL_FOR(label, result, false);
+}
+
+/*
+ * A search that has a result must return PC_OK and write exactly the expected
+ * text. The buffer is given with exactly the room the result needs, and the
+ * characters after it must stay unchanged.
+ */
+static void expect_decimal_found(decimal_search_function search, const char *text, size_t text_length,
+                                 const char *expected) {
+    char buffer[PC_DECIMAL_BUFFER_SIZE + 8];
+    const size_t needed = strlen(expected) + 1;
+    fill_buffer(buffer, sizeof(buffer));
+    CHECK_EQUAL_FOR(text, search(text, text_length, PC_BIG_INTEGER_MAX_BITS, buffer, needed), PC_OK);
+    buffer[sizeof(buffer) - 1] = '\0';
+    CHECK_TEXT(buffer, expected);
+    CHECK(buffer_is_untouched(buffer + needed, sizeof(buffer) - 1 - needed));
+}
+
+/* A search that fails must return the expected status and leave the whole buffer unchanged. */
+static void expect_decimal_status(decimal_search_function search, const char *text, size_t text_length,
+                                  size_t maximum_bits, size_t buffer_size, pc_status expected) {
+    const char *label = text != NULL ? text : "(null)";
+    char buffer[PC_DECIMAL_BUFFER_SIZE];
+    fill_buffer(buffer, sizeof(buffer));
+    CHECK_EQUAL_FOR(label, search(text, text_length, maximum_bits, buffer, buffer_size), expected);
+    CHECK(buffer_is_untouched(buffer, sizeof(buffer)));
+}
+
+static void test_decimal_is_prime(void) {
+    static const char *const primes[] = {"2", "3", "97", "0000097", LARGEST_PRIME_U64_TEXT, PRIME_ABOVE_TWO_TO_64_TEXT,
+                                         MERSENNE_127_TEXT, PRIME_BELOW_TWO_TO_128_TEXT, PRIME_ABOVE_TWO_TO_128_TEXT};
+    /* The last one is a strong pseudoprime to every prime base up to 41. */
+    static const char *const composites[] = {"0", "1", "4", "91", "000", LARGEST_U64_TEXT, TWO_TO_64_TEXT,
+                                             TWO_TO_128_TEXT, "3317044064679887385961981"};
+    for (size_t i = 0; i < sizeof(primes) / sizeof(primes[0]); ++i) {
+        expect_decimal_is_prime(primes[i], strlen(primes[i]), true);
+    }
+    for (size_t i = 0; i < sizeof(composites) / sizeof(composites[0]); ++i) {
+        expect_decimal_is_prime(composites[i], strlen(composites[i]), false);
+    }
+
+    /* Only text_length characters are read, and no closing null character is needed. */
+    expect_decimal_is_prime("1009abc", 4, true);
+    expect_decimal_is_prime("1009", 3, false);
+    static const char digits_without_null[3] = {'1', '0', '1'};
+    bool result = false;
+    CHECK_EQUAL(pc_is_prime_decimal(digits_without_null, sizeof(digits_without_null), PC_BIG_INTEGER_MAX_BITS, &result),
+                PC_OK);
+    CHECK(result);
+}
+
+static void test_decimal_searches(void) {
+    expect_decimal_found(pc_next_prime_decimal, "0", 1, "2");
+    expect_decimal_found(pc_next_prime_decimal, "1", 1, "2");
+    expect_decimal_found(pc_next_prime_decimal, "2", 1, "3");
+    /* The searches are strict: the next prime after 7 is 11. */
+    expect_decimal_found(pc_next_prime_decimal, "7", 1, "11");
+    expect_decimal_found(pc_next_prime_decimal, "0007", 4, "11");
+    /* The next prime after the largest 64-bit prime is above 2^64. */
+    expect_decimal_found(pc_next_prime_decimal, LARGEST_PRIME_U64_TEXT, strlen(LARGEST_PRIME_U64_TEXT),
+                         PRIME_ABOVE_TWO_TO_64_TEXT);
+    expect_decimal_found(pc_next_prime_decimal, LARGEST_U64_TEXT, strlen(LARGEST_U64_TEXT), PRIME_ABOVE_TWO_TO_64_TEXT);
+    expect_decimal_found(pc_next_prime_decimal, TWO_TO_64_TEXT, strlen(TWO_TO_64_TEXT), PRIME_ABOVE_TWO_TO_64_TEXT);
+    expect_decimal_found(pc_next_prime_decimal, MERSENNE_127_TEXT, strlen(MERSENNE_127_TEXT),
+                         PRIME_ABOVE_MERSENNE_127_TEXT);
+    /* This search passes 2^128, where the number gains a word. */
+    expect_decimal_found(pc_next_prime_decimal, PRIME_BELOW_TWO_TO_128_TEXT, strlen(PRIME_BELOW_TWO_TO_128_TEXT),
+                         PRIME_ABOVE_TWO_TO_128_TEXT);
+    /* The maximum applies to the input only, so the result may be larger. */
+    char buffer[PC_DECIMAL_BUFFER_SIZE];
+    CHECK_EQUAL(pc_next_prime_decimal("255", 3, 8, buffer, sizeof(buffer)), PC_OK);
+    CHECK_TEXT(buffer, "257");
+
+    expect_decimal_found(pc_prev_prime_decimal, "3", 1, "2");
+    expect_decimal_found(pc_prev_prime_decimal, "7", 1, "5");
+    expect_decimal_found(pc_prev_prime_decimal, PRIME_ABOVE_TWO_TO_64_TEXT, strlen(PRIME_ABOVE_TWO_TO_64_TEXT),
+                         LARGEST_PRIME_U64_TEXT);
+    expect_decimal_found(pc_prev_prime_decimal, TWO_TO_64_TEXT, strlen(TWO_TO_64_TEXT), LARGEST_PRIME_U64_TEXT);
+    expect_decimal_found(pc_prev_prime_decimal, MERSENNE_127_TEXT, strlen(MERSENNE_127_TEXT),
+                         PRIME_BELOW_MERSENNE_127_TEXT);
+    expect_decimal_found(pc_prev_prime_decimal, PRIME_ABOVE_TWO_TO_128_TEXT, strlen(PRIME_ABOVE_TWO_TO_128_TEXT),
+                         PRIME_BELOW_TWO_TO_128_TEXT);
+    expect_decimal_found(pc_prev_prime_decimal, TWO_TO_128_TEXT, strlen(TWO_TO_128_TEXT), PRIME_BELOW_TWO_TO_128_TEXT);
+
+    /* Only text_length characters are read. */
+    expect_decimal_found(pc_next_prime_decimal, "79999", 2, "83");
+    expect_decimal_found(pc_prev_prime_decimal, "79999", 2, "73");
+
+    /* No prime lies below 2. */
+    expect_decimal_status(pc_prev_prime_decimal, "2", 1, PC_BIG_INTEGER_MAX_BITS, PC_DECIMAL_BUFFER_SIZE, PC_NO_RESULT);
+    expect_decimal_status(pc_prev_prime_decimal, "1", 1, PC_BIG_INTEGER_MAX_BITS, PC_DECIMAL_BUFFER_SIZE, PC_NO_RESULT);
+    expect_decimal_status(pc_prev_prime_decimal, "0", 1, PC_BIG_INTEGER_MAX_BITS, PC_DECIMAL_BUFFER_SIZE, PC_NO_RESULT);
+    expect_decimal_status(pc_prev_prime_decimal, "00002", 5, PC_BIG_INTEGER_MAX_BITS, PC_DECIMAL_BUFFER_SIZE,
+                          PC_NO_RESULT);
+}
+
+static void test_decimal_errors(void) {
+    static const decimal_search_function searches[] = {pc_next_prime_decimal, pc_prev_prime_decimal};
+    const size_t search_count = sizeof(searches) / sizeof(searches[0]);
+    static const size_t invalid_maximums[] = {0, PC_BIG_INTEGER_MAX_BITS + 1, SIZE_MAX};
+    const size_t maximum_count = sizeof(invalid_maximums) / sizeof(invalid_maximums[0]);
+    static const char *const malformed[] = {"12a", "-5", "+5", " 5", "5 ", "1,000", "0x10", "\xEF\xBC\x95"};
+    const size_t malformed_count = sizeof(malformed) / sizeof(malformed[0]);
+    char buffer[PC_DECIMAL_BUFFER_SIZE];
+
+    /* ### Null Pointers And Maximums Outside 1 To 4,096 ### */
+    expect_is_prime_status(NULL, 1, PC_BIG_INTEGER_MAX_BITS, PC_INVALID_ARGUMENT);
+    expect_is_prime_status(NULL, 0, PC_BIG_INTEGER_MAX_BITS, PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_is_prime_decimal("5", 1, PC_BIG_INTEGER_MAX_BITS, NULL), PC_INVALID_ARGUMENT);
+    for (size_t m = 0; m < maximum_count; ++m) {
+        expect_is_prime_status("5", 1, invalid_maximums[m], PC_INVALID_ARGUMENT);
+    }
+    for (size_t s = 0; s < search_count; ++s) {
+        expect_decimal_status(searches[s], NULL, 1, PC_BIG_INTEGER_MAX_BITS, PC_DECIMAL_BUFFER_SIZE, PC_INVALID_ARGUMENT);
+        CHECK_EQUAL(searches[s]("5", 1, PC_BIG_INTEGER_MAX_BITS, NULL, PC_DECIMAL_BUFFER_SIZE), PC_INVALID_ARGUMENT);
+        CHECK_EQUAL(searches[s]("5", 1, PC_BIG_INTEGER_MAX_BITS, NULL, 0), PC_INVALID_ARGUMENT);
+        for (size_t m = 0; m < maximum_count; ++m) {
+            expect_decimal_status(searches[s], "5", 1, invalid_maximums[m], PC_DECIMAL_BUFFER_SIZE, PC_INVALID_ARGUMENT);
+        }
+    }
+
+    /* ### Text That Is Not A Decimal Integer ### */
+    expect_is_prime_status("", 0, PC_BIG_INTEGER_MAX_BITS, PC_INVALID_NUMBER);
+    expect_is_prime_status("12\0" "3", 4, PC_BIG_INTEGER_MAX_BITS, PC_INVALID_NUMBER);
+    for (size_t i = 0; i < malformed_count; ++i) {
+        expect_is_prime_status(malformed[i], strlen(malformed[i]), PC_BIG_INTEGER_MAX_BITS, PC_INVALID_NUMBER);
+        for (size_t s = 0; s < search_count; ++s) {
+            expect_decimal_status(searches[s], malformed[i], strlen(malformed[i]), PC_BIG_INTEGER_MAX_BITS,
+                                  PC_DECIMAL_BUFFER_SIZE, PC_INVALID_NUMBER);
+        }
+    }
+
+    /* ### Numbers Above The Caller's Maximum ### */
+    bool result = false;
+    CHECK_EQUAL(pc_is_prime_decimal("255", 3, 8, &result), PC_OK);
+    CHECK(!result);
+    expect_is_prime_status("256", 3, 8, PC_NUMBER_TOO_LARGE);
+    expect_is_prime_status(TWO_TO_64_TEXT, strlen(TWO_TO_64_TEXT), 64, PC_NUMBER_TOO_LARGE);
+    result = true;
+    CHECK_EQUAL(pc_is_prime_decimal(TWO_TO_64_TEXT, strlen(TWO_TO_64_TEXT), 65, &result), PC_OK);
+    CHECK(!result);
+    for (size_t s = 0; s < search_count; ++s) {
+        expect_decimal_status(searches[s], "256", 3, 8, PC_DECIMAL_BUFFER_SIZE, PC_NUMBER_TOO_LARGE);
+        expect_decimal_status(searches[s], TWO_TO_64_TEXT, strlen(TWO_TO_64_TEXT), 64, PC_DECIMAL_BUFFER_SIZE,
+                              PC_NUMBER_TOO_LARGE);
+    }
+
+    /* ### Buffers Without Room For The Result ### */
+    /* The result needs one character more than its digits, for the closing null character. */
+    expect_decimal_status(pc_next_prime_decimal, "7", 1, PC_BIG_INTEGER_MAX_BITS, 2, PC_BUFFER_TOO_SMALL);
+    expect_decimal_status(pc_next_prime_decimal, "7", 1, PC_BIG_INTEGER_MAX_BITS, 0, PC_BUFFER_TOO_SMALL);
+    expect_decimal_status(pc_prev_prime_decimal, "7", 1, PC_BIG_INTEGER_MAX_BITS, 1, PC_BUFFER_TOO_SMALL);
+    expect_decimal_status(pc_next_prime_decimal, TWO_TO_64_TEXT, strlen(TWO_TO_64_TEXT), PC_BIG_INTEGER_MAX_BITS,
+                          strlen(PRIME_ABOVE_TWO_TO_64_TEXT), PC_BUFFER_TOO_SMALL);
+    expect_decimal_status(pc_prev_prime_decimal, TWO_TO_64_TEXT, strlen(TWO_TO_64_TEXT), PC_BIG_INTEGER_MAX_BITS,
+                          strlen(LARGEST_PRIME_U64_TEXT), PC_BUFFER_TOO_SMALL);
+    /* With exactly enough room the same calls succeed. */
+    CHECK_EQUAL(pc_next_prime_decimal("7", 1, PC_BIG_INTEGER_MAX_BITS, buffer, 3), PC_OK);
+    CHECK_TEXT(buffer, "11");
+    CHECK_EQUAL(pc_prev_prime_decimal("7", 1, PC_BIG_INTEGER_MAX_BITS, buffer, 2), PC_OK);
+    CHECK_TEXT(buffer, "5");
+}
+
+static void test_decimal_largest_numbers(void) {
+    char largest[PC_DECIMAL_BUFFER_SIZE + 1];
+    char power[PC_DECIMAL_BUFFER_SIZE + 1];
+    const size_t length = write_power_of_two(PC_BIG_INTEGER_MAX_BITS, power, sizeof(power));
+    CHECK_EQUAL(length, DIGITS_OF_LARGEST_POWER);
+    if (length != DIGITS_OF_LARGEST_POWER) {
+        return;
+    }
+    /* 2^4096 ends in the digit 6, so 2^4096 - 1 ends in 5 and 2^4096 - 3 in 3. */
+    CHECK(power[length - 1] == '6');
+    memcpy(largest, power, sizeof(power));
+    largest[length - 1] = '5';
+
+    /* 2^4096 - 1 is divisible by 3, so it is composite and the test is quick. */
+    expect_decimal_is_prime(largest, length, false);
+    expect_is_prime_status(largest, length, PC_BIG_INTEGER_MAX_BITS - 1, PC_NUMBER_TOO_LARGE);
+    expect_is_prime_status(power, length, PC_BIG_INTEGER_MAX_BITS, PC_NUMBER_TOO_LARGE);
+
+    /* Leading zeros do not count toward the size, so the text may be longer than a result buffer. */
+    char padded[PC_DECIMAL_BUFFER_SIZE + 101];
+    memset(padded, '0', 100);
+    memcpy(padded + 100, largest, length + 1);
+    expect_decimal_is_prime(padded, length + 100, false);
+
+    /* Every prime above these two numbers has more than 4,096 bits. */
+    expect_decimal_status(pc_next_prime_decimal, largest, length, PC_BIG_INTEGER_MAX_BITS, PC_DECIMAL_BUFFER_SIZE,
+                          PC_NUMBER_TOO_LARGE);
+    largest[length - 1] = '3';
+    expect_decimal_status(pc_next_prime_decimal, largest, length, PC_BIG_INTEGER_MAX_BITS, PC_DECIMAL_BUFFER_SIZE,
+                          PC_NUMBER_TOO_LARGE);
+}
+
+static void test_decimal_constants(void) {
+    CHECK_EQUAL(PC_BIG_INTEGER_MAX_BITS, 4096);
+    CHECK_EQUAL(PC_DECIMAL_BUFFER_SIZE, 1235);
+}
+
 int main(void) {
     test_version();
     test_status_values();
@@ -275,6 +601,11 @@ int main(void) {
     test_previous_prime(pc_prev_prime_u64);
     test_previous_prime(pc_prev_prime_strict_u64);
     test_table();
+    test_decimal_constants();
+    test_decimal_is_prime();
+    test_decimal_searches();
+    test_decimal_errors();
+    test_decimal_largest_numbers();
 
     if (failure_count != 0) {
         fprintf(stderr, "test-c-interface: %lu of %lu checks failed. Read the messages above to find the first one.\n",
