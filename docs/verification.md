@@ -271,10 +271,10 @@ With a larger prime table whose limit is 2^32, measured with GCC 13.3 on
 - No test of a table at the maximum limit of 2^40, which needs about 36.7 GB of
   memory.
 - No test that forces the out-of-memory and internal-error paths.
-- No build for a big-endian computer. The 32-bit job in continuous
-  integration has not run yet. On 2026-11-29 every source file compiled for
-  32-bit x86 with GCC and Clang, with warnings treated as errors, but the
-  32-bit programs could not be linked or run on the computer used.
+- No build for a big-endian computer. Continuous integration builds and
+  tests a 32-bit x86 program with GCC only. Clang compiled every source file
+  for 32-bit x86 with warnings treated as errors, but no 32-bit Clang program
+  has been linked or run.
 - No continuous integration job builds with `PRIME_CAPACITOR_NO_IFMA` alone.
   On a runner with IFMA, most tests send the later groups of bases to the IFMA
   kernels. The MULX, ADCX, and ADOX loop still runs base 2, the check of the
