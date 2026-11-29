@@ -17,8 +17,10 @@ covers the design, the evidence behind each answer, the milestones, and the
 decisions still open. It is for the people who will build and review the library.
 The [roadmap](roadmap.md) describes the other three work areas.
 
-> **Planned:** nothing described on this page is built yet. The measurements near
-> the end come from scratch programs that are not in the repository.
+> **Status:** version 0.1 of the C++ library is built. It covers inputs below 2^64,
+> which is milestones 2 to 4 for C++. Everything about big integers and about the
+> other languages is still planned. The section "Version 0.1" near the end lists
+> what exists.
 
 ### Goals
 
@@ -166,19 +168,21 @@ Big-integer support comes after the 64-bit work is finished and verified.
 | R | Proposed as a wrapper around the C++ core | Up to 2^53 as ordinary numbers | R has no built-in 64-bit integer type. Open decision 5 covers larger inputs. |
 | Lua | Proposed for standard Lua 5.3 or later | Up to 2^63 - 1 | Lua integers are signed 64-bit values. Open decision 5 covers the choice between pure Lua and a C module. |
 
-#### Draft C interface
+#### C interface
 
-This sketch shows the shape of the interface. It is not final.
+Version 0.1 has these functions for the three operations. The searches return a
+status instead of true or false, so that a caller can tell "no result" apart from
+a null pointer and from an internal error. The [usage page](usage.md) lists the
+rest of the interface.
 
 ```c
-/* Draft interface for Prime Capacitor; signatures remain provisional. */
 bool pc_is_prime_u64(uint64_t n);
 
-/* Returns false when no prime above n fits in 64 bits. */
-bool pc_next_prime_u64(uint64_t n, uint64_t *result);
+/* Returns PC_NO_RESULT when no prime above n fits in 64 bits. */
+pc_status pc_next_prime_u64(uint64_t n, uint64_t *result);
 
-/* Returns false when there is no prime below n. */
-bool pc_prev_prime_u64(uint64_t n, uint64_t *result);
+/* Returns PC_NO_RESULT when there is no prime below n. */
+pc_status pc_prev_prime_u64(uint64_t n, uint64_t *result);
 ```
 
 ### Verification
@@ -213,31 +217,12 @@ Each item below becomes an automated test.
 - The core has no required dependencies. Any optional dependency is reviewed for
   maintenance status and known vulnerabilities before it is added.
 
-### Preliminary measurements
+### Measurements
 
-These numbers come from scratch C++ programs built with `g++ -O2` and run on one
-shared processor core. They show rough sizes only. Times are in nanoseconds (ns)
-or microseconds.
-
-| Operation | Time per call |
-|---|---|
-| Is prime, table lookup, inputs below 10^6 | 4 ns |
-| Is prime, table lookup, inputs below 2^32 | 13 ns |
-| Is prime, fixed-base test, random inputs below 2^32 | 68 ns |
-| Is prime, fixed-base test, primes below 2^32 | About 800 ns |
-| Is prime, fixed-base test, random odd 64-bit inputs | 159 ns |
-| Is prime, fixed-base test, primes just below 2^64 | 1.7 microseconds |
-| Is prime, bounded-base test, primes just below 2^64 | 126 microseconds |
-| Next prime, table scan, inputs below 2^32 | 48 ns |
-| Next prime, fixed-base test, inputs below 2^32 | 1.3 microseconds |
-| Next prime, fixed-base test, random 64-bit inputs | 3.2 microseconds |
-
-- The table lookup times are averages over a batch. A single lookup in a large
-  table that is not in the processor cache will be slower.
-- Building the table for a limit of 2^32 took about 10 seconds.
-- The table and the fixed-base test agreed on 5,000,000 random inputs below 2^32.
-- The fixed-base and bounded-base tests agreed on 300,000 random odd 64-bit inputs
-  and on 20,000 primes just below 2^64.
+The early measurements that were on this page came from scratch programs. They
+are replaced by the benchmark program in the repository. The
+[verification and benchmarks page](verification.md) has the current numbers and
+the command that repeats them.
 
 ### Milestones
 
@@ -265,6 +250,25 @@ or microseconds.
 7. **Packages and wrappers.** Publish packages for PyPI, npm, and crates.io, add
    the R and Lua versions, and write a usage page. Done when a new user can
    install each package and run the three operations by following the usage page.
+
+### Version 0.1
+
+Version 0.1 is the C++ core for inputs below 2^64.
+
+| Milestone | Status in version 0.1 |
+|---|---|
+| 1. Reference implementation | Not started. It will live in its own repository. Until then, the script `tools/generate-test-vectors.py` produces the test vectors. It is independent of the C++ code and covers inputs below 2^64 only. |
+| 2. C++ core for inputs below 2^64 | Done. The tests pass with GCC, Clang, the Microsoft compiler, and Apple Clang, and with sanitizers on GCC and Clang. |
+| 3. Prime table and benchmarks | Done. |
+| 4. Full verification | Done. The [verification page](verification.md) lists the runs. |
+| 5 to 7 | Not started. |
+
+The other language versions will be separate repositories that reuse
+[the test vectors](datasets.md).
+
+Version 0.1 follows the recommendation for open decisions 1, 2, 3, and 6. The
+owner can still change them. Changing decision 1 would change the expected
+results in the test vectors.
 
 ### Open decisions
 
@@ -299,12 +303,17 @@ Each item gives a recommendation. The project owner makes the final choice.
 ### Conclusion
 
 You now have the design, the evidence each answer rests on, and the order of the
-work. The next step is milestone 1. Settle open decision 1 first, because it
-changes the expected results in the test vectors.
+work. Version 0.1 covers the C++ core for inputs below 2^64. The next steps are
+the reference implementation and the other language versions, and then big
+integers.
 
 ### Additional resources
 
 - [Roadmap](roadmap.md)
+- [Usage of the C++ library](usage.md)
+- [Architecture of the C++ library](architecture.md)
+- [Verification and benchmarks](verification.md)
+- [Datasets](datasets.md)
 - [Documentation index](README.md)
 - [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8):
   Bach's 1990 paper with the `2 * ln(n)^2` bound.

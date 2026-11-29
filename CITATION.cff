@@ -15,6 +15,7 @@ cff-version: 1.2.0
 message: "If you find this repository, code or paper useful for your research, please cite it. Prime Capacitor is licensed under the GNU General Public License v3.0 or later. Copyright © 2026 Gabriel Mongefranco (https://gabriel.mongefranco.com)."
 type: software
 title: "Prime Capacitor"
+version: "0.1.0"
 abstract: "Prime Capacitor explores fast, exact primality testing, searches for neighboring primes, and compact storage of prime numbers."
 url: "https://github.com/gabrielmongefranco/prime-capacitor" # project website or repository URL
 repository-code: "https://github.com/gabrielmongefranco/prime-capacitor"

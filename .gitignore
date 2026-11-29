@@ -59,3 +59,9 @@ CHATGPT.md
 *.cache
 __pycache__/
 .venv/
+
+# Ignore build output
+build/
+build-*/
+cmake-build-*/
+Testing/

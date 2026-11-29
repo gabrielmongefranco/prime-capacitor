@@ -1,0 +1,10 @@
+# This file is part of Prime Capacitor.
+# Copyright © 2026 Gabriel Mongefranco.
+# Licensed under the GNU General Public License v3.0 or later.
+# See https://www.gnu.org/licenses/gpl-3.0.html and README.md.
+
+# .gitattributes - tells Git how to store line endings
+
+# The datasets are compared byte for byte with freshly generated copies, so
+# they keep the same line endings on every operating system.
+data/*.csv text eol=lf
