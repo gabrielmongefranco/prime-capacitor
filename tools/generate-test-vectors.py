@@ -95,15 +95,12 @@ EXHAUSTIVE_COMPARISON_LIMIT = 10**7
 # The strong Lucas test must accept every odd prime below this number.
 LUCAS_SELF_CHECK_LIMIT = 10**6
 
-# data/prime-tests-small.csv stores each distance as the gap between two
-# integers multiplied by this number. See docs/datasets.md.
-SMALL_DATASET_DISTANCE_UNIT = 31_557_600
+# data/prime-tests-small.csv has one row for each integer up to this value.
+# See docs/datasets.md.
 SMALL_DATASET_LAST_VALUE = 100_000
 SMALL_DATASET_HEADER = [
     "value",
     "isprime",
-    "previous-prime-distance",
-    "next-prime-distance",
 ]
 
 # Seed for the pseudo-random rows. Changing it changes the output file.
@@ -539,9 +536,8 @@ def compare_miller_rabin_with_sieve(sieve, limit):
 def read_small_dataset(path):
     """Read data/prime-tests-small.csv.
 
-    Returns a list of (value, isprime, previous prime or None, next prime),
-    with the distance columns converted back to primes. Raises InputError when
-    the file cannot be read or does not have the documented layout.
+    Returns a list of (value, isprime). Raises InputError when the file cannot
+    be read or does not have the documented layout.
     """
     entries = []
     try:
@@ -556,28 +552,13 @@ def read_small_dataset(path):
                 )
             for line_number, fields in enumerate(reader, start=2):
                 try:
-                    value_text, flag_text, previous_text, next_text = fields
-                    value = int(value_text)
-                    flag = int(flag_text)
-                    previous_distance = int(previous_text) if previous_text else None
-                    next_distance = int(next_text)
+                    value_text, flag_text = fields
+                    entries.append((int(value_text), int(flag_text)))
                 except ValueError:
                     raise InputError(
                         f"Line {line_number} of {path} is not valid. Restore the file from the "
                         "repository, or run again with --skip-dataset-check."
                     ) from None
-                distances = [next_distance] + ([] if previous_distance is None else [previous_distance])
-                if any(distance % SMALL_DATASET_DISTANCE_UNIT for distance in distances):
-                    raise InputError(
-                        f"Line {line_number} of {path} has a distance that is not a multiple of "
-                        f"{SMALL_DATASET_DISTANCE_UNIT:,}. Restore the file from the repository, "
-                        "or run again with --skip-dataset-check."
-                    )
-                previous = None
-                if previous_distance is not None:
-                    previous = value - previous_distance // SMALL_DATASET_DISTANCE_UNIT
-                following = value + next_distance // SMALL_DATASET_DISTANCE_UNIT
-                entries.append((value, flag, previous, following))
     except (OSError, UnicodeError) as error:
         raise InputError(
             f"Could not read {path} ({error}). Restore the file from the repository, "
@@ -590,7 +571,11 @@ def compare_with_small_dataset(path):
     """Check is_prime, previous_prime, and next_prime against the small dataset.
 
     The dataset must hold every integer from 0 through SMALL_DATASET_LAST_VALUE
-    once, in ascending order. Returns the number of integers compared.
+    once, in ascending order. The expected neighboring primes are worked out
+    from the flags in the file: the previous prime of a value is the last
+    flagged value before it, and the next prime is the first one after it. The
+    next prime is not checked for values after the last prime in the file.
+    Returns the number of integers compared.
     """
     entries = read_small_dataset(path)
     if [entry[0] for entry in entries] != list(range(SMALL_DATASET_LAST_VALUE + 1)):
@@ -599,10 +584,20 @@ def compare_with_small_dataset(path):
             "once, in order. Restore the file from the repository, or run again with "
             "--skip-dataset-check."
         )
-    for value, flag, previous, following in entries:
-        computed = (1 if is_prime(value) else 0, previous_prime(value), next_prime(value))
-        if computed != (flag, previous, following):
+    following = [None] * len(entries)
+    next_flagged = None
+    for value, flag in reversed(entries):
+        following[value] = next_flagged
+        if flag == 1:
+            next_flagged = value
+    last_flagged = None
+    for value, flag in entries:
+        if (1 if is_prime(value) else 0) != flag or previous_prime(value) != last_flagged:
             raise DisagreementError(f"This script and {path} disagree about {value}.")
+        if following[value] is not None and next_prime(value) != following[value]:
+            raise DisagreementError(f"This script and {path} disagree about {value}.")
+        if flag == 1:
+            last_flagged = value
     return len(entries)
 
 

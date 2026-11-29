@@ -26,7 +26,7 @@ The guides below cover the library, the project plan, and the repository documen
 - [Roadmap](roadmap.md): the four work areas, their order, and their status.
 - [Plan for the exact library](exact-library-plan.md): design, milestones, and open decisions
   for the first work area.
-- [Datasets](datasets.md): prime numbers, test results, the test vectors, and the Prime Year unit.
+- [Datasets](datasets.md): prime numbers, test results, and the test vectors.
 - [Documentation template](doc-template.md): starting structure for a knowledge base page.
 - [Skill authoring examples](skill-examples.md): optional recipes for common project types.
 

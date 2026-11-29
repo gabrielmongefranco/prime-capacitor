@@ -41,7 +41,7 @@ using OptionalNumber = std::optional<std::uint64_t>;
 // ### Test Configuration ###
 
 const char* const tests_file_name = "prime-tests-small.csv";
-const char* const tests_file_header = "value,isprime,previous-prime-distance,next-prime-distance";
+const char* const tests_file_header = "value,isprime";
 const char* const primes_file_name = "primes-small.csv";
 const char* const primes_file_header = "prime";
 
@@ -50,14 +50,16 @@ const char* const primes_file_header = "prime";
 constexpr std::size_t expected_test_row_count = 100001;
 constexpr std::size_t expected_prime_count = 9592;
 
-// The datasets store each distance as the gap multiplied by this number.
-constexpr std::uint64_t prime_year = 31557600;
+// The smallest prime above the last value in the dataset, 100,000. The file
+// cannot give the next prime for the values after its last prime.
+constexpr std::uint64_t first_prime_after_dataset = 100003;
 
 // This table limit lies inside the dataset, so searches run past the end of
 // the table that the caller asked for.
 constexpr std::uint64_t small_table_limit = 50000;
 
-/// One row of prime-tests-small.csv, with the distances turned into primes.
+/// One row of prime-tests-small.csv, with the neighboring primes worked out
+/// from the rows around it.
 struct ExpectedRow {
     std::uint64_t value = 0;
     bool is_prime = false;
@@ -77,22 +79,6 @@ struct CTable {
 
 // ### Load The Datasets ###
 
-/// Turns a distance field into a gap. A blank field gives no value.
-OptionalNumber read_gap(const std::string& text, std::size_t row_number, bool& row_is_valid) {
-    const OptionalNumber distance = test_support::read_number_field(text, true, tests_file_name, row_number, row_is_valid);
-    if (!distance) {
-        return std::nullopt;
-    }
-    if (*distance == 0 || *distance % prime_year != 0) {
-        row_is_valid = false;
-        test_support::report_failure(tests_file_name, 0, "",
-                                     "Data row " + std::to_string(row_number) + " holds the distance " + text +
-                                         ", which is not a positive multiple of 31,557,600. Restore the file from the repository.");
-        return std::nullopt;
-    }
-    return *distance / prime_year;
-}
-
 std::vector<ExpectedRow> load_expected_rows() {
     std::vector<ExpectedRow> expected_rows;
     test_support::CsvRows rows;
@@ -109,8 +95,6 @@ std::vector<ExpectedRow> load_expected_rows() {
         ExpectedRow row;
         const OptionalNumber value = test_support::read_number_field(fields[0], false, tests_file_name, row_number, row_is_valid);
         const OptionalNumber flag = test_support::read_number_field(fields[1], false, tests_file_name, row_number, row_is_valid);
-        const OptionalNumber previous_gap = read_gap(fields[2], row_number, row_is_valid);
-        const OptionalNumber next_gap = read_gap(fields[3], row_number, row_is_valid);
         if (!row_is_valid) {
             continue;
         }
@@ -120,14 +104,24 @@ std::vector<ExpectedRow> load_expected_rows() {
         CHECK_EQUAL_AT(row_number, row.value, index);
         CHECK_AT(row.value, *flag <= 1);
         row.is_prime = *flag == 1;
-        if (previous_gap) {
-            CHECK_AT(row.value, *previous_gap <= row.value);
-            row.previous_prime = row.value - *previous_gap;
-        }
-        if (next_gap) {
-            row.next_prime = row.value + *next_gap;
-        }
         expected_rows.push_back(row);
+    }
+
+    // The previous prime of a row is the last prime in the rows before it.
+    OptionalNumber last_prime;
+    for (ExpectedRow& row : expected_rows) {
+        row.previous_prime = last_prime;
+        if (row.is_prime) {
+            last_prime = row.value;
+        }
+    }
+    // The next prime of a row is the first prime in the rows after it.
+    OptionalNumber following_prime = first_prime_after_dataset;
+    for (auto row = expected_rows.rbegin(); row != expected_rows.rend(); ++row) {
+        row->next_prime = following_prime;
+        if (row->is_prime) {
+            following_prime = row->value;
+        }
     }
     return expected_rows;
 }

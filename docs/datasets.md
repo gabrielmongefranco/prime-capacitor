@@ -24,10 +24,6 @@ pass. Use the files to test primality and neighboring-prime searches.
   integer, with the following columns:
   - `value`: the integer being tested.
   - `isprime`: 1 if the integer is prime, 0 otherwise.
-  - `previous-prime-distance`: distance to the nearest strictly smaller prime.
-    Blank if no previous prime exists.
-  - `next-prime-distance`: distance to the nearest strictly larger prime,
-    including primes beyond the dataset's upper limit.
 
 ### Test vectors
 
@@ -43,9 +39,6 @@ the following columns:
   does not fit in 64 bits. A 64-bit library must report "no result" for those
   59 rows.
 - `category`: the reason the row is included.
-
-Unlike the two small datasets, this file stores primes and not distances in
-Prime Years.
 
 | Category | Rows | Contents |
 |---|---|---|
@@ -74,15 +67,6 @@ python3 tools/generate-test-vectors.py --check data/test-vectors.csv
 ```
 
 The run takes about one minute.
-
-### Prime Year
-
-A Prime Year is a fictitious unit of distance equal to 31,557,600 units, the
-number of seconds in a Julian year. Light travels one light-year in that time.
-
-Each step between consecutive integers represents one Prime Year. The distance
-columns store the integer gap multiplied by 31,557,600. For example, the distance
-from 10 to the next prime, 11, is 31,557,600.
 
 All three datasets are licensed under the
 [GNU Free Documentation License v1.3 or later](https://www.gnu.org/licenses/fdl-1.3.html).
