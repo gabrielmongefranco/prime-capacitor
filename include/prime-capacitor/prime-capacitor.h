@@ -74,6 +74,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 #define PC_TABLE_MAX_LIMIT UINT64_C(1099511627776)
 
+/* The largest x that pc_count_primes_u64 accepts: 10^14. */
+#define PC_COUNT_MAX_LIMIT UINT64_C(100000000000000)
+
+/* The largest n that pc_nth_prime_u64 accepts: the number of primes up to 10^14. */
+#define PC_NTH_PRIME_MAX_INDEX UINT64_C(3204941750802)
+
 /*
  * The largest number of bits that the functions for large numbers accept:
  * 4,096. A number of this size has up to 1,234 decimal digits.
@@ -198,6 +204,23 @@ PRIME_CAPACITOR_API uint64_t pc_table_limit(const pc_table *table);
 PRIME_CAPACITOR_API bool pc_table_is_prime_u64(const pc_table *table, uint64_t n);
 PRIME_CAPACITOR_API pc_status pc_table_next_prime_u64(const pc_table *table, uint64_t n, uint64_t *result);
 PRIME_CAPACITOR_API pc_status pc_table_prev_prime_u64(const pc_table *table, uint64_t n, uint64_t *result);
+
+/*
+ * Prime counts. pc_count_primes_u64 stores the number of primes less than or
+ * equal to x, for x up to PC_COUNT_MAX_LIMIT. pc_count_primes_between_u64
+ * stores the number of primes p with low <= p <= high, for any 64-bit range.
+ * pc_nth_prime_u64 stores the n-th prime, counting 2 as the first, for n from
+ * 1 to PC_NTH_PRIME_MAX_INDEX.
+ *
+ * Each returns PC_OK on success; PC_INVALID_ARGUMENT for a null result, a low
+ * above high, or an n of 0; PC_NUMBER_TOO_LARGE for an x or n above its
+ * maximum; and PC_OUT_OF_MEMORY when memory runs out. *result is changed only
+ * on PC_OK. The time grows with the size of the input: counting up to 10^12
+ * takes about half a second, and up to 10^14 about 20 seconds.
+ */
+PRIME_CAPACITOR_API pc_status pc_count_primes_u64(uint64_t x, uint64_t *result);
+PRIME_CAPACITOR_API pc_status pc_count_primes_between_u64(uint64_t low, uint64_t high, uint64_t *result);
+PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
 
 /*
  * Large numbers. These functions take and return decimal text, so they work

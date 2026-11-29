@@ -94,6 +94,7 @@ add_library(prime-capacitor
     src/big-primality.cpp
     src/c-interface.cpp
     src/primality-tests.cpp
+    src/prime-count.cpp
     src/prime-table.cpp
     src/search.cpp)
 add_library(PrimeCapacitor::prime-capacitor ALIAS prime-capacitor)
