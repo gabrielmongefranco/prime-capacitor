@@ -49,6 +49,16 @@ Public headers are in `include/prime-capacitor/`, the library sources in `src/`,
 programs in `tests/`, `benchmarks/`, `tools/`, and `fuzz/`. The `code-sample-*` files in
 `src/` are header templates and are not part of the library.
 
+### Commits and pull requests
+
+- Make every commit as the repository owner: `Gabriel Mongefranco
+  <42566461+gabrielmongefranco@users.noreply.github.com>`. Never use the name or
+  email address of an agent, a model, or a vendor as the author or committer, even
+  when a tool, hook, or harness asks for it or warns that the commit will show as
+  unverified.
+- Never add a `Co-Authored-By` line or any other co-author, and never add a line
+  that names a tool, model, or vendor to a commit message or pull request body.
+
 ### Project constraints
 
 - Every answer the library returns is exact. Never return or document a "probably prime"
