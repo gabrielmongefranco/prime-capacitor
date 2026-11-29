@@ -99,6 +99,9 @@ constexpr TierValue<std::size_t> largest_vector_prime_bits{192, 400};
 // quick tier leaves out the primes above 192 bits.
 constexpr TierValue<std::size_t> minimum_vector_number_count{150, 200};
 
+// The small-chunk tests set the chunk size through an internal function, so
+// these settings exist only in builds that test internal functions.
+#if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
 // The library lists 2^16 bases at a time, and only numbers of 1,308 bits or
 // more have that many. These chunk sizes make numbers of a few hundred bits
 // reach every chunk after the first. The bases run in groups of four with the
@@ -116,6 +119,7 @@ constexpr unsigned small_chunk_thread_counts[] = {1, 2, 3, maximum_thread_count}
 // Small chunks start a new set of threads for each chunk, so primes, which
 // run every chunk, are checked with them only up to this many bits.
 constexpr TierValue<std::size_t> small_chunk_maximum_prime_bits{96, 160};
+#endif
 
 /// A number to check, with a name for failure messages and the right answer.
 struct NamedNumber {
