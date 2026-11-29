@@ -489,7 +489,10 @@ static void test_decimal_searches(void) {
 }
 
 static void test_decimal_errors(void) {
-    static const decimal_search_function searches[] = {pc_next_prime_decimal, pc_prev_prime_decimal};
+    /* Not static: with a shared library on Windows, the address of an imported
+     * function is known only when the program runs, so it cannot fill a static
+     * array. */
+    const decimal_search_function searches[] = {pc_next_prime_decimal, pc_prev_prime_decimal};
     const size_t search_count = sizeof(searches) / sizeof(searches[0]);
     static const size_t invalid_maximums[] = {0, PC_BIG_INTEGER_MAX_BITS + 1, SIZE_MAX};
     const size_t maximum_count = sizeof(invalid_maximums) / sizeof(invalid_maximums[0]);
