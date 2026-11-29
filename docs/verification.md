@@ -24,7 +24,7 @@ rests on.
 
 ### Automated tests
 
-These run with `ctest` in about 50 seconds in an optimized build. Most of that
+These run with `ctest` in about 80 seconds in an optimized build, one test at a time. Most of that
 time is the test of the large-number vectors, which proves hundreds of primes of
 up to 607 bits. The [usage page](usage.md) has the build commands.
 
@@ -39,6 +39,7 @@ up to 607 bits. The [usage page](usage.md) has the build commands.
 | `test-cross-check` | The fixed-base test, the bounded-base test, and the table against each other, and against a reference test written only for the tests |
 | `test-mersenne` | Every Mersenne number 2^p - 1 for p up to 128, and for p of 257, 521, and 607, against a Lucas-Lehmer test written for the tests; the primes next to each power of two from 2^21 to 2^64 |
 | `test-tricky-composites` | Composite numbers that fool weaker tests: numbers that pass every prime base up to 31, 37, or 41, Carmichael numbers, squares of primes, and products such as p(2p - 1). Each is proven composite by multiplying its factors back. |
+| `test-prime-count` | Prime counts and the n-th prime against published values up to 10^13 and the 10^11-th prime, against an independent sieve, and against `is_prime` on every number near 2^32, 2^53, 2^63, and the top of the 64-bit range |
 | `test-big-integer` | Reading and writing decimal text, arithmetic, and every kind of invalid input, including a ten-million-digit number that must be rejected quickly |
 | `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers |
 | Smoke tests | Short runs of the benchmark program and of the verification tool |
@@ -67,8 +68,8 @@ build/bin/prime-capacitor-verify
 ```
 
 That command runs every check except the pseudoprime list, which needs a file.
-It takes about 2.5 minutes and uses about 160 MB of memory and all processor
-cores. The table shows the results with GCC 13 on a 4-core cloud computer.
+It takes about 3 minutes and uses all processor cores. The `counts` check uses up
+to 1.6 GB of memory, because each range near 2^64 needs about 400 MB. The table shows the results with GCC 13 on a 4-core cloud computer.
 
 | Check | Sub-command | Result | Time |
 |---|---|---|---|
@@ -80,6 +81,7 @@ cores. The table shows the results with GCC 13 on a 4-core cloud computer.
 | Large-number functions against the 64-bit functions, on 2,002,048 values below 2^64 | `big-small` | No mismatch. | 3 seconds |
 | Composite answers for 2,000 pseudo-random large numbers of 65 to 256 bits, against independent arithmetic | `big-random` | No mismatch. All 1,955 composite answers were confirmed by a factor or a failed Miller-Rabin test. The 45 prime answers pass bases 2, 3, and 5, which checks them only in part. | 0.3 seconds |
 | Every Mersenne number 2^p - 1 with a prime p up to 1,279, against an independent Lucas-Lehmer test | `mersenne` | No mismatch. All 15 Mersenne primes in that range were found. | 75 seconds |
+| Prime counts up to 10^k for k from 0 to 14 and the 10^k-th prime for k from 0 to 12, against published values, and 100 ranges of 100,000 numbers spread over the 64-bit range against `is_prime` | `counts` | No problem found. The ranges held 468,476 primes. | 34 seconds |
 | Every base-2 pseudoprime below 2^64 | `pseudoprimes --file` | All 118,968,378 numbers are reported composite. 31,894,014 of them are strong pseudoprimes, which matches the published count. | 44 seconds |
 
 #### Pseudoprime list check

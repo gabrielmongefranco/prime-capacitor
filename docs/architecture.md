@@ -29,6 +29,7 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Small tables | `src/small-tables.hpp` | The primes below 4,096, the trial division constants, and the bitmap layout |
 | Large numbers | `include/prime-capacitor/big-integer.hpp`, `src/big-integer.cpp` | The `BigInteger` class: reading and writing decimal text, and simple arithmetic |
 | Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above |
+| Prime counts | `src/prime-count.cpp` | The count of primes up to x, the count in a range, and the n-th prime |
 
 ### Path of an input
 
@@ -175,6 +176,30 @@ Three choices make the large-number tests faster:
 The library uses no outside big-number package. Open decision 4 in the
 [plan for the exact library](exact-library-plan.md) explains why.
 
+### Prime counts
+
+`count_primes(x)` does not visit every number up to x. It uses the method that
+Lucy Hedgehog described in 2013, which is a form of Legendre's method. It keeps
+one count for each distinct value of x / i, rounded down. That is about
+2 * sqrt(x) counts. For each prime p up to sqrt(x), it removes the multiples of p
+from every count at once, using the counts it already has. The work grows as
+about x^(3/4), and the memory as sqrt(x). Below 1,048,590 it counts the set bits
+of the built-in table instead.
+
+`count_primes_between(low, high)` sieves the range in segments of odd numbers,
+using every odd prime up to sqrt(high). Those primes are stored as half the gap
+between neighbors, one byte each, because just below 2^64 there are about 200
+million of them. Segments are longer when there are more of these primes, so the
+loop over them does not dominate.
+
+`nth_prime(n)` combines the two. The logarithmic integral li(x) estimates how
+many primes lie below x, and Schoenfeld's limit says how far the true count can
+be from it. The library finds the largest x where li(x) plus the limit is still
+below n, so fewer than n primes lie below that x. It counts those primes exactly,
+then sieves forward to the n-th one. The estimate decides only where to start.
+If a floating-point error put the start too high, the exact count would show it
+and the library would start lower, so the answer never depends on the estimate.
+
 ### Three paths for the 128-bit product
 
 Standard C++17 has no 128-bit integer type, and the tests need the full product
@@ -197,6 +222,7 @@ The library never divides a 128-bit number.
 | Fixed-base test | Prime answers below 2^64 in standard mode | The list of every base-2 pseudoprime below 2^64, computed by Jan Feitsma and arranged by William Galway. The [verification page](verification.md) describes this project's own run against that list. |
 | Bounded-base test | Prime answers in strict mode, and every prime answer of 2^64 and above | Bach's theorem and the 2026 proof of the generalized Riemann hypothesis |
 | Search limit of 1,550 | Both searches below 2^64 | An exhaustive search by others for prime gaps below 2^64 |
+| Prime counts and the n-th prime | All three counting functions | Exact counting and sieving. The proven limit on the error of li(x) affects only where the search for the n-th prime starts. |
 | End of a large-number search | Searches above 2^64 | A prime always exists above any number. The 2019 bound by Carneiro, Milinovich, and Soundararajan, which no longer needs the Riemann hypothesis, says how far away it can be. |
 
 The search limit does not affect any answer. It only stops a search that would

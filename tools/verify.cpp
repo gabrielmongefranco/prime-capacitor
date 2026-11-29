@@ -8,8 +8,9 @@ Summary: The full verification tool. It runs the long checks of the library:
          every small input against a sieve, the two primality tests against
          each other, the published list of base-2 pseudoprimes, the largest
          gap between 64-bit primes, the BigInteger functions against the 64-bit
-         ones, and large numbers against independent Miller-Rabin and
-         Lucas-Lehmer tests.
+         ones, large numbers against independent Miller-Rabin and
+         Lucas-Lehmer tests, and prime counts and n-th primes against
+         published values and is_prime.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -164,6 +165,37 @@ constexpr std::array<KnownPrimeCount, 5> known_prime_counts = {{
     {1000000000u, 50847534u},
     {std::uint64_t{1} << 32, 203280221u},
 }};
+
+/// pi(10^k), the number of primes up to 10^k, for k = 0 to 14 (OEIS A006880).
+constexpr std::array<std::uint64_t, 15> published_prime_counts_at_powers_of_ten = {{
+    0u, 4u, 25u, 168u, 1229u, 9592u, 78498u, 664579u, 5761455u, 50847534u, 455052511u, 4118054813u,
+    37607912018u, 346065536839u, 3204941750802u,
+}};
+
+/// The 10^k-th prime for k = 0 to 12 (OEIS A006988).
+constexpr std::array<std::uint64_t, 13> published_nth_primes_at_powers_of_ten = {{
+    2u, 29u, 541u, 7919u, 104729u, 1299709u, 15485863u, 179424673u, 2038074743u, 22801763489u,
+    252097800623u, 2760727302517u, 29996224275833u,
+}};
+
+/// The counts check covers pi(10^k) for k up to the maximum power, and the
+/// 10^k-th prime for k up to the maximum power minus 2. The 10^12-th prime is
+/// about 3 * 10^13, so the two parts take a similar time. pi(10^14) takes
+/// about 20 seconds and the 10^12-th prime about 6 seconds.
+constexpr unsigned smallest_maximum_power = 2;
+constexpr unsigned default_maximum_power = 14;
+constexpr unsigned nth_prime_power_offset = 2;
+
+/// The counts check compares count_primes_between with is_prime on this many
+/// ranges of counts_range_length integers.
+constexpr std::uint64_t default_range_count = 100;
+constexpr std::uint64_t maximum_range_count = 100000;
+constexpr std::uint64_t counts_range_length = 100000;
+
+/// A range near 2^64 first collects every prime below 2^32, which takes about
+/// 4 seconds and 400 MB of memory. The counts check uses at most this many
+/// threads, so it needs at most about 1.6 GB.
+constexpr unsigned counts_maximum_thread_count = 4;
 
 // ### Text Helpers ###
 
@@ -1749,6 +1781,164 @@ bool check_mersenne(std::size_t maximum_exponent, unsigned thread_count) {
     return report_result(mismatches.empty() && list_disagreements.empty(), check_name, details, stopwatch);
 }
 
+// ### Counts Check ###
+
+/// 10^exponent, for exponent up to 19.
+std::uint64_t power_of_ten(unsigned exponent) noexcept {
+    std::uint64_t value = 1;
+    for (unsigned step = 0; step < exponent; ++step) {
+        value *= 10;
+    }
+    return value;
+}
+
+/// Returns the first integer of range number index of the counts check. Range
+/// 0 is the last counts_range_length integers below 2^64. Range i starts at a
+/// pseudo-random value with 64 - (i mod 64) bits, so the ranges cover every
+/// size of number, and the slow ones near 2^64 come first.
+std::uint64_t counts_range_start(std::uint64_t seed, std::uint64_t index) noexcept {
+    const std::uint64_t last_start = std::numeric_limits<std::uint64_t>::max() - (counts_range_length - 1);
+    if (index == 0) {
+        return last_start;
+    }
+    const unsigned bit_length = 64 - static_cast<unsigned>(index % 64);
+    const std::uint64_t value =
+        (splitmix64_value(seed, index) >> (64 - bit_length)) | (std::uint64_t{1} << (bit_length - 1));
+    return std::min(value, last_start);
+}
+
+/// One piece of work of the counts check.
+struct CountsTask {
+    enum class Kind { prime_count, nth_prime, range } kind;
+    std::uint64_t argument;  // The power of ten, or the range index.
+};
+
+/// The outcome of one piece of work. Each task writes only its own entry.
+struct CountsTaskResult {
+    bool passed = false;
+    std::uint64_t range_primes = 0;
+    std::string problem;
+};
+
+/// Runs one piece of work and describes any problem in a sentence.
+CountsTaskResult run_counts_task(const CountsTask& task, std::uint64_t seed) {
+    CountsTaskResult result;
+    try {
+        if (task.kind == CountsTask::Kind::prime_count) {
+            const unsigned exponent = static_cast<unsigned>(task.argument);
+            const std::uint64_t expected = published_prime_counts_at_powers_of_ten[exponent];
+            const std::uint64_t count = prime_capacitor::count_primes(power_of_ten(exponent));
+            result.passed = count == expected;
+            if (!result.passed) {
+                result.problem = "count_primes(10^" + std::to_string(exponent) + ") returned " + format_count(count) +
+                                 ", but the published value is " + format_count(expected) + ".";
+            }
+        } else if (task.kind == CountsTask::Kind::nth_prime) {
+            const unsigned exponent = static_cast<unsigned>(task.argument);
+            const std::uint64_t expected = published_nth_primes_at_powers_of_ten[exponent];
+            const std::uint64_t prime = prime_capacitor::nth_prime(power_of_ten(exponent));
+            result.passed = prime == expected;
+            if (!result.passed) {
+                result.problem = "nth_prime(10^" + std::to_string(exponent) + ") returned " + format_count(prime) +
+                                 ", but the published value is " + format_count(expected) + ".";
+            }
+        } else {
+            const std::uint64_t low = counts_range_start(seed, task.argument);
+            const std::uint64_t high = low + (counts_range_length - 1);
+            const std::uint64_t count = prime_capacitor::count_primes_between(low, high);
+            std::uint64_t expected = 0;
+            for (std::uint64_t n = low;; ++n) {
+                expected += prime_capacitor::is_prime(n) ? 1u : 0u;
+                if (n == high) {
+                    break;
+                }
+            }
+            result.range_primes = expected;
+            result.passed = count == expected;
+            if (!result.passed) {
+                result.problem = "count_primes_between(" + std::to_string(low) + ", " + std::to_string(high) +
+                                 ") returned " + format_count(count) + ", but is_prime finds " +
+                                 format_count(expected) + " primes in that range.";
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        result.problem = "The computer ran out of memory. Close other programs or use fewer --threads.";
+    } catch (const std::exception& error) {
+        result.problem = std::string("The library threw an exception: ") + error.what();
+    }
+    return result;
+}
+
+/// Compares count_primes and nth_prime at powers of ten with published values,
+/// and count_primes_between with is_prime on pseudo-random ranges.
+bool check_counts(unsigned maximum_power, std::uint64_t range_count, std::uint64_t seed, unsigned thread_count) {
+    const std::string_view check_name = "counts";
+    const Stopwatch stopwatch;
+    const unsigned largest_nth_prime_power = maximum_power - nth_prime_power_offset;
+    const unsigned used_threads = std::min(thread_count, counts_maximum_thread_count);
+    std::cout << "Check counts: compares count_primes(10^k) for k = 0 to " << maximum_power
+              << " and nth_prime(10^k) for k = 0 to " << largest_nth_prime_power
+              << " with published values, and count_primes_between with is_prime on "
+              << count_of(range_count, "range", "ranges") << " of " << format_count(counts_range_length)
+              << " integers from seed " << seed << ", on " << count_of(used_threads, "thread", "threads") << '.'
+              << std::endl;
+
+    // ### Plan The Work ###
+
+    // The slowest tasks go first, so that no thread is left with a long one at
+    // the end: the two largest prime counts and n-th primes, then the ranges,
+    // then the smaller powers of ten.
+    std::vector<CountsTask> tasks;
+    for (unsigned exponent = maximum_power + 1; exponent-- > 0;) {
+        tasks.push_back({CountsTask::Kind::prime_count, exponent});
+        if (exponent >= nth_prime_power_offset) {
+            tasks.push_back({CountsTask::Kind::nth_prime, exponent - nth_prime_power_offset});
+        }
+        if (exponent + 1 == maximum_power) {
+            for (std::uint64_t index = 0; index < range_count; ++index) {
+                tasks.push_back({CountsTask::Kind::range, index});
+            }
+        }
+    }
+
+    // ### Run The Work ###
+
+    std::vector<CountsTaskResult> results(tasks.size());
+    run_in_blocks(check_name, "calculations", tasks.size(), 1, used_threads,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned) {
+                      for (std::uint64_t index = begin; index < end; ++index) {
+                          results[static_cast<std::size_t>(index)] =
+                              run_counts_task(tasks[static_cast<std::size_t>(index)], seed);
+                      }
+                  });
+
+    // ### Report ###
+
+    std::uint64_t failures = 0;
+    std::uint64_t range_primes = 0;
+    std::string first_problems;
+    for (const CountsTaskResult& result : results) {
+        range_primes += result.range_primes;
+        if (result.passed) {
+            continue;
+        }
+        if (failures < sample_capacity) {
+            first_problems += ' ' + result.problem;
+        }
+        ++failures;
+    }
+    std::string details = "checked " + count_of(maximum_power + 1, "prime count", "prime counts") + ", " +
+                          count_of(largest_nth_prime_power + 1, "n-th prime", "n-th primes") + ", and " +
+                          count_of(range_count, "range", "ranges") + " holding " +
+                          count_of(range_primes, "prime", "primes") + " in all, and found " +
+                          count_of(failures, "problem", "problems") + '.';
+    if (failures != 0) {
+        details += " The first problems:" + first_problems + " Please report them, because a wrong count is a defect "
+                   "in the library.";
+    }
+    return report_result(failures == 0, check_name, details, stopwatch);
+}
+
 // ### Command Line ###
 
 /// What the command line asked for.
@@ -1761,6 +1951,7 @@ struct Options {
     bool run_big_small = false;
     bool run_big_random = false;
     bool run_mersenne = false;
+    bool run_counts = false;
     bool show_help = false;
 
     std::optional<std::uint64_t> limit;
@@ -1769,11 +1960,13 @@ struct Options {
     std::optional<std::uint64_t> threads;
     std::optional<std::uint64_t> bits;
     std::optional<std::uint64_t> maximum_exponent;
+    std::optional<std::uint64_t> maximum_power;
+    std::optional<std::uint64_t> ranges;
     std::optional<std::string> file;
 
     bool any_check_named() const {
         return run_exhaustive || run_bounded || run_random || run_pseudoprimes || run_gaps || run_big_small ||
-               run_big_random || run_mersenne;
+               run_big_random || run_mersenne || run_counts;
     }
 
     /// True when a check that uses --count and --seed is named.
@@ -1788,8 +1981,8 @@ void print_help() {
            "  prime-capacitor-verify [check ...] [options]\n"
            "\n"
            "With no check named, the tool runs gaps, random, bounded, exhaustive,\n"
-           "big-small, big-random, and mersenne, and also pseudoprimes when you give\n"
-           "--file. The full run takes a few minutes, depending on the computer.\n"
+           "big-small, big-random, mersenne, and counts, and also pseudoprimes when you\n"
+           "give --file. The full run takes a few minutes, depending on the computer.\n"
            "\n"
            "Checks:\n"
            "  exhaustive    Compares the fixed-base test with a prime table from a sieve\n"
@@ -1813,19 +2006,32 @@ void print_help() {
            "  mersenne      Compares is_prime(2^p - 1) with a Lucas-Lehmer test for every\n"
            "                prime exponent p up to the maximum. Proving 2^1279 - 1 prime\n"
            "                takes a minute or more, and larger exponents take much longer.\n"
+           "  counts        Compares count_primes(10^k) for k up to 14 and nth_prime(10^k)\n"
+           "                for k up to 12 with published values, and count_primes_between\n"
+           "                with is_prime on 100 ranges of 100,000 integers. The first range\n"
+           "                is the last 100,000 integers below 2^64, and the others start at\n"
+           "                pseudo-random values of every size. It takes about half a minute\n"
+           "                on four threads, uses at most four threads, and needs up to about\n"
+           "                1.6 GB of memory.\n"
            "\n"
            "Options:\n"
            "  --limit N     The limit for exhaustive and bounded, from 1 to 68,719,476,736.\n"
            "  --count C     The number of values for random (default 20,000,000), big-small\n"
            "                (default 2,000,000), and big-random (default 2,000).\n"
-           "  --seed S      The seed for random, big-small, and big-random. The default\n"
-           "                is 1.\n"
+           "  --seed S      The seed for random, big-small, big-random, and counts. The\n"
+           "                default is 1.\n"
            "  --bits B      The largest bit length for big-random, from 65 to 4,096. The\n"
            "                values take every bit length from 65 to B in turn. The\n"
            "                default is 256.\n"
            "  --maximum-exponent P\n"
            "                The largest exponent for mersenne, from 2 to 4,096. The\n"
            "                default is 1,279.\n"
+           "  --maximum-power K\n"
+           "                The largest power of ten for counts, from 2 to 14. The check\n"
+           "                covers count_primes(10^k) for k up to K and nth_prime(10^k)\n"
+           "                for k up to K - 2. The default is 14.\n"
+           "  --ranges R    The number of ranges for counts, from 1 to 100,000. The\n"
+           "                default is 100.\n"
            "  --file PATH   The uncompressed file psps-below-2-to-64.txt from\n"
            "                https://www.cecm.sfu.ca/Pseudoprimes/ (2.35 GB). The tool only\n"
            "                reads it.\n"
@@ -1911,6 +2117,10 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             options.run_mersenne = true;
             continue;
         }
+        if (argument == "counts") {
+            options.run_counts = true;
+            continue;
+        }
         if (argument.substr(0, 2) != "--") {
             return report_usage_error("\"" + std::string(argument) + "\" is not a check that this tool knows.");
         }
@@ -1925,7 +2135,7 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             value = argument.substr(equals + 1);
         }
         if (name != "--limit" && name != "--count" && name != "--seed" && name != "--threads" && name != "--file" &&
-            name != "--bits" && name != "--maximum-exponent") {
+            name != "--bits" && name != "--maximum-exponent" && name != "--maximum-power" && name != "--ranges") {
             return report_usage_error("\"" + std::string(name) + "\" is not an option that this tool knows.");
         }
         if (!value) {
@@ -1967,6 +2177,14 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             smallest = 2;
             largest = maximum_big_bit_length;
             target = &options.maximum_exponent;
+        } else if (name == "--maximum-power") {
+            smallest = smallest_maximum_power;
+            largest = published_prime_counts_at_powers_of_ten.size() - 1;
+            target = &options.maximum_power;
+        } else if (name == "--ranges") {
+            smallest = 1;
+            largest = maximum_range_count;
+            target = &options.ranges;
         }
         const std::optional<std::uint64_t> number = parse_number(*value);
         if (!number || *number < smallest || *number > largest) {
@@ -1989,9 +2207,15 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
     if (options.limit && !options.run_exhaustive && !options.run_bounded) {
         return report_usage_error("The option --limit applies to the exhaustive and bounded checks only.");
     }
-    if ((options.count || options.seed) && !options.any_counted_check_named()) {
-        return report_usage_error("The options --count and --seed apply to the random, big-small, and big-random "
+    if (options.count && !options.any_counted_check_named()) {
+        return report_usage_error("The option --count applies to the random, big-small, and big-random checks only.");
+    }
+    if (options.seed && !options.any_counted_check_named() && !options.run_counts) {
+        return report_usage_error("The option --seed applies to the random, big-small, big-random, and counts "
                                   "checks only.");
+    }
+    if ((options.maximum_power || options.ranges) && !options.run_counts) {
+        return report_usage_error("The options --maximum-power and --ranges apply to the counts check only.");
     }
     if (options.bits && !options.run_big_random) {
         return report_usage_error("The option --bits applies to the big-random check only.");
@@ -2052,6 +2276,10 @@ int run_checks(const Options& options) {
     if (run_all || options.run_mersenne) {
         record(check_mersenne(static_cast<std::size_t>(options.maximum_exponent.value_or(default_maximum_exponent)),
                               thread_count));
+    }
+    if (run_all || options.run_counts) {
+        record(check_counts(static_cast<unsigned>(options.maximum_power.value_or(default_maximum_power)),
+                            options.ranges.value_or(default_range_count), seed, thread_count));
     }
     if (options.file) {
         record(check_pseudoprimes(*options.file, thread_count));

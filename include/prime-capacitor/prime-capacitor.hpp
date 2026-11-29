@@ -96,6 +96,54 @@ PRIME_CAPACITOR_API std::optional<std::uint64_t> next_prime(std::uint64_t n, Mod
 /// use from several threads at once.
 PRIME_CAPACITOR_API std::optional<std::uint64_t> previous_prime(std::uint64_t n, Mode mode = Mode::standard);
 
+/// The largest x that count_primes accepts: 10^14. Counting the primes up to
+/// this value takes about 20 seconds and 120 MB of memory.
+inline constexpr std::uint64_t maximum_count_limit = PC_COUNT_MAX_LIMIT;
+
+/// The largest n that nth_prime accepts: the number of primes up to
+/// maximum_count_limit, which is 3,204,941,750,802.
+inline constexpr std::uint64_t maximum_nth_prime_index = PC_NTH_PRIME_MAX_INDEX;
+
+/// Prime count. Returns the number of primes less than or equal to x, which
+/// is written pi(x). For example, count_primes(100) is 25. The answer is exact.
+///
+/// Inputs below built_in_table_limit are counted in the built-in prime table.
+/// Larger inputs use a combinatorial method that takes time in proportion to
+/// about x^(3/4) and memory in proportion to sqrt(x): about 0.5 seconds for
+/// 10^12 and 20 seconds for 10^14.
+///
+/// Throws std::length_error when x is above maximum_count_limit, and
+/// std::bad_alloc when memory runs out. Safe to use from several threads at
+/// once. Check a value that comes from an untrusted source before passing it in.
+PRIME_CAPACITOR_API std::uint64_t count_primes(std::uint64_t x);
+
+/// Prime count in a range. Returns the number of primes p with
+/// low <= p <= high. The answer is exact for every 64-bit range.
+///
+/// The range is sieved, so the time grows with the length of the range and
+/// with the number of primes up to sqrt(high). A range of one billion numbers
+/// takes about 1.6 seconds near 10^12 and about 17 seconds near 2^64. Near
+/// 2^64 the library first collects every prime below 2^32, which takes about
+/// 4 seconds and 400 MB of memory.
+///
+/// Throws std::invalid_argument when low is greater than high, and
+/// std::bad_alloc when memory runs out. Safe to use from several threads at once.
+PRIME_CAPACITOR_API std::uint64_t count_primes_between(std::uint64_t low, std::uint64_t high);
+
+/// The n-th prime: nth_prime(1) is 2, nth_prime(2) is 3, and nth_prime(25) is
+/// 97. The answer is exact.
+///
+/// The library estimates the answer with the logarithmic integral li(x), counts
+/// the primes up to a point that is proven to lie below the answer, and sieves
+/// forward from there. The proven error limit for li(x), which follows from the
+/// Riemann hypothesis, keeps the sieved range short. The time is close to that
+/// of count_primes for the answer.
+///
+/// Throws std::invalid_argument when n is 0, std::length_error when n is above
+/// maximum_nth_prime_index, and std::bad_alloc when memory runs out. Safe to
+/// use from several threads at once.
+PRIME_CAPACITOR_API std::uint64_t nth_prime(std::uint64_t n);
+
 /// Runs the fixed-base test on n without using any prime table: trial division
 /// by small primes, then Miller-Rabin with the bases 2, 325, 9375, 28178,
 /// 450775, 9780504, and 1795265022. Inputs below 4,759,123,141 use the bases

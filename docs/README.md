@@ -12,7 +12,7 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 Prime Capacitor explores fast, exact primality testing, searches for neighboring primes,
-and compact storage of prime numbers. Version 0.2 of the C++ library is available.
+and compact storage of prime numbers. Version 0.3 of the C++ library is available.
 The guides below cover the library, the project plan, and the repository documentation.
 
 ### Guides

@@ -6,8 +6,9 @@ Created: 2026-11-28
 Last Modified: 2026-11-29
 Summary: Tests the C interface from a program written in C99, which also
          proves that the public header is valid C: every function, every
-         status value, the version text, the handling of null pointers, and
-         the functions for large numbers written in decimal.
+         status value, the version text, the handling of null pointers, the
+         prime counts and the n-th prime, and the functions for large numbers
+         written in decimal.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -326,6 +327,90 @@ static void test_table(void) {
     }
 }
 
+/* ### Prime Counts And The N-th Prime ### */
+
+/* The count must return PC_OK and store the expected count. */
+static void expect_count(uint64_t x, uint64_t expected) {
+    uint64_t result = UNTOUCHED;
+    CHECK_EQUAL(pc_count_primes_u64(x, &result), PC_OK);
+    CHECK_EQUAL(result, expected);
+}
+
+static void expect_count_between(uint64_t low, uint64_t high, uint64_t expected) {
+    uint64_t result = UNTOUCHED;
+    CHECK_EQUAL(pc_count_primes_between_u64(low, high, &result), PC_OK);
+    CHECK_EQUAL(result, expected);
+}
+
+static void expect_nth_prime(uint64_t n, uint64_t expected) {
+    uint64_t result = UNTOUCHED;
+    CHECK_EQUAL(pc_nth_prime_u64(n, &result), PC_OK);
+    CHECK_EQUAL(result, expected);
+}
+
+static void test_prime_counts(void) {
+    uint64_t result = UNTOUCHED;
+
+    /* The limits. */
+    CHECK_EQUAL(PC_COUNT_MAX_LIMIT, UINT64_C(100000000000000));
+    CHECK_EQUAL(PC_NTH_PRIME_MAX_INDEX, UINT64_C(3204941750802));
+
+    /* Counts in the built-in table, on both sides of its limit, and above it. */
+    expect_count(0, 0);
+    expect_count(1, 0);
+    expect_count(2, 1);
+    expect_count(100, 25);
+    expect_count(1048589, 82027);
+    expect_count(1048590, 82027);
+    expect_count(1048601, 82028);
+    expect_count(UINT64_C(1000000000), UINT64_C(50847534));
+    expect_count(UINT64_C(4294967296), UINT64_C(203280221));
+
+    /* Ranges, including single numbers and a range with no prime. */
+    expect_count_between(0, 100, 25);
+    expect_count_between(2, 2, 1);
+    expect_count_between(4, 4, 0);
+    expect_count_between(24, 28, 0);
+    expect_count_between(1048589, 1048601, 2);
+    expect_count_between(PRIME_BELOW_TWO_TO_32, PRIME_ABOVE_TWO_TO_32, 2);
+    expect_count_between(PRIME_ABOVE_TWO_TO_32, PRIME_ABOVE_TWO_TO_32, 1);
+
+    /* The n-th prime, on both sides of the end of the built-in table. */
+    expect_nth_prime(1, 2);
+    expect_nth_prime(2, 3);
+    expect_nth_prime(25, 97);
+    expect_nth_prime(82027, 1048589);
+    expect_nth_prime(82028, 1048601);
+    expect_nth_prime(1000000, 15485863);
+
+    /* A null result is rejected, whether or not the other arguments are valid. */
+    CHECK_EQUAL(pc_count_primes_u64(100, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_count_primes_u64(PC_COUNT_MAX_LIMIT + 1, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_count_primes_between_u64(0, 100, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_count_primes_between_u64(100, 0, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_nth_prime_u64(25, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_nth_prime_u64(0, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_nth_prime_u64(PC_NTH_PRIME_MAX_INDEX + 1, NULL), PC_INVALID_ARGUMENT);
+
+    /* A range whose start is above its end, and position 0, store nothing. */
+    CHECK_EQUAL(pc_count_primes_between_u64(101, 100, &result), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(result, UNTOUCHED);
+    CHECK_EQUAL(pc_count_primes_between_u64(UINT64_MAX, 0, &result), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(result, UNTOUCHED);
+    CHECK_EQUAL(pc_nth_prime_u64(0, &result), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(result, UNTOUCHED);
+
+    /* Inputs above the limits store nothing. */
+    CHECK_EQUAL(pc_count_primes_u64(PC_COUNT_MAX_LIMIT + 1, &result), PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(result, UNTOUCHED);
+    CHECK_EQUAL(pc_count_primes_u64(UINT64_MAX, &result), PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(result, UNTOUCHED);
+    CHECK_EQUAL(pc_nth_prime_u64(PC_NTH_PRIME_MAX_INDEX + 1, &result), PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(result, UNTOUCHED);
+    CHECK_EQUAL(pc_nth_prime_u64(UINT64_MAX, &result), PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(result, UNTOUCHED);
+}
+
 /* ### Large Numbers In Decimal ### */
 
 static void fill_buffer(char *buffer, size_t size) {
@@ -604,6 +689,7 @@ int main(void) {
     test_previous_prime(pc_prev_prime_u64);
     test_previous_prime(pc_prev_prime_strict_u64);
     test_table();
+    test_prime_counts();
     test_decimal_constants();
     test_decimal_is_prime();
     test_decimal_searches();

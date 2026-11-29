@@ -6,8 +6,9 @@ Created: 2026-11-28
 Last Modified: 2026-11-29
 Summary: Benchmark program. It times is prime, next prime, and previous prime on
          fixed batches of 64-bit inputs and of large numbers up to 1,024 bits,
-         compares is prime with a textbook test, and prints the timing tables
-         that the documentation quotes.
+         compares is prime with a textbook test, times prime counts and the
+         n-th prime, and prints the timing tables that the documentation
+         quotes.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -25,6 +26,8 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +41,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "prime-capacitor/prime-capacitor.hpp"
@@ -98,6 +102,39 @@ constexpr LargeRowSize large_search_rows[] = {{128, 100, 1}, {256, 10, 1}, {512,
 // each. Each call takes seconds, so a quick run leaves them out.
 constexpr std::size_t large_mersenne_exponents[] = {521, 607};
 
+/// One timed call of count_primes or nth_prime, with the published answer
+/// that the call must return (OEIS A006880 and A006988).
+struct PublishedPrimeCountRow {
+    unsigned exponent;  // The input is 10^exponent.
+    std::uint64_t answer;
+    bool full_run_only;  // Each call takes a second or more.
+};
+
+constexpr PublishedPrimeCountRow prime_count_rows[] = {
+    {9, 50847534u, false},          {10, 455052511u, false},       {11, 4118054813u, false},
+    {12, 37607912018u, false},      {13, 346065536839u, true},
+};
+constexpr PublishedPrimeCountRow nth_prime_rows[] = {
+    {9, 22801763489u, false},
+    {10, 252097800623u, false},
+    {11, 2760727302517u, true},
+};
+
+// The range counts start at 10^12, where the stored prime counts that the
+// spacing table is about would be used.
+constexpr std::uint64_t range_count_start = 1000000000000u;
+constexpr std::uint64_t one_million = 1000000u;
+constexpr std::uint64_t one_billion = 1000000000u;
+
+// The block lengths of the spacing table, as powers of ten, and the number of
+// times each block is counted. The best time is reported.
+constexpr std::array<unsigned, 3> spacing_block_exponents = {{6, 7, 8}};
+constexpr int spacing_full_passes = 3;
+constexpr int spacing_quick_passes = 1;
+
+// Each stored prime count takes this many bytes.
+constexpr std::uint64_t bytes_per_stored_count = 8;
+
 // Exit codes of the program.
 constexpr int exit_success = 0;
 constexpr int exit_failure = 1;      // A check failed or the program could not finish.
@@ -109,6 +146,11 @@ constexpr int calls_width = 8;
 constexpr int time_width = 18;
 constexpr int ratio_width = 8;
 constexpr int checksum_width = 22;
+
+// Column widths of the prime-count tables.
+constexpr int count_label_width = 52;
+constexpr int count_result_width = 18;
+constexpr int spacing_column_width = 20;
 
 // Column widths of the large-number table.
 constexpr int large_label_width = 42;
@@ -416,16 +458,23 @@ void print_help() {
                  "\n"
                  "A second table times large numbers of 128 to 1,024 bits: random composites,\n"
                  "primes, searches from random starts, and the Mersenne primes 2^521 - 1 and\n"
-                 "2^607 - 1. Proving a large number prime takes milliseconds to seconds, so the\n"
-                 "full run takes about half a minute.\n"
+                 "2^607 - 1. Proving a large number prime takes milliseconds to seconds.\n"
+                 "\n"
+                 "A third table times count_primes from 10^9 to 10^13, count_primes_between on\n"
+                 "ranges from 10^12 and near 2^64, and nth_prime from 10^9 to 10^11, with one call\n"
+                 "each. A short table after it compares the time of counting one block of 10^6,\n"
+                 "10^7, or 10^8 numbers with the memory of a list of prime counts stored every\n"
+                 "block. The full run takes under a minute and a half, and needs about 400 MB of\n"
+                 "memory for the range near 2^64.\n"
                  "\n"
                  "Usage: prime-capacitor-benchmark [--quick] [--table-limit N] [--help]\n"
                  "\n"
                  "Options:\n"
-                 "  --quick          Use small batches. The run takes about a second, and its\n"
+                 "  --quick          Use small batches. The run takes a few seconds, and its\n"
                  "                   timings are too noisy to quote. It times a single call for\n"
                  "                   each large prime and search row, and leaves out the 512-bit\n"
-                 "                   primes and searches and the Mersenne primes.\n"
+                 "                   primes and searches, the Mersenne primes, and the prime\n"
+                 "                   counts that take a second or more.\n"
                  "  --table-limit N  Also build a larger prime table for the integers below N and\n"
                  "                   time it. N is a whole number from 1 to "
               << prime_capacitor::maximum_table_limit
@@ -911,6 +960,180 @@ void run_large_number_section(bool quick, const BatchSizes& sizes) {
     }
 }
 
+// ### Prime Counts ###
+
+/// 10^exponent, for exponent up to 19.
+std::uint64_t power_of_ten(unsigned exponent) noexcept {
+    std::uint64_t value = 1;
+    for (unsigned step = 0; step < exponent; ++step) {
+        value *= 10;
+    }
+    return value;
+}
+
+/// Writes a number of bytes with a decimal unit, such as "80 kB" or "8.0 MB".
+std::string format_bytes(std::uint64_t bytes) {
+    struct Unit {
+        double bytes;
+        const char* name;
+    };
+    constexpr Unit units[] = {{1.0e9, "GB"}, {1.0e6, "MB"}, {1.0e3, "kB"}, {1.0, "bytes"}};
+    Unit unit = units[3];
+    for (const Unit& candidate : units) {
+        if (static_cast<double>(bytes) >= candidate.bytes) {
+            unit = candidate;
+            break;
+        }
+    }
+    const double value = static_cast<double>(bytes) / unit.bytes;
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(value < 10.0 ? 1 : 0) << value << ' ' << unit.name;
+    return text.str();
+}
+
+/// The time of one call of operation in nanoseconds, and its result.
+template <typename Operation>
+std::pair<double, std::uint64_t> time_one_call(Operation operation) {
+    const Clock::time_point start = Clock::now();
+    const std::uint64_t result = operation();
+    const double nanoseconds = std::chrono::duration<double, std::nano>(Clock::now() - start).count();
+    return {nanoseconds, result};
+}
+
+void print_count_table_header() {
+    std::cout << std::left << std::setw(count_label_width) << "Operation" << std::right << std::setw(duration_width)
+              << "Time per call" << std::setw(count_result_width) << "Result" << '\n';
+    std::cout << std::string(static_cast<std::size_t>(count_label_width + duration_width + count_result_width), '-')
+              << '\n';
+}
+
+void print_count_row(const std::string& label, double nanoseconds, std::uint64_t result) {
+    std::cout << std::left << std::setw(count_label_width) << label << std::right << std::setw(duration_width)
+              << format_duration(nanoseconds) << std::setw(count_result_width) << result
+              << std::endl;  // Flushed so that each row appears as soon as it is measured.
+}
+
+/// Throws DisagreementError when a prime-count result differs from the answer
+/// it must have.
+void check_count_result(const std::string& label, std::uint64_t result, std::uint64_t expected,
+                        const std::string& source) {
+    if (result != expected) {
+        throw DisagreementError("The row \"" + label + "\" gave " + std::to_string(result) + ", but " + source +
+                                " gives " + std::to_string(expected) +
+                                ". This is a defect in the library. Please report this message.");
+    }
+}
+
+/// The number of primes from low to high, both included, found by calling
+/// is_prime on every integer. The loop stops at high, so high may be 2^64 - 1.
+std::uint64_t count_by_is_prime(std::uint64_t low, std::uint64_t high) {
+    std::uint64_t count = 0;
+    for (std::uint64_t n = low;; ++n) {
+        count += as_count(prime_capacitor::is_prime(n));
+        if (n == high) {
+            return count;
+        }
+    }
+}
+
+/// Times one range count and prints its row. When check_with_is_prime is
+/// true, the result is also compared with is_prime on every integer of the
+/// range, outside the timing.
+void run_range_count_row(const std::string& label, std::uint64_t low, std::uint64_t high, bool check_with_is_prime) {
+    const std::pair<double, std::uint64_t> timed =
+        time_one_call([low, high] { return prime_capacitor::count_primes_between(low, high); });
+    print_count_row(label, timed.first, timed.second);
+    if (check_with_is_prime) {
+        check_count_result(label, timed.second, count_by_is_prime(low, high), "is_prime on every integer of the range");
+    }
+}
+
+/// Times count_primes, count_primes_between, and nth_prime with one call each,
+/// and prints a table that compares the time of a range count with the memory
+/// that a list of stored prime counts needs.
+void run_prime_count_section(bool quick) {
+    // ### Describe The Rows ###
+
+    std::cout << "\nPrime counts\n";
+    std::cout << "Each row times a single call. Result is the count or the prime that the call returned.\n"
+                 "The rows for count_primes and nth_prime are checked against published values, and the\n"
+                 "ranges of 10^6 numbers against is_prime on every number in them.\n";
+    if (quick) {
+        std::cout << "This quick run leaves out count_primes at 10^13, nth_prime at 10^11, the range of 10^9\n"
+                     "numbers, and the range near 2^64, because each of them takes a second or more.\n";
+    }
+    std::cout << '\n';
+    print_count_table_header();
+
+    // ### Time count_primes ###
+
+    for (const PublishedPrimeCountRow& row : prime_count_rows) {
+        if (quick && row.full_run_only) {
+            continue;
+        }
+        const std::uint64_t x = power_of_ten(row.exponent);
+        const std::string label = "count_primes(10^" + std::to_string(row.exponent) + ")";
+        const std::pair<double, std::uint64_t> timed = time_one_call([x] { return prime_capacitor::count_primes(x); });
+        print_count_row(label, timed.first, timed.second);
+        check_count_result(label, timed.second, row.answer, "the published table");
+    }
+
+    // ### Time count_primes_between ###
+
+    run_range_count_row("count_primes_between, 10^6 numbers from 10^12", range_count_start,
+                        range_count_start + one_million - 1, true);
+    if (!quick) {
+        run_range_count_row("count_primes_between, 10^9 numbers from 10^12", range_count_start,
+                            range_count_start + one_billion - 1, false);
+        run_range_count_row("count_primes_between, last 10^6 numbers below 2^64",
+                            std::numeric_limits<std::uint64_t>::max() - one_million + 1,
+                            std::numeric_limits<std::uint64_t>::max(), true);
+    }
+
+    // ### Time nth_prime ###
+
+    for (const PublishedPrimeCountRow& row : nth_prime_rows) {
+        if (quick && row.full_run_only) {
+            continue;
+        }
+        const std::uint64_t n = power_of_ten(row.exponent);
+        const std::string label = "nth_prime(10^" + std::to_string(row.exponent) + ")";
+        const std::pair<double, std::uint64_t> timed = time_one_call([n] { return prime_capacitor::nth_prime(n); });
+        print_count_row(label, timed.first, timed.second);
+        check_count_result(label, timed.second, row.answer, "the published table");
+    }
+
+    // ### Compare Range Counts With Stored Counts ###
+
+    const int passes = quick ? spacing_quick_passes : spacing_full_passes;
+    std::cout << "\nSpacing of stored prime counts\n";
+    std::cout << "A list of the prime counts at every multiple of a block length answers count_primes for any\n"
+                 "x up to 10^12 with one stored count and one range count of at most one block. Storage is\n"
+                 "the size of that list at "
+              << bytes_per_stored_count << " bytes per count. Time is "
+              << (passes == 1 ? std::string("one call") : "the best of " + std::to_string(passes) + " calls")
+              << " of\ncount_primes_between on one block that starts at 10^12.\n\n";
+    std::cout << std::left << std::setw(spacing_column_width) << "Block length" << std::right
+              << std::setw(spacing_column_width) << "Counts stored" << std::setw(spacing_column_width) << "Storage"
+              << std::setw(spacing_column_width) << "Time per block" << '\n';
+    std::cout << std::string(static_cast<std::size_t>(4 * spacing_column_width), '-') << '\n';
+    for (const unsigned exponent : spacing_block_exponents) {
+        const std::uint64_t block_length = power_of_ten(exponent);
+        const std::uint64_t stored_counts = range_count_start / block_length;
+        double best_nanoseconds = std::numeric_limits<double>::infinity();
+        for (int pass = 0; pass < passes; ++pass) {
+            const std::pair<double, std::uint64_t> timed = time_one_call([block_length] {
+                return prime_capacitor::count_primes_between(range_count_start, range_count_start + block_length - 1);
+            });
+            best_nanoseconds = std::min(best_nanoseconds, timed.first);
+        }
+        std::cout << std::left << std::setw(spacing_column_width) << ("10^" + std::to_string(exponent)) << std::right
+                  << std::setw(spacing_column_width) << stored_counts << std::setw(spacing_column_width)
+                  << format_bytes(stored_counts * bytes_per_stored_count) << std::setw(spacing_column_width)
+                  << format_duration(best_nanoseconds) << std::endl;
+    }
+}
+
 int run(const Options& options) {
     const BatchSizes& sizes = options.quick ? quick_batch_sizes : full_batch_sizes;
 
@@ -932,6 +1155,7 @@ int run(const Options& options) {
 
     run_main_rows(sizes);
     run_large_number_section(options.quick, sizes);
+    run_prime_count_section(options.quick);
     if (options.table_limit) {
         run_table_section(*options.table_limit, sizes);
     }
@@ -939,6 +1163,7 @@ int run(const Options& options) {
     std::cout << "\nThe library and the textbook test agreed on every is prime input.\n";
     std::cout << "Every large composite was called composite, every large prime was called prime, and every\n"
                  "search result was on the correct side of its start.\n";
+    std::cout << "Every prime count and n-th prime matched its published value or is_prime.\n";
     std::cout << "Times vary with the processor and with the other work the computer is doing.\n";
     return exit_success;
 }

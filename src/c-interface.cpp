@@ -234,6 +234,31 @@ pc_status pc_table_prev_prime_u64(const pc_table* table, uint64_t n, uint64_t* r
     return run_search(result, [table, n] { return table->table.previous_prime(n); });
 }
 
+pc_status pc_count_primes_u64(uint64_t x, uint64_t* result) {
+    if (x > PC_COUNT_MAX_LIMIT) {
+        return result == nullptr ? PC_INVALID_ARGUMENT : PC_NUMBER_TOO_LARGE;
+    }
+    return run_search(result, [x] { return std::optional<std::uint64_t>(prime_capacitor::count_primes(x)); });
+}
+
+pc_status pc_count_primes_between_u64(uint64_t low, uint64_t high, uint64_t* result) {
+    if (low > high) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_search(result,
+                      [low, high] { return std::optional<std::uint64_t>(prime_capacitor::count_primes_between(low, high)); });
+}
+
+pc_status pc_nth_prime_u64(uint64_t n, uint64_t* result) {
+    if (n == 0) {
+        return PC_INVALID_ARGUMENT;
+    }
+    if (n > PC_NTH_PRIME_MAX_INDEX) {
+        return result == nullptr ? PC_INVALID_ARGUMENT : PC_NUMBER_TOO_LARGE;
+    }
+    return run_search(result, [n] { return std::optional<std::uint64_t>(prime_capacitor::nth_prime(n)); });
+}
+
 pc_status pc_is_prime_decimal(const char* text, size_t text_length, size_t maximum_bits, bool* result) {
     if (result == nullptr) {
         return PC_INVALID_ARGUMENT;
