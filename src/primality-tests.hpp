@@ -38,19 +38,37 @@ namespace prime_capacitor::detail {
 /// (Gerhard Jaeschke, "On strong pseudoprimes to several bases", 1993).
 inline constexpr std::uint64_t three_base_limit = 4759123141u;
 
-/// The largest prime base that the bounded-base test uses for n.
+/// The smallest n for which the bound of Lamzouri, Li, and Soundararajan
+/// holds. Below it the bounded-base test uses Bach's larger bound.
+inline constexpr std::uint64_t sharper_bound_start = 3000;
+
+/// The largest prime base that the bounded-base test uses for n: ln(n)^2 for
+/// n of at least 3,000, and Bach's 2 * ln(n)^2 below that.
 ///
-/// Bach's theorem needs every prime base below 2 * ln(n)^2. Because
-/// ln(n) < bit_length(n) * ln(2), the value bit_length(n)^2 * 2 * ln(2)^2 is
-/// never smaller. The constant 0.960906028 is 2 * ln(2)^2 = 0.96090602783...
-/// rounded up, and the arithmetic uses whole numbers only, so no rounding
-/// error can make the bound too small.
+/// Every strong liar of an odd composite n lies in a proper subgroup of the
+/// units modulo n; Bach's 1990 proof of his witness bound uses the same fact.
+/// Lamzouri, Li, and Soundararajan (Math. Comp. 2015, Theorem 1.1(2)) proved
+/// that a prime of at most ln(n)^2 lies outside any proper subgroup when
+/// n >= 3,000 has no prime factor below ln(n)^2. Such a prime is a witness. If
+/// n does have a prime factor p at most ln(n)^2, then p is one of the bases,
+/// and a base that shares a factor with n always fails the test. Both results
+/// need only the generalized Riemann hypothesis for Dirichlet L-functions.
+///
+/// The bound is computed from bit_length(n) * ln(2), which is never smaller
+/// than ln(n), with whole numbers only, so no rounding can make it too small.
 std::uint32_t bounded_base_limit(std::uint64_t n) noexcept;
 
-/// The largest prime base that the bounded-base test uses for a number with
-/// this many bits, computed as described for bounded_base_limit. It is exact
-/// in 64-bit arithmetic for every bit length up to 4,096 and well beyond.
+/// The largest prime base for a number of at least 3,000 with this many bits:
+/// bits^2 * ln(2)^2, rounded down. It is exact in 64-bit arithmetic for every
+/// bit length up to 2^17.
 constexpr std::uint64_t bounded_base_limit_for_bit_length(std::uint64_t bits) noexcept {
+    // ln(2)^2 = 0.48045301391..., rounded up, as a fraction of one billion.
+    return bits * bits * 480453014u / 1000000000u;
+}
+
+/// Bach's bound for a number with this many bits: bits^2 * 2 * ln(2)^2,
+/// rounded down. The bounded-base test uses it only for n below 3,000.
+constexpr std::uint64_t bach_base_limit_for_bit_length(std::uint64_t bits) noexcept {
     // 2 * ln(2)^2 = 0.96090602783..., rounded up, as a fraction of one billion.
     return bits * bits * 960906028u / 1000000000u;
 }

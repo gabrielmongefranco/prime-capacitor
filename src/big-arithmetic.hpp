@@ -6,7 +6,8 @@ Created: 2026-11-29
 Last Modified: 2026-11-29
 Summary: Arithmetic on numbers stored as arrays of 64-bit words, lowest word
          first: carries, comparison, small remainders, and Montgomery
-         multiplication modulo a large odd number.
+         multiplication modulo a large odd number. On x86-64 processors with
+         the BMI2 and ADX features, the inner loops use MULX, ADCX and ADOX.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -33,6 +34,14 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "bit-operations.hpp"
 #include "montgomery.hpp"
+
+// The MULX/ADCX/ADOX row kernel is GCC-style inline assembly, so it is built
+// only for x86-64 with GCC or Clang. Defining PRIME_CAPACITOR_NO_ADX removes
+// it, which lets the tests cover the portable path on any processor.
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(PRIME_CAPACITOR_NO_ADX)
+#  define PRIME_CAPACITOR_ADX_KERNEL 1
+#  include <cpuid.h>
+#endif
 
 namespace prime_capacitor::detail {
 
@@ -123,6 +132,88 @@ inline std::uint32_t remainder_of_words(const Word* words, std::size_t count, st
     return static_cast<std::uint32_t>(remainder);
 }
 
+// ### Row Kernel for x86-64 with ADX ###
+
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+
+/// True when the processor offers BMI2 (MULX) and ADX (ADCX and ADOX). The
+/// library is built for the baseline x86-64 instruction set, so this is
+/// checked at run time instead of at compile time.
+inline bool processor_has_adx() noexcept {
+    unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
+    if (__get_cpuid_max(0, nullptr) < 7) {
+        return false;
+    }
+    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+    const bool has_bmi2 = (ebx & (1u << 8)) != 0;
+    const bool has_adx = (ebx & (1u << 19)) != 0;
+    return has_bmi2 && has_adx;
+}
+
+/// r[0..count) += a[0..count) * b, returning the carry word. The sum always
+/// fits, because r + a * b < 2^(64 count) * 2^64.
+///
+/// There are two carry chains: ADCX adds the high half of the previous
+/// product through the carry flag, and ADOX adds the word already in r through
+/// the overflow flag. The processor can run both at once, which an ordinary
+/// add-with-carry loop does not allow. The loop counter moves with LEA and
+/// JRCXZ, which leave both flags unchanged. Only call this when
+/// processor_has_adx() is true.
+inline Word add_row_adx(Word* r, const Word* a, std::size_t count, Word b) noexcept {
+    std::size_t single_count = count & 3;
+    const std::size_t block_count = count >> 2;
+    Word carry;
+    __asm__ volatile(
+        "xorl %%eax, %%eax\n\t" // Carry word = 0; also clears CF and OF.
+        "jrcxz 2f\n"
+        "1:\n\t" // One word at a time until a multiple of four remain.
+        "mulxq (%[a]), %%r8, %%r9\n\t"
+        "adcxq %%rax, %%r8\n\t"
+        "adoxq (%[r]), %%r8\n\t"
+        "movq %%r8, (%[r])\n\t"
+        "movq %%r9, %%rax\n\t"
+        "leaq 8(%[a]), %[a]\n\t"
+        "leaq 8(%[r]), %[r]\n\t"
+        "leaq -1(%%rcx), %%rcx\n\t"
+        "jrcxz 2f\n\t"
+        "jmp 1b\n"
+        "2:\n\t"
+        "movq %[blocks], %%rcx\n\t"
+        "jrcxz 4f\n"
+        "3:\n\t" // Four words per pass.
+        "mulxq 0(%[a]), %%r8, %%r9\n\t"
+        "adcxq %%rax, %%r8\n\t"
+        "adoxq 0(%[r]), %%r8\n\t"
+        "movq %%r8, 0(%[r])\n\t"
+        "mulxq 8(%[a]), %%r10, %%rax\n\t"
+        "adcxq %%r9, %%r10\n\t"
+        "adoxq 8(%[r]), %%r10\n\t"
+        "movq %%r10, 8(%[r])\n\t"
+        "mulxq 16(%[a]), %%r8, %%r9\n\t"
+        "adcxq %%rax, %%r8\n\t"
+        "adoxq 16(%[r]), %%r8\n\t"
+        "movq %%r8, 16(%[r])\n\t"
+        "mulxq 24(%[a]), %%r10, %%rax\n\t"
+        "adcxq %%r9, %%r10\n\t"
+        "adoxq 24(%[r]), %%r10\n\t"
+        "movq %%r10, 24(%[r])\n\t"
+        "leaq 32(%[a]), %[a]\n\t"
+        "leaq 32(%[r]), %[r]\n\t"
+        "leaq -1(%%rcx), %%rcx\n\t"
+        "jrcxz 4f\n\t"
+        "jmp 3b\n"
+        "4:\n\t" // Fold both pending carries into the carry word.
+        "movl $0, %%r8d\n\t" // MOV keeps the flags; XOR would clear them.
+        "adcxq %%r8, %%rax\n\t"
+        "adoxq %%r8, %%rax\n\t"
+        : "=&a"(carry), [a] "+r"(a), [r] "+r"(r), "+c"(single_count), "+d"(b)
+        : [blocks] "rm"(block_count)
+        : "r8", "r9", "r10", "cc", "memory");
+    return carry;
+}
+
+#endif // PRIME_CAPACITOR_ADX_KERNEL
+
 // ### Montgomery Arithmetic for Large Moduli ###
 
 /// Arithmetic modulo one large odd modulus n of k words, on values held in
@@ -142,6 +233,9 @@ public:
           lane_scratch_(maximum_lanes * (2 * word_count + 1), 0),
           one_(word_count, 0),
           minus_one_(word_count, 0) {
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+        use_adx_ = processor_has_adx();
+#endif
         // R mod n, found by doubling 1 a total of 64 * k times.
         one_[0] = 1;
         for (std::size_t step = 0; step < 64 * word_count; ++step) {
@@ -167,6 +261,15 @@ public:
         for (std::size_t i = 0; i < 2 * k + 1; ++i) {
             product[i] = 0;
         }
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+        if (use_adx_) {
+            for (std::size_t i = 0; i < k; ++i) {
+                product[i + k] = add_row_adx(product + i, b, k, a[i]);
+            }
+            reduce(result);
+            return;
+        }
+#endif
         for (std::size_t i = 0; i < k; ++i) {
             Word carry = 0;
             for (std::size_t j = 0; j < k; ++j) {
@@ -188,6 +291,13 @@ public:
         for (std::size_t i = 0; i < 2 * k + 1; ++i) {
             product[i] = 0;
         }
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+        if (use_adx_) {
+            for (std::size_t i = 0; i + 1 < k; ++i) {
+                product[i + k] = add_row_adx(product + 2 * i + 1, a + i + 1, k - 1 - i, a[i]);
+            }
+        } else
+#endif
         for (std::size_t i = 0; i < k; ++i) {
             Word carry = 0;
             for (std::size_t j = i + 1; j < k; ++j) {
@@ -223,9 +333,20 @@ public:
     /// for each other, so running several in the same loop lets the processor
     /// overlap their multiplications. This is about a quarter faster per
     /// square than squaring the values one at a time.
+    ///
+    /// The ADX row kernel already keeps the multiplier busy, so with it the
+    /// values are squared one at a time, which measured faster.
     template <std::size_t lane_count>
     void square_lanes(Word* const* values) const noexcept {
         static_assert(lane_count >= 1 && lane_count <= maximum_lanes, "too many lanes");
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+        if (use_adx_) {
+            for (std::size_t lane = 0; lane < lane_count; ++lane) {
+                square(values[lane], values[lane]);
+            }
+            return;
+        }
+#endif
         const std::size_t k = size();
         const std::size_t stride = 2 * k + 1;
         Word* products = lane_scratch_.data();
@@ -342,6 +463,26 @@ private:
         const std::size_t k = size();
         Word* product = scratch_.data();
         product[2 * k] = 0;
+#if defined(PRIME_CAPACITOR_ADX_KERNEL)
+        if (use_adx_) {
+            // The carry out of each row goes into the word above the row at
+            // once. The one bit that can carry past that word is held in
+            // pending and added by the next row, so no row walks a carry upward.
+            Word pending = 0;
+            for (std::size_t i = 0; i < k; ++i) {
+                const Word m = product[i] * negative_inverse_;
+                const Word row_carry = add_row_adx(product + i, modulus_.data(), k, m);
+                Word carry_out = 0;
+                const Word word = add_with_carry(product[i + k], row_carry, carry_out);
+                Word second_carry = 0;
+                product[i + k] = add_with_carry(word, pending, second_carry);
+                pending = carry_out + second_carry;
+            }
+            product[2 * k] = pending;
+            finish(product + k, result);
+            return;
+        }
+#endif
         for (std::size_t i = 0; i < k; ++i) {
             const Word m = product[i] * negative_inverse_;
             Word carry = 0;
@@ -375,6 +516,7 @@ private:
     mutable std::vector<Word> lane_scratch_;  // Working memory for square_lanes.
     std::vector<Word> one_;
     std::vector<Word> minus_one_;
+    bool use_adx_ = false;  // True when add_row_adx may run on this processor.
 };
 
 } // namespace prime_capacitor::detail
