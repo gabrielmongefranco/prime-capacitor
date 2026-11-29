@@ -47,11 +47,10 @@ constexpr std::uint64_t full_range_bases[6] = {325, 9375, 28178, 450775, 9780504
 // The bounded-base test runs this many bases side by side.
 constexpr std::size_t bounded_base_group = 8;
 
-constexpr std::uint32_t bounded_base_limit_for_bits(std::uint64_t bits) noexcept {
-    return static_cast<std::uint32_t>(bounded_base_limit_for_bit_length(bits));
-}
-
-static_assert(bounded_base_limit_for_bits(64) < small_prime_limit,
+// Bach's bound applies below sharper_bound_start, so to inputs of up to the
+// bit length of sharper_bound_start - 1 (12 bits for 2,999).
+static_assert(bounded_base_limit_for_bit_length(64) < small_prime_limit &&
+                  bach_base_limit_for_bit_length(bit_length_portable(sharper_bound_start - 1)) < small_prime_limit,
               "the small prime list must hold every base of the bounded-base test");
 
 /// The last part of a Miller-Rabin test: value is base^odd_part in Montgomery
@@ -311,7 +310,10 @@ std::size_t find_first_prime(const std::uint64_t* candidates, std::size_t count,
 }
 
 std::uint32_t bounded_base_limit(std::uint64_t n) noexcept {
-    return bounded_base_limit_for_bits(bit_length(n));
+    const std::uint64_t bits = bit_length(n);
+    const std::uint64_t limit =
+        n < sharper_bound_start ? bach_base_limit_for_bit_length(bits) : bounded_base_limit_for_bit_length(bits);
+    return static_cast<std::uint32_t>(limit);
 }
 
 std::size_t bounded_base_count(std::uint64_t n) noexcept {

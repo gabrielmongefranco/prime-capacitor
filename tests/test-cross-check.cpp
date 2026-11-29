@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-cross-check.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-28
+Last Modified: 2026-11-29
 Summary: Compares the independent routes to each answer with one another: the
          fixed-base test, the bounded-base test, the prime table, and a slow
          reference test written for this purpose. Also checks that the two
@@ -269,9 +269,12 @@ namespace detail = prime_capacitor::detail;
 
 void check_bounded_base_limits() {
     // The values that the documentation of the bounded-base test states.
-    CHECK_EQUAL(detail::bounded_base_limit(UINT64_MAX), 3935u);
-    CHECK_EQUAL(detail::bounded_base_limit(prime_capacitor::largest_64_bit_prime), 3935u);
-    CHECK_EQUAL(detail::bounded_base_count(prime_capacitor::largest_64_bit_prime), std::size_t{546});
+    CHECK_EQUAL(detail::bounded_base_limit(UINT64_MAX), 1967u);
+    CHECK_EQUAL(detail::bounded_base_limit(prime_capacitor::largest_64_bit_prime), 1967u);
+    CHECK_EQUAL(detail::bounded_base_count(prime_capacitor::largest_64_bit_prime), std::size_t{297});
+    // Below 3,000 the test uses Bach's bound: 2 * ln(2)^2 * 12^2 = 138 for 2,999, a 12-bit number.
+    CHECK_EQUAL(detail::bounded_base_limit(2999), 138u);
+    CHECK_EQUAL(detail::bounded_base_limit(3001), 69u);
 
     // Small primes use every prime below themselves: 2 for n = 3, and 2 and 3 for n = 5.
     CHECK_EQUAL(detail::bounded_base_count(3), std::size_t{1});
@@ -284,16 +287,19 @@ void check_bounded_base_limits() {
             const std::uint64_t n = random.next_with_bits(bits) | 1u;
             const std::uint32_t limit = detail::bounded_base_limit(n);
 
-            // Bach's theorem needs every prime base below 2 * ln(n)^2, so the
-            // limit must not be below that value rounded down.
+            // From 3,000 up the theorem of Lamzouri, Li, and Soundararajan
+            // needs every prime base up to ln(n)^2; below that Bach's theorem
+            // needs every prime base below 2 * ln(n)^2. The limit must not be
+            // below that value rounded down.
+            const long double factor = n >= 3000 ? 1.0L : 2.0L;
             const long double logarithm = std::log(static_cast<long double>(n));
-            const long double needed = std::floor(2.0L * logarithm * logarithm);
+            const long double needed = std::floor(factor * logarithm * logarithm);
             CHECK_AT(n, static_cast<long double>(limit) >= needed);
 
             // The limit depends on the bit length alone and stays close to the
-            // bound: it is below 2 * ln(2 * n)^2 + 1.
+            // bound: it is below factor * ln(2 * n)^2 + 1.
             const long double logarithm_of_double = std::log(2.0L * static_cast<long double>(n));
-            CHECK_AT(n, static_cast<long double>(limit) < 2.0L * logarithm_of_double * logarithm_of_double + 1.0L);
+            CHECK_AT(n, static_cast<long double>(limit) < factor * logarithm_of_double * logarithm_of_double + 1.0L);
 
             std::size_t expected_count = 0;
             for (std::uint64_t base = 2; base <= limit && base < n; ++base) {

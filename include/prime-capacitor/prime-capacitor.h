@@ -6,7 +6,7 @@ Created: 2026-11-28
 Last Modified: 2026-11-29
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
-         4,096 bits, plus the optional larger prime table.
+         131,072 bits, plus the optional larger prime table.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -82,16 +82,29 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 /*
  * The largest number of bits that the functions for large numbers accept:
- * 4,096. A number of this size has up to 1,234 decimal digits.
+ * 131,072 (2^17). A number of this size has up to 39,457 decimal digits.
  */
-#define PC_BIG_INTEGER_MAX_BITS 4096
+#define PC_BIG_INTEGER_MAX_BITS 131072
 
 /*
  * A buffer of this many characters holds any result of the functions for
- * large numbers: 1,234 digits for a 4,096-bit number plus the closing null
+ * large numbers: 39,457 digits for a 131,072-bit number plus the closing null
  * character.
  */
-#define PC_DECIMAL_BUFFER_SIZE 1235
+#define PC_DECIMAL_BUFFER_SIZE 39458
+
+/*
+ * The largest thread count that the functions for large numbers with a
+ * thread count accept: 64.
+ */
+#define PC_MAX_THREAD_COUNT 64
+
+/*
+ * The thread count that asks for one thread for each processor, as the
+ * system reports it, and at most PC_MAX_THREAD_COUNT. When the system reports
+ * no count, the call uses one thread.
+ */
+#define PC_ALL_PROCESSORS 0
 
 #ifdef __cplusplus
 extern "C" {
@@ -101,7 +114,7 @@ extern "C" {
 typedef enum pc_status {
     PC_OK = 0,               /* The call succeeded and the result was stored. */
     PC_NO_RESULT = 1,        /* The answer does not exist or does not fit in 64 bits. */
-    PC_INVALID_ARGUMENT = 2, /* A required pointer was null. */
+    PC_INVALID_ARGUMENT = 2, /* A required pointer was null, or an argument was outside its range. */
     PC_LIMIT_TOO_LARGE = 3,  /* The table limit is above PC_TABLE_MAX_LIMIT or does not fit in memory addressing. */
     PC_OUT_OF_MEMORY = 4,    /* The memory for a prime table could not be allocated. */
     PC_INTERNAL_ERROR = 5,   /* The library detected a defect in itself. Please report it. */
@@ -158,7 +171,8 @@ PRIME_CAPACITOR_API pc_status pc_prev_prime_u64(uint64_t n, uint64_t *result);
  * Strict mode. These three functions give the same answers as the functions
  * above, but above the built-in prime table they prove primality with the
  * bounded-base test instead of the fixed-base test. The bounded-base test tries
- * every prime base up to 2 * ln(n)^2, so it is much slower for prime inputs.
+ * every prime base up to ln(n)^2 (up to 2 * ln(n)^2 below 3,000), which is up
+ * to 297 bases for a 64-bit input, so it is much slower for prime inputs.
  * Use strict mode when the answer must not depend on the computed list of
  * pseudoprimes that the fixed-base test relies on.
  */
@@ -227,7 +241,16 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
  * for numbers of any size up to PC_BIG_INTEGER_MAX_BITS bits. Inputs below
  * 2^64 are answered as by the 64-bit functions. Inputs of 2^64 and above are
  * proven prime with the bounded-base test, which takes much longer for a
- * prime than for a composite number, and longer for a larger number.
+ * prime than for a composite number, and longer for a larger number: about
+ * 10 seconds for a 1,024-bit prime, and hours above about 4,096 bits.
+ *
+ * pc_is_prime_decimal and pc_is_prime_decimal_threads also have fast exact
+ * tests for two special forms, which cost about as much as one base of the
+ * bounded-base test: Mersenne numbers 2^p - 1 (the Lucas-Lehmer test) and
+ * Proth numbers k * 2^m + 1 with k odd and k < 2^m, which include the Fermat
+ * numbers. These are the practical way to prove a prime of more than about
+ * 4,096 bits; for example, 2^44497 - 1 takes about 5 seconds and 2^86243 - 1
+ * about 35 seconds on one core. The searches use the bounded-base test only.
  *
  * text and text_length give the digits 0 to 9, with no sign, spaces, or
  * separators, and no closing null character is needed. Leading zeros are
@@ -257,6 +280,41 @@ PRIME_CAPACITOR_API pc_status pc_next_prime_decimal(const char *text, size_t tex
 /* Writes the largest prime less than the input. Returns PC_NO_RESULT when the input is 2 or less. */
 PRIME_CAPACITOR_API pc_status pc_prev_prime_decimal(const char *text, size_t text_length, size_t maximum_bits,
                                                     char *buffer, size_t buffer_size);
+
+/*
+ * Large numbers with a thread count. These three functions give exactly the
+ * same answers as the three above, which use one thread. They spread the
+ * bounded-base test over thread_count threads, counting the calling thread,
+ * so a prime of 2^64 or above is proven sooner on a computer with several
+ * processors. Inputs below 2^64 always run on the calling thread.
+ *
+ * thread_count is from 0 to PC_MAX_THREAD_COUNT. 1 uses only the calling
+ * thread, and PC_ALL_PROCESSORS (0) uses one thread for each processor. The
+ * extra threads start only after base 2 and the first group of other bases
+ * pass, so a composite number almost never starts a thread. The threads are
+ * joined before the function returns. If the system cannot start a thread,
+ * the call uses the threads that did start. A library built without thread
+ * support runs every count on the calling thread; see pc_threads_supported.
+ *
+ * The other parameters and the status values are those of the functions
+ * above. A thread_count above PC_MAX_THREAD_COUNT gives PC_INVALID_ARGUMENT.
+ */
+PRIME_CAPACITOR_API pc_status pc_is_prime_decimal_threads(const char *text, size_t text_length, size_t maximum_bits,
+                                                          unsigned thread_count, bool *result);
+PRIME_CAPACITOR_API pc_status pc_next_prime_decimal_threads(const char *text, size_t text_length,
+                                                            size_t maximum_bits, unsigned thread_count, char *buffer,
+                                                            size_t buffer_size);
+PRIME_CAPACITOR_API pc_status pc_prev_prime_decimal_threads(const char *text, size_t text_length,
+                                                            size_t maximum_bits, unsigned thread_count, char *buffer,
+                                                            size_t buffer_size);
+
+/*
+ * Returns true when the library was built with thread support, so that a
+ * thread count above 1 can use more than the calling thread. Returns false
+ * when it was built without it; the functions with a thread count still work
+ * then and give the same answers, but run on the calling thread only.
+ */
+PRIME_CAPACITOR_API bool pc_threads_supported(void);
 
 #ifdef __cplusplus
 } /* extern "C" */

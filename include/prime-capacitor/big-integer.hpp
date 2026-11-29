@@ -4,7 +4,7 @@ big-integer.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
 Last Modified: 2026-11-29
-Summary: C++17 interface for integers of up to 4,096 bits: the BigInteger class
+Summary: C++17 interface for integers of up to 131,072 bits: the BigInteger class
          and is prime, next prime, and previous prime for it.
 Notes: See README file for documentation and full license information.
 
@@ -40,8 +40,9 @@ namespace prime_capacitor {
 
 enum class Mode;
 
-/// The largest number of bits that a BigInteger can hold: 4,096. A number of
-/// this size has up to 1,234 decimal digits.
+/// The largest number of bits that a BigInteger can hold: 131,072 (2^17). A
+/// number of this size has up to 39,457 decimal digits. Reading or writing
+/// the decimal text of a number of this size takes well under a second.
 inline constexpr std::size_t maximum_big_integer_bits = PC_BIG_INTEGER_MAX_BITS;
 
 /// The input size that BigInteger::from_decimal accepts when the caller does
@@ -51,6 +52,14 @@ inline constexpr std::size_t maximum_big_integer_bits = PC_BIG_INTEGER_MAX_BITS;
 /// program that reads numbers from untrusted users should keep a limit. The
 /// usage page lists measured times for each size.
 inline constexpr std::size_t default_maximum_input_bits = 1024;
+
+/// The largest thread count that the functions for large numbers accept: 64.
+inline constexpr unsigned maximum_thread_count = PC_MAX_THREAD_COUNT;
+
+/// The thread count that asks for one thread for each processor, as reported
+/// by std::thread::hardware_concurrency, and at most maximum_thread_count.
+/// When the system reports no count, the test uses one thread.
+inline constexpr unsigned all_processors = PC_ALL_PROCESSORS;
 
 /// Thrown when text that should hold a decimal integer does not, such as an
 /// empty string, a sign, a space, or any character other than 0 to 9.
@@ -140,26 +149,72 @@ inline bool operator>=(const BigInteger& a, const BigInteger& b) noexcept { retu
 /// exact for every n.
 ///
 /// Inputs below 2^64 are answered exactly as by the 64-bit function, including
-/// the choice of test by mode. Inputs of 2^64 and above always use the
-/// bounded-base test, because the fixed-base test is proven only below 2^64,
-/// so both modes give the same result there. A composite input is usually
-/// rejected after one Miller-Rabin test. A prime input needs every base up to
-/// 2 * ln(n)^2, so the time for a prime grows quickly with its size.
+/// the choice of test by mode. Inputs of 2^64 and above that have no small
+/// factor are checked for two special forms, each with its own exact test:
+///
+/// - Mersenne numbers 2^p - 1 use the Lucas-Lehmer test.
+/// - Proth numbers k * 2^m + 1, with k odd and k < 2^m, use Proth's theorem.
+///   The Fermat numbers 2^(2^j) + 1 are Proth numbers.
+///
+/// Each costs about as much as one Miller-Rabin test or less. On one core,
+/// 2^9941 - 1 takes about 0.06 seconds, 2^44497 - 1 about 5 seconds, and
+/// 2^86243 - 1 about 35 seconds. These tests are the practical way to prove
+/// that a number of more than about 4,096 bits is prime.
+///
+/// Every other input of 2^64 and above uses the bounded-base test, because
+/// the fixed-base test is proven only below 2^64, so both modes give the same
+/// result there. A composite input is usually rejected after one Miller-Rabin
+/// test. A prime input needs every prime base up to ln(n)^2, so the time for a
+/// prime grows quickly with its size: about 0.5 seconds at 512 bits, 10
+/// seconds at 1,024 bits, and hours above about 4,096 bits.
 ///
 /// Throws std::bad_alloc when memory runs out. Safe to use from several
 /// threads at once. It does not run in constant time.
 PRIME_CAPACITOR_API bool is_prime(const BigInteger& n, Mode mode);
 PRIME_CAPACITOR_API bool is_prime(const BigInteger& n);
 
+/// Is prime for a BigInteger, with the bounded-base test spread over several
+/// threads. The answer is exactly the same as from is_prime(n, mode) for every
+/// thread count; only the time differs.
+///
+/// thread_count is the number of threads to use, counting the calling thread.
+/// 1 runs everything on the calling thread, as the overload without a count
+/// does. all_processors (0) uses one thread for each processor. Inputs below
+/// 2^64 always run on the calling thread, because they are fast, and so do
+/// the tests for Mersenne and Proth numbers. Only the
+/// prime bases after base 2 and the first group of bases run on the extra
+/// threads, so a composite number that fails one of those early bases, which
+/// is nearly every composite number, never starts a thread. The extra threads
+/// are started for the call and joined before it returns.
+///
+/// If the system cannot start a thread, the test runs on the threads that did
+/// start, so the call still succeeds. A library built without thread support
+/// (pc_threads_supported() returns false) runs every count on the calling
+/// thread.
+///
+/// Throws std::invalid_argument when thread_count is above
+/// maximum_thread_count, and std::bad_alloc when memory runs out. The thread
+/// count is checked for every input, including small ones.
+PRIME_CAPACITOR_API bool is_prime(const BigInteger& n, Mode mode, unsigned thread_count);
+
 /// Next prime for a BigInteger: the smallest prime greater than n. The search
 /// is strict, so the next prime after 7 is 11. For n below 2 the result is 2.
 ///
 /// Every number between n and the result is proven composite, by a small
-/// factor or by a failed Miller-Rabin test, and the result is proven prime as
-/// by is_prime. Throws std::length_error when the result would have more than
-/// maximum_big_integer_bits bits, and std::bad_alloc when memory runs out.
+/// factor or by a failed Miller-Rabin test, and the result is proven prime
+/// with the bounded-base test, which the search uses even for Mersenne and
+/// Proth numbers. Throws std::length_error when the result would have more
+/// than maximum_big_integer_bits bits, and std::bad_alloc when memory runs
+/// out.
 PRIME_CAPACITOR_API BigInteger next_prime(const BigInteger& n, Mode mode);
 PRIME_CAPACITOR_API BigInteger next_prime(const BigInteger& n);
+
+/// Next prime for a BigInteger, with the bounded-base test of each candidate
+/// spread over thread_count threads as described for is_prime. The result is
+/// the same for every thread count. Throws std::invalid_argument when
+/// thread_count is above maximum_thread_count, and otherwise throws as the
+/// overload without a count does.
+PRIME_CAPACITOR_API BigInteger next_prime(const BigInteger& n, Mode mode, unsigned thread_count);
 
 /// Previous prime for a BigInteger: the largest prime less than n, or no value
 /// when n is 2 or less. The search is strict and proves its answer as
@@ -167,11 +222,25 @@ PRIME_CAPACITOR_API BigInteger next_prime(const BigInteger& n);
 PRIME_CAPACITOR_API std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode);
 PRIME_CAPACITOR_API std::optional<BigInteger> previous_prime(const BigInteger& n);
 
-/// Runs the bounded-base test on n with no prime table and no trial division:
-/// Miller-Rabin with every prime base up to 2 * ln(n)^2, computed from the bit
-/// length of n as for 64-bit inputs. Returns true when n is prime. The answer
-/// is exact for every n. Throws std::bad_alloc when memory runs out.
+/// Previous prime for a BigInteger, with the bounded-base test of each
+/// candidate spread over thread_count threads as described for is_prime. The
+/// result is the same for every thread count. Throws std::invalid_argument
+/// when thread_count is above maximum_thread_count, and otherwise throws as
+/// the overload without a count does.
+PRIME_CAPACITOR_API std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode, unsigned thread_count);
+
+/// Runs the bounded-base test on n with no prime table, no trial division, and
+/// no test for special forms: Miller-Rabin with every prime base up to
+/// ln(n)^2, computed from the bit length of n as for 64-bit inputs. Returns
+/// true when n is prime. The answer is exact for every n. A prime above about
+/// 4,096 bits takes hours. Throws std::bad_alloc when memory runs out.
 PRIME_CAPACITOR_API bool is_prime_bounded_base(const BigInteger& n);
+
+/// The bounded-base test as above, spread over thread_count threads as
+/// described for is_prime. Inputs below 2^64 always run on the calling thread.
+/// Throws std::invalid_argument when thread_count is above
+/// maximum_thread_count, and std::bad_alloc when memory runs out.
+PRIME_CAPACITOR_API bool is_prime_bounded_base(const BigInteger& n, unsigned thread_count);
 
 } // namespace prime_capacitor
 

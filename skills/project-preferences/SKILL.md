@@ -75,10 +75,17 @@ messages, help, and documentation. For example, "participant", not "subject" or
   the name of work area 3.
 - **table limit:** the number below which the prime table has an entry.
 - **fixed-base test:** the Miller-Rabin test with seven fixed bases, for inputs below 2^64.
-- **bounded-base test:** the Miller-Rabin test with every prime base up to `2 * ln(n)^2`,
-  for inputs of any size.
-- **large number:** an integer of 2^64 or more, up to 4,096 bits, held in the
+- **bounded-base test:** the Miller-Rabin test with every prime base up to `ln(n)^2`
+  (up to `2 * ln(n)^2` for n below 3,000), for inputs of any size.
+- **large number:** an integer of 2^64 or more, up to 131,072 bits, held in the
   `BigInteger` class. Not "bignum" or "big int" in prose.
+- **Mersenne number:** a number 2^p - 1. The library proves it prime or composite
+  with the Lucas-Lehmer test.
+- **Proth number:** a number k * 2^m + 1 with k odd and k < 2^m. The library proves
+  it prime or composite with Proth's theorem. The Fermat numbers 2^(2^j) + 1 are
+  Proth numbers.
+- **special-form tests:** the exact tests for Mersenne numbers and Proth numbers,
+  which "is prime" tries before the bounded-base test.
 - **strict mode:** answering with the bounded-base test instead of the fixed-base test
   above the prime table.
 - **next prime** and **previous prime:** the nearest prime above or below the input.

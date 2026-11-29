@@ -7,8 +7,9 @@ Last Modified: 2026-11-29
 Summary: Fuzz target that checks the three operations, the C interface, and a
          small prime table against each other on arbitrary input bytes,
          checks prime counts and the n-th prime on small values, and reads
-         the same bytes as decimal text for the big-integer functions. It can
-         also be built as a program that makes its own pseudo-random inputs.
+         the same bytes as decimal text for the big-integer functions, with
+         one thread and with several. It can also be built as a program that
+         makes its own pseudo-random inputs.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -107,6 +108,11 @@ constexpr std::size_t text_search_maximum_bits = 160;
 // only for values below 2^64, which is quick, and reports every larger value
 // as too large.
 constexpr std::size_t c_text_maximum_bits = 64;
+
+// The decimal text is also tested with a thread count from 0 to this value
+// minus 1, chosen by the length of the input. 0 means one thread for each
+// processor.
+constexpr std::size_t text_thread_count_choices = 5;
 
 // The longest part of a text input shown in a failure message.
 constexpr std::size_t shown_text_length = 200;
@@ -396,6 +402,14 @@ void check_decimal_text(const std::uint8_t* data, std::size_t size) {
     bool c_result = false;
     const pc_status c_status = pc_is_prime_decimal(characters, size, c_text_maximum_bits, &c_result);
 
+    // The functions with a thread count must give the same status and answer.
+    const unsigned thread_count = static_cast<unsigned>(size % text_thread_count_choices);
+    bool c_threads_result = false;
+    const pc_status c_threads_status =
+        pc_is_prime_decimal_threads(characters, size, c_text_maximum_bits, thread_count, &c_threads_result);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, c_threads_status == c_status);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, c_status != PC_OK || c_threads_result == c_result);
+
     // ### Read The Text ###
     std::optional<BigInteger> parsed;
     try {
@@ -426,6 +440,7 @@ void check_decimal_text(const std::uint8_t* data, std::size_t size) {
         return;
     }
     const bool n_is_prime = prime_capacitor::is_prime(n);
+    PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, prime_capacitor::is_prime(n, Mode::standard, thread_count) == n_is_prime);
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, n_is_prime == prime_capacitor::is_prime(*small));
         PRIME_CAPACITOR_FUZZ_TEXT_CHECK(text, prime_capacitor::is_prime(n, Mode::strict) == n_is_prime);

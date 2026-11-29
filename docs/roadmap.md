@@ -16,7 +16,7 @@ each one, the order they come in, and how each one uses the 2026 proof of the
 Riemann hypothesis. It is for maintainers and contributors who want to know where
 the project is going.
 
-> **Status:** version 0.3 of the C++ library is built. It covers work area 1 and
+> **Status:** version 0.4 of the C++ library is built. It covers work area 1 and
 > the first part of work area 3. Everything else on this page is planned. Each
 > section will be updated when its work area produces something that can be
 > checked.
@@ -25,7 +25,7 @@ the project is going.
 
 | Work area | Goal | Status |
 |---|---|---|
-| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | Version 0.2 of the C++ library is built for inputs below 2^64 and large numbers of up to 4,096 bits. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md). |
+| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | Version 0.4 of the C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md). |
 | 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
 | 3. Prime database | Exact prime counts, "the n-th prime" queries, and compact storage of primes | Started. The C++ library counts primes up to 10^14, counts primes in any 64-bit range, and finds the n-th prime. Stored counts and storage formats are not built yet. |
 | 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
@@ -45,7 +45,7 @@ logical step. The proof also covers the generalized Riemann hypothesis (GRH) for
 Dirichlet L-functions. The Lean and Mathlib communities certified the statement and
 the proof the next day.
 
-Many older results were proven "if RH is true" or "if GRH is true". Three of them
+Many older results were proven "if RH is true" or "if GRH is true". Four of them
 matter here, and they no longer need that condition. In the formulas below, `ln` is
 the natural logarithm and `sqrt` is the square root.
 
@@ -53,6 +53,10 @@ the natural logarithm and `sqrt` is the square root.
   that a composite number n always fails the Miller-Rabin test for some prime base
   below `2 * ln(n)^2`. This project calls the test that tries all of those bases the
   bounded-base test.
+- **A sharper limit for that test.** Lamzouri, Li, and Soundararajan showed in
+  2015 that for n of at least 3,000, prime bases up to `ln(n)^2` are enough.
+  Since version 0.4 the bounded-base test uses this limit, and Bach's limit only
+  below 3,000. For a 64-bit input that means at most 297 bases instead of 546.
 - **A limit on the distance to the next prime.** Carneiro, Milinovich, and
   Soundararajan showed in 2019 that there is always a prime between x and
   `x + (22/25) * sqrt(x) * ln(x)`, for every x of at least 4.
@@ -79,12 +83,56 @@ prime table for small inputs and deterministic primality tests for larger ones. 
 [plan for the exact library](exact-library-plan.md) has the design, the milestones,
 and the open decisions.
 
-Version 0.2 is a C++17 library with a C interface for inputs below 2^64 and for
-large numbers of up to 4,096 bits. The
+Version 0.4 is a C++17 library with a C interface for inputs below 2^64 and for
+large numbers of up to 131,072 bits. The
 [usage page](usage.md) shows how to build and call it, the
 [architecture page](architecture.md) describes how it works, and the
 [verification and benchmarks page](verification.md) lists the checks and the
 measured speed.
+
+#### Finished in version 0.4
+
+- The bounded-base test uses the `ln(n)^2` limit of Lamzouri, Li, and
+  Soundararajan for n of at least 3,000, and Bach's `2 * ln(n)^2` below that.
+- The bounded-base test for large numbers can use several threads when the
+  caller asks. The answer is the same for every thread count.
+- "Is prime" proves Mersenne numbers with the Lucas-Lehmer test and Proth
+  numbers with Proth's theorem, which covers Pepin's test for Fermat numbers.
+- Large numbers can have up to 131,072 bits instead of 4,096. The bounded-base
+  test stays exact at every size, but above about 4,096 bits it takes hours for
+  a prime.
+
+#### Open items
+
+These items are planned and not built. Issue
+[#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11)
+describes the research behind several of them, and issue
+[#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) covers
+factoring.
+
+- **APR-CL in strict mode.** The Adleman-Pomerance-Rumely test, as improved by
+  Cohen and Lenstra, proves primality without depending on GRH. It could give
+  strict mode an unconditional proof for numbers above about 256 bits.
+- **ECPP certificates.** Elliptic curve primality proving (ECPP) can write a
+  certificate that a separate program checks quickly. The plan is to write
+  certificates and an independent checker for them.
+- **AVX-512 IFMA multiplication.** A multiply path that uses the AVX-512
+  integer fused multiply-add instructions. The estimate is about 5 times faster
+  on processors that have them. Only a prototype is planned so far, and the
+  estimate has not been measured.
+- **Deterministic helpers with proven search limits.** Each one would search
+  only up to a limit that the 2026 proof makes unconditional, so its answer is
+  exact:
+  - `smallest_nonresidue(p)`: the smallest quadratic non-residue modulo a
+    prime p.
+  - `sqrt_mod_prime(a, p)`: a square root of a modulo a prime p.
+  - `two_squares(p)`: x and y with x^2 + y^2 = p, for a prime p that leaves a
+    remainder of 1 when divided by 4.
+  - `kth_root_mod_prime`: a k-th root of a number modulo a prime p.
+  - `primitive_root`: a primitive root modulo a prime p, given the
+    factorization of p - 1.
+- **Factoring.** Issue #8 plans `factor_u64` and `factor_range` for 64-bit
+  numbers.
 
 ### Work area 2: verified library
 
@@ -125,6 +173,15 @@ project.
    vectors.
 5. Decide whether to contribute to the outside project or keep separate proof
    files in this repository.
+6. Since version 0.4, the library relies on the `ln(n)^2` limit of Lamzouri,
+   Li, and Soundararajan for n of at least 3,000. The formal statement in
+   grh-miller is Bach's `2 * ln(n)^2` limit. A verified test must either
+   formalize the sharper limit or use Bach's limit.
+
+A practical first step is a Lean program that checks primality certificates,
+such as the ECPP certificates planned for work area 1. Checking a certificate is
+much simpler than proving the test that produced it, and a verified checker
+would confirm each prime it accepts without trusting the C++ code.
 
 #### Limits
 
@@ -295,6 +352,10 @@ of the current work, read the [plan for the exact library](exact-library-plan.md
   guides, verification reports, and talks about the proof.
 - [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8):
   Bach's 1990 paper.
+- [Conditional bounds for the least quadratic non-residue and related problems](https://arxiv.org/abs/1309.3595):
+  the paper by Lamzouri, Li, and Soundararajan with the `ln(n)^2` limit.
+- [Issue #11: factoring experiments and what the Riemann hypothesis proof changes for RSA](https://github.com/gabrielmongefranco/prime-capacitor/issues/11)
+- [Issue #8: factoring](https://github.com/gabrielmongefranco/prime-capacitor/issues/8)
 - [Fourier optimization and prime gaps](https://arxiv.org/pdf/1708.04122): the
   paper by Carneiro, Milinovich, and Soundararajan with the distance limit.
 - Lowell Schoenfeld, "Sharper bounds for the Chebyshev functions theta(x) and

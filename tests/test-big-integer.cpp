@@ -68,8 +68,17 @@ constexpr std::size_t long_zero_count = 1000000;
 // slow computers.
 constexpr double maximum_long_text_milliseconds = 1000.0;
 
-// The number of decimal digits in 2^4096 - 1, the largest value.
+// The number of decimal digits in 2^131072 - 1, the largest value.
 constexpr std::size_t largest_value_digit_count = PC_DECIMAL_BUFFER_SIZE - 1;
+
+// The tests that try every power of two or of ten, and the pseudo-random
+// values, stay at or below this many bits. Each step of those tests costs time
+// in proportion to the size of the number or more, so going up to the maximum
+// would take hours. The values at the maximum are tested on their own.
+constexpr std::size_t exhaustive_check_bits = 4096;
+
+// The number of decimal digits in 2^4096 - 1.
+constexpr std::size_t exhaustive_check_digit_count = 1234;
 
 // The names that exception_thrown_by reports.
 const char* const no_exception = "no exception";
@@ -217,11 +226,31 @@ int decimal_compare(const std::string& a, const std::string& b) {
     return a < b ? -1 : (a == b ? 0 : 1);
 }
 
-/// 2^exponent in decimal, by doubling the text "1" exponent times.
+/// 2^exponent in decimal. The value is kept in pieces of nine decimal
+/// digits, lowest piece first, and multiplied by 2^29 or a smaller power of
+/// two until the exponent is used up. A piece times 2^29 plus a carry stays
+/// below 2^64.
 std::string reference_power_of_two_decimal(std::size_t exponent) {
-    std::string text = "1";
-    for (std::size_t step = 0; step < exponent; ++step) {
-        text = decimal_add(text, text);
+    constexpr std::uint64_t piece_base = 1000000000u;
+    std::vector<std::uint64_t> pieces = {1};
+    for (std::size_t remaining = exponent; remaining > 0;) {
+        const unsigned shift = static_cast<unsigned>(remaining < 29 ? remaining : 29);
+        std::uint64_t carry = 0;
+        for (std::uint64_t& piece : pieces) {
+            const std::uint64_t value = (piece << shift) + carry;
+            piece = value % piece_base;
+            carry = value / piece_base;
+        }
+        while (carry != 0) {
+            pieces.push_back(carry % piece_base);
+            carry /= piece_base;
+        }
+        remaining -= shift;
+    }
+    std::string text = std::to_string(pieces.back());
+    for (std::size_t index = pieces.size() - 1; index-- > 0;) {
+        const std::string piece_text = std::to_string(pieces[index]);
+        text += std::string(9 - piece_text.size(), '0') + piece_text;
     }
     return text;
 }
@@ -303,15 +332,16 @@ void test_known_decimal_values() {
     CHECK_EQUAL(BigInteger::from_decimal("0001").to_decimal(), "1");
 }
 
-/// Every power of ten that fits, 10^0 through 10^1233.
+/// Every power of ten up to 10^1233, the largest below 2^4096, and the
+/// largest power of ten that fits, 10^39456.
 void test_powers_of_ten() {
     std::string text = "1";
-    for (std::size_t exponent = 0; text.size() <= largest_value_digit_count; ++exponent) {
+    for (std::size_t exponent = 0; text.size() <= exhaustive_check_digit_count; ++exponent) {
         const BigInteger parsed = BigInteger::from_decimal(text, maximum_big_integer_bits);
         CHECK_EQUAL_AT(text, parsed.to_decimal(), text);
         // The reference conversion is slow for long text, so only some
         // exponents compare words.
-        if (exponent % 37 == 0 || exponent == 100 || text.size() == largest_value_digit_count) {
+        if (exponent % 37 == 0 || exponent == 100 || text.size() == exhaustive_check_digit_count) {
             const ReferenceWords words = test_support::reference_words_from_decimal(text);
             CHECK_AT(text, parsed.words() == words);
             CHECK_EQUAL_AT(text, parsed.bit_length(), test_support::bit_length_of_words(words));
@@ -323,10 +353,20 @@ void test_powers_of_ten() {
     const BigInteger googol = BigInteger::from_decimal("1" + std::string(100, '0'), maximum_big_integer_bits);
     CHECK_EQUAL(googol.bit_length(), 333u);
 
-    // 10^1233 is below 2^4096, so it fits; 10^1234 and the largest 1,234-digit
-    // number do not.
+    // 10^1233 is below 2^4096, so it fits in 4,096 bits; 10^1234 does not.
+    const std::string power_below_4096_bits = "1" + std::string(exhaustive_check_digit_count - 1, '0');
+    CHECK_EQUAL(BigInteger::from_decimal(power_below_4096_bits, 4096).bit_length(), 4096u);
+    CHECK_EQUAL(exception_thrown_by([&] { BigInteger::from_decimal(power_below_4096_bits + "0", 4096); }),
+                length_error);
+
+    // 10^39456 is below 2^131072, so it fits; 10^39457 and the largest
+    // 39,457-digit number do not.
     const std::string largest_power = "1" + std::string(largest_value_digit_count - 1, '0');
-    CHECK_EQUAL(BigInteger::from_decimal(largest_power, maximum_big_integer_bits).bit_length(), 4096u);
+    const BigInteger largest_power_value = BigInteger::from_decimal(largest_power, maximum_big_integer_bits);
+    const ReferenceWords largest_power_words = test_support::reference_words_from_decimal(largest_power);
+    CHECK(largest_power_value.words() == largest_power_words);
+    CHECK_EQUAL(largest_power_value.to_decimal(), largest_power);
+    CHECK_EQUAL(largest_power_value.bit_length(), test_support::bit_length_of_words(largest_power_words));
     CHECK_EQUAL(exception_thrown_by([] {
                     BigInteger::from_decimal("1" + std::string(largest_value_digit_count, '0'), maximum_big_integer_bits);
                 }),
@@ -337,10 +377,10 @@ void test_powers_of_ten() {
                 length_error);
 }
 
-/// 2^4096 - 1, the largest value, worked out three ways.
+/// 2^131072 - 1, the largest value, worked out three ways.
 void test_largest_value() {
     const std::string power_text = reference_power_of_two_decimal(maximum_big_integer_bits);
-    // 2^4096 ends in the digit 6, so subtracting 1 changes only the last digit.
+    // 2^131072 ends in the digit 6, so subtracting 1 changes only the last digit.
     CHECK_EQUAL(power_text.back(), '6');
     std::string largest_text = power_text;
     largest_text.back() = '5';
@@ -352,20 +392,20 @@ void test_largest_value() {
     CHECK_EQUAL(test_support::reference_decimal_from_words(largest.words()), largest_text);
     CHECK_EQUAL(BigInteger::from_decimal(largest_text, maximum_big_integer_bits), largest);
 
-    // 2^4096 - 1 = 2 * 2^4095 - 1, from the library's own 2^4095.
+    // 2^131072 - 1 = 2 * 2^131071 - 1, from the library's own 2^131071.
     const BigInteger half = BigInteger::power_of_two(maximum_big_integer_bits - 1);
     const std::string half_text = half.to_decimal();
     CHECK_EQUAL(half_text, reference_power_of_two_decimal(maximum_big_integer_bits - 1));
     CHECK_EQUAL(decimal_subtract(decimal_add(half_text, half_text), "1"), largest_text);
 
-    // 2^4095 - 1 has every bit set except the top one.
+    // 2^131071 - 1 has every bit set except the top one.
     ReferenceWords below_half = all_bits_set(maximum_big_integer_bits / 64);
     below_half.back() = UINT64_MAX >> 1;
     CHECK(half.minus(1).words() == below_half);
     CHECK_EQUAL(half.minus(1).plus(1), half);
 
     // The value fits exactly at the maximum and not one bit below it, and
-    // 2^4096 is one bit over.
+    // 2^131072 is one bit over.
     CHECK_EQUAL(exception_thrown_by([&] { BigInteger::from_decimal(largest_text, maximum_big_integer_bits - 1); }),
                 length_error);
     CHECK_EQUAL(exception_thrown_by([&] { BigInteger::from_decimal(power_text, maximum_big_integer_bits); }),
@@ -381,7 +421,7 @@ void test_random_values() {
         // Half of the values have at most three words, because small values
         // are the most common in practice.
         const std::size_t bits = 1 + static_cast<std::size_t>(count % 2 == 0 ? random.next_below(192)
-                                                                              : random.next_below(maximum_big_integer_bits));
+                                                                              : random.next_below(exhaustive_check_bits));
         const ReferenceWords words = random_words_with_bits(random, bits);
         const std::string expected_text = test_support::reference_decimal_from_words(words);
         const BigInteger value = BigInteger::from_words(words);
@@ -440,7 +480,7 @@ void test_words_interface() {
     CHECK(BigInteger::from_words({5, 0}).words() == ReferenceWords{5});
     CHECK(BigInteger::from_words({0, 7, 0, 0}).words() == (ReferenceWords{0, 7}));
 
-    // 64 words is the most a value can have. Zero words above them are removed.
+    // 2,048 words is the most a value can have. Zero words above them are removed.
     const ReferenceWords largest_words = all_bits_set(maximum_big_integer_bits / 64);
     CHECK(BigInteger::from_words(largest_words).words() == largest_words);
     ReferenceWords padded = largest_words;
@@ -460,7 +500,7 @@ void test_words_interface() {
 
 void test_powers_of_two() {
     std::string expected_text = "1";
-    for (std::size_t exponent = 0; exponent < maximum_big_integer_bits; ++exponent) {
+    for (std::size_t exponent = 0; exponent < exhaustive_check_bits; ++exponent) {
         const BigInteger power = BigInteger::power_of_two(exponent);
         ReferenceWords expected_words(exponent / 64 + 1, 0);
         expected_words.back() = std::uint64_t{1} << (exponent % 64);
@@ -477,7 +517,14 @@ void test_powers_of_two() {
     CHECK_EQUAL(BigInteger::power_of_two(63).to_uint64(), std::uint64_t{1} << 63);
     CHECK(BigInteger::power_of_two(64).words() == (ReferenceWords{0, 1}));
 
-    // 2^4096 has 4,097 bits, one more than the maximum.
+    // The largest powers of two, each against the reference conversion.
+    for (std::size_t exponent = maximum_big_integer_bits - 65; exponent < maximum_big_integer_bits; exponent += 16) {
+        const BigInteger power = BigInteger::power_of_two(exponent);
+        CHECK_EQUAL_AT(exponent, power.bit_length(), exponent + 1);
+        CHECK_EQUAL_AT(exponent, power.to_decimal(), reference_power_of_two_decimal(exponent));
+    }
+
+    // 2^131072 has 131,073 bits, one more than the maximum.
     CHECK_EQUAL(exception_thrown_by([] { BigInteger::power_of_two(maximum_big_integer_bits); }), length_error);
     CHECK_EQUAL(exception_thrown_by([] { BigInteger::power_of_two(maximum_big_integer_bits + 1); }), length_error);
     CHECK_EQUAL(exception_thrown_by([] { BigInteger::power_of_two(std::numeric_limits<std::size_t>::max()); }),
@@ -505,7 +552,7 @@ void test_addition_and_subtraction() {
     CHECK_EQUAL(BigInteger().minus(0), BigInteger());
     CHECK_EQUAL(BigInteger(UINT64_MAX).minus(UINT64_MAX), BigInteger());
 
-    // Results above 4,096 bits are refused, and so are negative results.
+    // Results above 131,072 bits are refused, and so are negative results.
     const BigInteger largest = BigInteger::from_words(all_bits_set(maximum_big_integer_bits / 64));
     CHECK_EQUAL(largest.minus(4).plus(4), largest);
     CHECK_EQUAL(exception_thrown_by([&] { largest.plus(1); }), length_error);
@@ -610,10 +657,10 @@ void test_malformed_text() {
 
 void test_maximum_bits_argument() {
     CHECK_EQUAL(prime_capacitor::default_maximum_input_bits, 1024u);
-    CHECK_EQUAL(maximum_big_integer_bits, 4096u);
+    CHECK_EQUAL(maximum_big_integer_bits, 131072u);
     CHECK_EQUAL(maximum_big_integer_bits, static_cast<std::size_t>(PC_BIG_INTEGER_MAX_BITS));
 
-    // A maximum outside 1 to 4,096 is a mistake by the caller, not in the text.
+    // A maximum outside 1 to 131,072 is a mistake by the caller, not in the text.
     const std::size_t invalid_maximums[] = {0, maximum_big_integer_bits + 1, 1000000,
                                             std::numeric_limits<std::size_t>::max()};
     for (const std::size_t maximum : invalid_maximums) {
@@ -631,7 +678,7 @@ void test_maximum_bits_argument() {
 /// For each maximum m, 2^m - 1 must be accepted and 2^m refused.
 void test_values_at_the_maximum() {
     const std::size_t maximums[] = {1, 2, 3, 8, 9, 10, 63, 64, 65, 100, 127, 128, 129, 255, 256, 257,
-                                    1000, 1023, 1024, 1025, 2048, 4095, 4096};
+                                    1000, 1023, 1024, 1025, 2048, 4095, 4096, 4097, 65536, 131071, 131072};
     for (const std::size_t maximum : maximums) {
         ReferenceWords power_words(maximum / 64 + 1, 0);
         power_words.back() = std::uint64_t{1} << (maximum % 64);

@@ -24,9 +24,10 @@ rests on.
 
 ### Automated tests
 
-These run with `ctest` in about 80 seconds in an optimized build, one test at a time. Most of that
-time is the test of the large-number vectors, which proves hundreds of primes of
-up to 607 bits. The [usage page](usage.md) has the build commands.
+These run with `ctest` in about 60 seconds in an optimized build with GCC 13.3
+on a 4-core cloud computer, one test at a time, measured on 2026-11-29. Most of
+that time is spent in `test-prime-count` and `test-big-vectors`, which take 17
+and 14 seconds, and in `test-threads`, which takes 8 seconds. The [usage page](usage.md) has the build commands.
 
 | Test | Coverage |
 |---|---|
@@ -41,6 +42,9 @@ up to 607 bits. The [usage page](usage.md) has the build commands.
 | `test-tricky-composites` | Composite numbers that fool weaker tests: numbers that pass every prime base up to 31, 37, or 41, Carmichael numbers, squares of primes, and products such as p(2p - 1). Each is proven composite by multiplying its factors back. |
 | `test-prime-count` | Prime counts and the n-th prime against published values up to 10^13 and the 10^11-th prime, against an independent sieve, and against `is_prime` on every number near 2^32, 2^53, 2^63, and the top of the 64-bit range |
 | `test-big-integer` | Reading and writing decimal text, arithmetic, and every kind of invalid input, including a ten-million-digit number that must be rejected quickly |
+| `test-special-forms` | The tests for Mersenne numbers and Proth numbers against the published lists of such primes, an independent Lucas-Lehmer test written with slow reference arithmetic, and the bounded-base test. It includes Fermat numbers, perfect squares, base-2 Fermat pseudoprimes of Proth form below and above 2^64, a Proth number that a small prime base divides, and numbers of neither form. It also checks the arithmetic modulo a Mersenne number where it wraps around. |
+| `test-threads` | The same answers for every thread count on primes, composite numbers, and strong pseudoprimes of 78 to 700 bits, through C++ and C, plus the checks of the thread count and searches near 2^512 with four threads. The bounded-base test also runs with only 4 to 12 bases at a time, so numbers of a few hundred bits reach the later chunks of bases and leave fewer groups of bases than threads. |
+| `test-size-limits` | The largest number of 131,072 bits is read, written, and tested, one bit more is refused, `from_decimal` still refuses 1,025 bits by default, and the C buffer holds the largest number in decimal |
 | `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers |
 | Smoke tests | Short runs of the benchmark program and of the verification tool |
 
@@ -50,7 +54,12 @@ these configurations.
 - GCC and Clang on Ubuntu, the Microsoft compiler on Windows, and Apple Clang
   on macOS, with compiler warnings treated as errors.
 - GCC and Clang with the address and undefined-behavior sanitizers.
-- GCC with the portable 128-bit multiplication.
+- GCC with the portable 128-bit multiplication, which also leaves out the
+  MULX, ADCX, and ADOX loop.
+- Clang with ThreadSanitizer, which looks for data races between threads.
+- GCC with `PRIME_CAPACITOR_NO_ADX`, so the portable large-number loops run
+  on processors that have the ADX feature.
+- GCC with `PRIME_CAPACITOR_ENABLE_THREADS=OFF`, a build without threads.
 - A 60-second run of the fuzz target with Clang and sanitizers.
 - A check that `data/test-vectors.csv` matches what its script produces.
 
@@ -68,20 +77,25 @@ build/bin/prime-capacitor-verify
 ```
 
 That command runs every check except the pseudoprime list, which needs a file.
-It takes about 3 minutes and uses all processor cores. The `counts` check uses up
-to 1.6 GB of memory, because each range near 2^64 needs about 400 MB. The table shows the results with GCC 13 on a 4-core cloud computer.
+It uses all processor cores, and took 68 seconds on a 4-core cloud computer. The
+`counts` check uses up to 1.6 GB of memory, because each range near 2^64 needs
+about 400 MB. The table shows the results with GCC 13.3 on a 4-core cloud
+computer with an Intel Xeon processor, measured on 2026-11-29. The pseudoprimes
+row was not measured again on that date, because that check needs a separate
+file.
 
 | Check | Sub-command | Result | Time |
 |---|---|---|---|
-| Fixed-base test against the sieve, for every integer below 4,759,123,141 | `exhaustive` | No mismatch. The range covers every input that uses the three-base path. | 51 seconds |
+| Fixed-base test against the sieve, for every integer below 4,759,123,141 | `exhaustive` | No mismatch. The range covers every input that uses the three-base path. | 37 seconds |
 | The same below 2^32 | `exhaustive --limit 4294967296` | No mismatch. 203,280,221 primes, which matches the published count. | 33 seconds |
-| Bounded-base test against the sieve, for every integer below 100,000,000 | `bounded` | No mismatch. 5,761,455 primes, which matches the published count. | 7 seconds |
-| Fixed-base test against bounded-base test, on 20,000,000 pseudo-random inputs of 21 to 64 bits | `random` | No mismatch. Both tests found 761,860 primes. | 3 seconds |
-| Gap of 1,550 after 18,361,375,334,787,046,697, and a walk down the 100,000 largest 64-bit primes | `gaps` | No problem found. | 1 second |
-| Large-number functions against the 64-bit functions, on 2,002,048 values below 2^64 | `big-small` | No mismatch. | 3 seconds |
-| Composite answers for 2,000 pseudo-random large numbers of 65 to 256 bits, against independent arithmetic | `big-random` | No mismatch. All 1,955 composite answers were confirmed by a factor or a failed Miller-Rabin test. The 45 prime answers pass bases 2, 3, and 5, which checks them only in part. | 0.3 seconds |
-| Every Mersenne number 2^p - 1 with a prime p up to 1,279, against an independent Lucas-Lehmer test | `mersenne` | No mismatch. All 15 Mersenne primes in that range were found. | 75 seconds |
-| Prime counts up to 10^k for k from 0 to 14 and the 10^k-th prime for k from 0 to 12, against published values, and 100 ranges of 100,000 numbers spread over the 64-bit range against `is_prime` | `counts` | No problem found. The ranges held 468,476 primes. | 34 seconds |
+| Bounded-base test against the sieve, for every integer below 100,000,000 | `bounded` | No mismatch. 5,761,455 primes, which matches the published count. | 4.3 seconds |
+| Fixed-base test against bounded-base test, on 20,000,000 pseudo-random inputs of 21 to 64 bits | `random` | No mismatch. Both tests found 761,860 primes. | 2.0 seconds |
+| Gap of 1,550 after 18,361,375,334,787,046,697, and a walk down the 100,000 largest 64-bit primes | `gaps` | No problem found. | 0.7 seconds |
+| Large-number functions against the 64-bit functions, on 2,002,048 values below 2^64 | `big-small` | No mismatch. | 1.3 seconds |
+| Composite answers for 2,000 pseudo-random large numbers of 65 to 256 bits, against independent arithmetic | `big-random` | No mismatch. All 1,955 composite answers were confirmed by a factor or a failed Miller-Rabin test. The 45 prime answers pass bases 2, 3, and 5, which checks them only in part. | 0.1 seconds |
+| Every Mersenne number 2^p - 1 with a prime p up to 4,423, against an independent Lucas-Lehmer test | `mersenne` | No mismatch in 602 exponents. Both tests found the 20 Mersenne primes in that range, which matches the published list. Measured with the version 0.4 code. | 4.7 seconds |
+| Every Proth number k * 2^m + 1 with an odd k below 256 and m up to 600, against an independent Proth test | `proth` | No mismatch in 76,031 numbers. Both found 1,454 primes, and the answers for k = 1 and k = 3 match the published lists. Every answer was proven. Measured with the version 0.4 code. | 0.6 seconds |
+| Prime counts up to 10^k for k from 0 to 14 and the 10^k-th prime for k from 0 to 12, against published values, and 100 ranges of 100,000 numbers spread over the 64-bit range against `is_prime` | `counts` | No problem found. The ranges held 468,476 primes. | 18 seconds |
 | Every base-2 pseudoprime below 2^64 | `pseudoprimes --file` | All 118,968,378 numbers are reported composite. 31,894,014 of them are strong pseudoprimes, which matches the published count. | 44 seconds |
 
 #### Pseudoprime list check
@@ -128,62 +142,73 @@ include the rows for a larger prime table.
 build/bin/prime-capacitor-benchmark
 ```
 
-The table shows nanoseconds (ns) per call for 64-bit numbers, measured with
-version 0.1 on one core of a shared cloud computer with an Intel Xeon processor. The textbook column is a
-plain implementation of the same seven-base test, which is part of the
-benchmark program. Your numbers will differ.
+The table shows nanoseconds (ns) per call for 64-bit numbers, on one core of a
+shared cloud computer with an Intel Xeon processor. The GCC 13 column was
+measured with version 0.4 and GCC 13.3 on 2026-11-29. The two Clang 18 columns
+were measured with version 0.1 and have not been measured again. The textbook
+column is a plain implementation of the same seven-base test, which is part of
+the benchmark program. Your numbers will differ.
 
 | Operation | GCC 13 | Clang 18 | Textbook test, Clang 18 |
 |---|---|---|---|
 | Is prime, built-in table, inputs below 10^6 | 1.7 ns | 1.6 ns | |
 | Is prime, random inputs below 2^32 | 30 ns | 28 ns | 102 ns |
-| Is prime, primes below 2^32 above the table | 302 ns | 298 ns | 1,533 ns |
+| Is prime, primes below 2^32 above the table | 301 ns | 298 ns | 1,533 ns |
 | Is prime, random odd 64-bit inputs | 91 ns | 85 ns | 268 ns |
 | Is prime, random 64-bit inputs | 49 ns | 45 ns | 134 ns |
 | Is prime, 64-bit primes spread over the range | 782 ns | 765 ns | 3,170 ns |
 | Is prime, primes just below 2^64 | 852 ns | 822 ns | 3,631 ns |
-| Is prime in strict mode, primes just below 2^64 | 39,340 ns | 38,857 ns | |
+| Is prime in strict mode, primes just below 2^64 | 21,302 ns | 38,857 ns | |
 | Next prime, built-in table, inputs below 10^6 | 15 ns | 7 ns | |
 | Next prime, random inputs below 2^32 | 570 ns | 525 ns | |
 | Next prime, random 64-bit inputs | 1,428 ns | 1,279 ns | |
-| Previous prime, random 64-bit inputs | 1,475 ns | 1,286 ns | |
-| Next prime in strict mode, random 64-bit inputs | 38,225 ns | 42,377 ns | |
+| Previous prime, random 64-bit inputs | 1,474 ns | 1,286 ns | |
+| Next prime in strict mode, random 64-bit inputs | 21,400 ns | 42,377 ns | |
 
-The large-number section of the benchmark, measured with version 0.2 on the
-same computer:
+The large-number section of the benchmark on the same computer. The GCC 13
+column was measured with version 0.4 and GCC 13.3 on 2026-11-29. The Clang 18
+column was measured with version 0.2 and has not been measured again.
 
 | Operation | Bits | GCC 13 | Clang 18 |
 |---|---|---|---|
-| Is prime, composite input | 128 | 0.78 microseconds | 0.82 microseconds |
-| Is prime, composite input | 256 | 2.8 microseconds | 2.9 microseconds |
-| Is prime, composite input | 512 | 8.3 microseconds | 9.2 microseconds |
-| Is prime, composite input | 1,024 | 66 microseconds | 78 microseconds |
-| Is prime, prime input | 128 | 5.3 ms | 5.3 ms |
-| Is prime, prime input | 256 | 77 ms | 76 ms |
-| Is prime, prime input | 512 | 1.37 s | 1.30 s |
-| Next prime | 128 | 5.4 ms | 5.7 ms |
-| Next prime | 256 | 74 ms | 72 ms |
-| Next prime | 512 | 1.31 s | 1.22 s |
-| Previous prime | 512 | 1.31 s | 1.23 s |
-| Is prime, 2^521 - 1 | 521 | 1.36 s | 1.31 s |
-| Is prime, 2^607 - 1 | 607 | 2.44 s | 2.39 s |
+| Is prime, composite input | 128 | 0.74 microseconds | 0.82 microseconds |
+| Is prime, composite input | 256 | 2.3 microseconds | 2.9 microseconds |
+| Is prime, composite input | 512 | 5.8 microseconds | 9.2 microseconds |
+| Is prime, composite input | 1,024 | 43 microseconds | 78 microseconds |
+| Is prime, prime input | 128 | 3.4 ms | 5.3 ms |
+| Is prime, prime input | 256 | 33 ms | 76 ms |
+| Is prime, prime input | 512 | 0.495 s | 1.30 s |
+| Next prime | 128 | 3.4 ms | 5.7 ms |
+| Next prime | 256 | 34 ms | 72 ms |
+| Next prime | 512 | 0.488 s | 1.22 s |
+| Previous prime | 512 | 0.489 s | 1.23 s |
+| Is prime, 2^521 - 1 | 521 | 33 microseconds | 1.31 s |
+| Is prime, 2^607 - 1 | 607 | 39 microseconds | 2.39 s |
 
-The benchmark leaves out primes of 768 and 1,024 bits, because one proof takes
-8 and 29 seconds. The [usage page](usage.md) lists those times.
+The Clang 18 column shows version 0.2, which used the bound `2 * ln(n)^2` and
+proved every large prime with the bounded-base test. Version 0.4 uses the bound
+`ln(n)^2`, which tries a little over half as many bases, and proves 2^521 - 1
+and 2^607 - 1 with the Lucas-Lehmer test instead. That is why the GCC 13 column
+is faster for primes. The benchmark also times 1,024-bit proofs, the same proofs
+with several threads, and larger Mersenne and Proth primes. The
+[benchmarks page](benchmarks.md) lists those times, and the
+[usage page](usage.md) lists the times for 384 to 2,048 bits.
 
-With a larger prime table whose limit is 2^32, measured with GCC 13:
+With a larger prime table whose limit is 2^32, measured with version 0.4 and
+GCC 13.3 on 2026-11-29:
 
 | Measurement | Result |
 |---|---|
-| Time to build the table | 1.16 seconds |
+| Time to build the table | 1.11 seconds |
 | Memory used | 143 MB |
-| Is prime, random inputs below 2^32 | 9 ns, against 30 ns without the larger table |
-| Next prime, random inputs below 2^32 | 20 ns, against 570 ns without the larger table |
+| Is prime, random inputs below 2^32 | 6 ns, against 30 ns without the larger table |
+| Next prime, random inputs below 2^32 | 19 ns, against 569 ns without the larger table |
 
 - Table lookup times are averages over a batch. A single lookup in a large
   table that is not in the processor cache is slower.
-- Strict mode is about 45 times slower than standard mode for a prime near
-  2^64.
+- Strict mode was about 45 times slower than standard mode for a prime near
+  2^64 in version 0.1, which tried up to 546 bases. Version 0.4 tries up to 297,
+  and was about 25 times slower than standard mode on 2026-11-29.
 - The library has not been compared with other prime libraries.
 
 ### Checks not done
@@ -194,11 +219,15 @@ With a larger prime table whose limit is 2^32, measured with GCC 13:
   memory.
 - No test that forces the out-of-memory and internal-error paths.
 - No build for a 32-bit or big-endian computer.
-- No proof of large primes by a method other than the bounded-base test inside
-  the C++ tests. The test vectors for large numbers carry independent proofs,
-  and the Mersenne checks use a Lucas-Lehmer test, but random large primes are
-  checked by the same method that produced them.
-- No large-number test above 1,279 bits, because a single proof takes minutes.
+- No independent proof of random large primes inside the C++ tests. The test
+  vectors for large numbers carry independent proofs, and the Mersenne and
+  Proth checks use their own Lucas-Lehmer and Proth tests, but random large
+  primes are checked by the same method that produced them.
+- No large prime above 4,423 bits is compared with an independent test by
+  default. The `mersenne` check accepts exponents up to 19,937, which takes
+  about 400 times as long, and `test-size-limits` tests a number of 131,072
+  bits. The bounded-base test of a prime above about 4,096 bits takes hours, so
+  no such prime has been proven with it.
 - No independent review of the pseudoprime list or of the search for prime gaps
   below 2^64. The library relies on both as published.
 

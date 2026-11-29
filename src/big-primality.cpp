@@ -4,9 +4,12 @@ big-primality.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
 Last Modified: 2026-11-29
-Summary: Is prime, next prime, and previous prime for numbers of up to 4,096
-         bits. Numbers of 2^64 and above are proven prime with the
-         bounded-base test; the searches sieve a range of candidates first.
+Summary: Is prime, next prime, and previous prime for numbers of up to
+         131,072 bits. Numbers of 2^64 and above are proven prime with the
+         tests for Mersenne and Proth numbers when they have one of those
+         forms, and otherwise with the bounded-base test, whose bases can be
+         spread over several threads; the searches sieve a range of
+         candidates first and use the bounded-base test only.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -28,13 +31,23 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include <algorithm>
 #include <cstring>
-#include <memory>
+#include <exception>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
+#if defined(PRIME_CAPACITOR_THREADS)
+#  include <atomic>
+#  include <system_error>
+#  include <thread>
+#endif
+
 #include "big-arithmetic.hpp"
+#include "big-primality.hpp"
 #include "primality-tests.hpp"
 #include "prime-table.hpp"
 #include "small-tables.hpp"
+#include "special-forms.hpp"
 
 namespace prime_capacitor {
 namespace detail {
@@ -164,12 +177,22 @@ public:
             }
         }
         two_to_odd_part_ = value_;
-        return finishes(value_);
+        return finishes(modulus_, value_);
     }
 
-    /// The Miller-Rabin test with every odd prime base in bases. Returns true
-    /// when n passes for all of them. passes_base_2 must have run first.
-    bool passes_bases(const std::vector<std::uint32_t>& bases) {
+    /// The Miller-Rabin test with every odd prime base up to bound. Returns
+    /// true when n passes for all of them. passes_base_2 must have run first.
+    ///
+    /// The bases are listed and tested in chunks of at most chunk_size
+    /// primes, which must be at least 1, so the memory they take stays small
+    /// even when the bound is in the billions. The first group of bases
+    /// always runs on the calling thread, because a composite number that
+    /// passes base 2 nearly always fails there. With a thread_count above 1,
+    /// the remaining groups of each chunk are shared among that many threads,
+    /// counting the calling thread. The answer is the same for every
+    /// thread_count and chunk_size, because n passes only when every base
+    /// passes.
+    bool passes_odd_prime_bases(std::uint64_t bound, unsigned thread_count, std::size_t chunk_size) {
         // Each multiplication by the base divides by 2^64, and every later
         // squaring squares that factor too. A step at exponent bit j is
         // followed by j squarings, so the factors multiply to 2^(-64 * j)
@@ -182,32 +205,94 @@ public:
             modulus_.square(correction.data(), correction.data());
         }
 
-        // The bases are tested in groups that share one loop over the
-        // exponent bits, so that their squarings run side by side.
-        constexpr std::size_t group_size = BigMontgomery::maximum_lanes;
-        std::vector<Words> values(group_size, Words(modulus_.size()));
+        OddPrimeGenerator generator(3, bound);
+        std::vector<std::uint64_t> bases;
+        bool first_chunk = true;
+        while (generator.next(bases, chunk_size)) {
+            if (!passes_chunk(bases, correction, first_chunk, thread_count)) {
+                return false;
+            }
+            first_chunk = false;
+        }
+        return true;
+    }
+
+private:
+    /// The number of bases that share one loop over the exponent bits.
+    static constexpr std::size_t group_size = BigMontgomery::maximum_lanes;
+
+    static_assert(bounded_base_chunk_size % group_size == 0, "a chunk must hold a whole number of groups");
+
+    /// Tests one chunk of bases, as passes_odd_prime_bases describes. When
+    /// first_chunk is true, its first group runs on the calling thread before
+    /// any other thread starts.
+    bool passes_chunk(const std::vector<std::uint64_t>& bases, const Words& correction, bool first_chunk,
+                      unsigned thread_count) {
+        const std::size_t group_count = (bases.size() + group_size - 1) / group_size;
+        std::size_t next_group = 0;
+        std::size_t end_group = first_chunk ? std::min<std::size_t>(1, group_count) : 0;
+        const auto next_serial_group = [&next_group, &end_group]() noexcept {
+            return next_group < end_group ? next_group++ : end_group;
+        };
+
+        // ### First Group On The Calling Thread ###
+        if (end_group > 0 && !passes_groups(modulus_, bases, correction, end_group, next_serial_group)) {
+            return false;
+        }
+
+        // ### Remaining Groups ###
+#if defined(PRIME_CAPACITOR_THREADS)
+        // A thread for which no group is left would do nothing, so the count
+        // never exceeds the number of remaining groups.
+        const std::size_t threads_to_use = std::min<std::size_t>(thread_count, group_count - end_group);
+        if (threads_to_use > 1) {
+            return passes_groups_on_threads(bases, correction, end_group, group_count,
+                                            static_cast<unsigned>(threads_to_use - 1));
+        }
+#else
+        static_cast<void>(thread_count); // Without thread support every group runs on the calling thread.
+#endif
+        end_group = group_count;
+        return passes_groups(modulus_, bases, correction, group_count, next_serial_group);
+    }
+
+    bool exponent_bit(std::size_t bit) const noexcept { return ((odd_part_[bit / 64] >> (bit % 64)) & 1u) != 0; }
+
+    /// Tests groups of bases, using modulus for all arithmetic. next_group()
+    /// returns the index of the next group to test, or a value of at least
+    /// group_count when no group is left. Returns false as soon as a base
+    /// fails, and true when no group is left and every base tested passed.
+    ///
+    /// Group g holds the bases at indexes 4g to 4g + 3. The squarings of its
+    /// bases share one loop over the exponent bits, so they run side by side.
+    /// Several threads can run this at once when each has its own modulus.
+    template <typename NextGroup>
+    bool passes_groups(const BigMontgomery& modulus, const std::vector<std::uint64_t>& bases, const Words& correction,
+                       std::size_t group_count, NextGroup&& next_group) const {
+        std::vector<Words> values(group_size, Words(modulus.size()));
         Word* lanes[group_size];
         for (std::size_t lane = 0; lane < group_size; ++lane) {
             lanes[lane] = values[lane].data();
         }
-        for (std::size_t first = 0; first < bases.size(); first += group_size) {
+        for (std::size_t group = next_group(); group < group_count; group = next_group()) {
+            const std::size_t first = group * group_size;
             // A short last group repeats its last base, which changes nothing.
             Word group_bases[group_size];
             for (std::size_t lane = 0; lane < group_size; ++lane) {
                 group_bases[lane] = bases[std::min(first + lane, bases.size() - 1)];
-                values[lane] = modulus_.one();
+                values[lane] = modulus.one();
             }
             for (std::size_t bit = odd_part_bits_; bit-- > 0;) {
-                modulus_.square_lanes<group_size>(lanes);
+                modulus.square_lanes<group_size>(lanes);
                 if (exponent_bit(bit)) {
                     for (std::size_t lane = 0; lane < group_size; ++lane) {
-                        modulus_.multiply_small(lanes[lane], group_bases[lane]);
+                        modulus.multiply_small(lanes[lane], group_bases[lane]);
                     }
                 }
             }
             for (std::size_t lane = 0; lane < group_size; ++lane) {
-                modulus_.multiply(lanes[lane], correction.data(), lanes[lane]);
-                if (!finishes(values[lane])) {
+                modulus.multiply(lanes[lane], correction.data(), lanes[lane]);
+                if (!finishes(modulus, values[lane])) {
                     return false;
                 }
             }
@@ -215,24 +300,114 @@ public:
         return true;
     }
 
-private:
-    bool exponent_bit(std::size_t bit) const noexcept { return ((odd_part_[bit / 64] >> (bit % 64)) & 1u) != 0; }
+#if defined(PRIME_CAPACITOR_THREADS)
+    /// Joins every thread in a list when it goes out of scope, after asking
+    /// them to stop, so that no thread outlives the values it reads, even when
+    /// an exception leaves the function that started them.
+    class ThreadJoiner {
+    public:
+        ThreadJoiner(std::vector<std::thread>& threads, std::atomic<bool>& stop) noexcept
+            : threads_(threads), stop_(stop) {}
+        ThreadJoiner(const ThreadJoiner&) = delete;
+        ThreadJoiner& operator=(const ThreadJoiner&) = delete;
+        ~ThreadJoiner() { join_all(); }
+
+        void join_all() noexcept {
+            stop_.store(true, std::memory_order_relaxed);
+            for (std::thread& thread : threads_) {
+                if (thread.joinable()) {
+                    thread.join();
+                }
+            }
+        }
+
+    private:
+        std::vector<std::thread>& threads_;
+        std::atomic<bool>& stop_;
+    };
+
+    /// Tests the groups first_group to group_count - 1 on the calling thread
+    /// and up to helper_count extra threads. Returns false when any base
+    /// fails.
+    ///
+    /// Each thread takes the next untested group from a shared counter, so a
+    /// thread that finishes early takes more groups. A thread that finds a
+    /// failing base sets a stop flag, and every thread checks it before each
+    /// group. Each thread uses its own copy of the Montgomery constants,
+    /// because their working memory must not be shared. An exception in any
+    /// thread stops the others and is thrown again here once every thread
+    /// has been joined.
+    bool passes_groups_on_threads(const std::vector<std::uint64_t>& bases, const Words& correction,
+                                  std::size_t first_group, std::size_t group_count, unsigned helper_count) const {
+        // The copies are made before any thread starts, because the calling
+        // thread later writes to the working memory of modulus_.
+        const std::vector<BigMontgomery> helper_moduli(helper_count, modulus_);
+        std::vector<std::exception_ptr> errors(std::size_t{helper_count} + 1);
+        std::atomic<std::size_t> shared_next_group{first_group};
+        std::atomic<bool> stop{false};
+        std::atomic<bool> base_failed{false};
+
+        // The flags only signal; the results are read after the joins, which
+        // order every write before the read, so relaxed operations suffice.
+        const auto next_shared_group = [&stop, &shared_next_group, group_count]() noexcept {
+            if (stop.load(std::memory_order_relaxed)) {
+                return group_count;
+            }
+            return shared_next_group.fetch_add(1, std::memory_order_relaxed);
+        };
+        const auto work = [&](const BigMontgomery& modulus, std::exception_ptr& error) noexcept {
+            try {
+                if (!passes_groups(modulus, bases, correction, group_count, next_shared_group)) {
+                    base_failed.store(true, std::memory_order_relaxed);
+                    stop.store(true, std::memory_order_relaxed);
+                }
+            } catch (...) {
+                error = std::current_exception();
+                stop.store(true, std::memory_order_relaxed);
+            }
+        };
+
+        // ### Start The Extra Threads ###
+        std::vector<std::thread> threads;
+        threads.reserve(helper_count);
+        ThreadJoiner joiner(threads, stop);
+        for (unsigned helper = 0; helper < helper_count; ++helper) {
+            try {
+                threads.emplace_back(work, std::cref(helper_moduli[helper]), std::ref(errors[helper + 1]));
+            } catch (const std::system_error&) {
+                // The system has no more threads to give. The threads that did
+                // start, and the calling thread, test every remaining group.
+                break;
+            }
+        }
+
+        // ### Test On The Calling Thread And Collect The Results ###
+        work(modulus_, errors[0]);
+        joiner.join_all();
+        for (const std::exception_ptr& error : errors) {
+            if (error) {
+                std::rethrow_exception(error);
+            }
+        }
+        return !base_failed.load(std::memory_order_relaxed);
+    }
+#endif
 
     /// The end of a Miller-Rabin test, once value holds base^odd_part in
-    /// Montgomery form. The value is changed.
-    bool finishes(Words& value) const {
-        const std::size_t k = modulus_.size();
-        if (compare_words(value.data(), modulus_.one().data(), k) == 0 ||
-            compare_words(value.data(), modulus_.minus_one().data(), k) == 0) {
+    /// Montgomery form, using modulus for the arithmetic. The value is changed.
+    bool finishes(const BigMontgomery& modulus, Words& value) const {
+        const std::size_t k = modulus.size();
+        if (compare_words(value.data(), modulus.one().data(), k) == 0 ||
+            compare_words(value.data(), modulus.minus_one().data(), k) == 0) {
             return true;
         }
         for (unsigned round = 1; round < twos_; ++round) {
-            modulus_.square(value.data(), value.data());
-            if (compare_words(value.data(), modulus_.minus_one().data(), k) == 0) {
+            modulus.square(value.data(), value.data());
+            if (compare_words(value.data(), modulus.minus_one().data(), k) == 0) {
                 return true;
             }
             // Once the value is 1, every later square is 1, so -1 never comes.
-            if (compare_words(value.data(), modulus_.one().data(), k) == 0) {
+            if (compare_words(value.data(), modulus.one().data(), k) == 0) {
                 return false;
             }
         }
@@ -247,56 +422,51 @@ private:
     Words two_to_odd_part_; // 2^odd_part in Montgomery form, from the base-2 test.
 };
 
-/// Every odd prime up to bound, in ascending order.
-std::vector<std::uint32_t> odd_primes_up_to(std::uint64_t bound) {
-    std::vector<std::uint32_t> primes;
-    // 3 and 5 have no bit in a prime table.
-    for (const std::uint32_t small : {3u, 5u}) {
-        if (small <= bound) {
-            primes.push_back(small);
-        }
-    }
+} // namespace
 
-    TableView table = built_in_table();
-    std::unique_ptr<std::uint8_t[]> larger_bytes;
-    if (bound >= table.limit()) {
-        const std::size_t byte_count = static_cast<std::size_t>(bound / wheel_size + 1);
-        larger_bytes.reset(new std::uint8_t[byte_count]);
-        sieve_prime_table(larger_bytes.get(), byte_count);
-        table = TableView{larger_bytes.get(), byte_count};
+// Base 2 runs first because it rejects nearly every composite number.
+bool passes_bounded_base_test(const std::vector<Word>& n, unsigned thread_count, std::size_t chunk_size) {
+    if (chunk_size == 0) {
+        throw std::invalid_argument("The chunk size of the bounded-base test is 0. Use a chunk size of 1 or more.");
     }
-
-    for (std::size_t byte_index = 0; byte_index < table.byte_count; ++byte_index) {
-        const std::uint8_t bits = table.bytes[byte_index];
-        for (unsigned bit = 0; bit < 8; ++bit) {
-            if (((bits >> bit) & 1u) == 0) {
-                continue;
-            }
-            const std::uint64_t value = std::uint64_t{byte_index} * wheel_size + wheel.residues[bit];
-            if (value > bound) {
-                return primes;
-            }
-            primes.push_back(static_cast<std::uint32_t>(value));
-        }
-    }
-    return primes;
-}
-
-/// The bounded-base test after trial division: base 2 first, because it
-/// rejects nearly every composite number, then every other prime base up to
-/// the bound. n must be odd and at least 2^64.
-bool passes_bounded_base_test(const Words& n) {
     MillerRabinSetup setup(n);
     if (!setup.passes_base_2()) {
         return false;
     }
     const std::uint64_t bound = bounded_base_limit_for_bit_length(bit_length_of_words(n.data(), n.size()));
-    return setup.passes_bases(odd_primes_up_to(bound));
+    return setup.passes_odd_prime_bases(bound, thread_count, chunk_size);
+}
+
+namespace {
+
+/// Checks a thread count from a caller and returns the number of threads to
+/// use, from 1 to maximum_thread_count.
+unsigned threads_to_use(unsigned thread_count) {
+    if (thread_count > maximum_thread_count) {
+        throw std::invalid_argument("The thread count " + std::to_string(thread_count) +
+                                    " is more than the library supports. Use a count from 1 to " +
+                                    std::to_string(maximum_thread_count) +
+                                    ", or 0 to use one thread for each processor.");
+    }
+#if defined(PRIME_CAPACITOR_THREADS)
+    if (thread_count == all_processors) {
+        // The system reports 0 when it cannot tell how many processors it has.
+        const unsigned processors = std::thread::hardware_concurrency();
+        return processors == 0 ? 1u : std::min(processors, maximum_thread_count);
+    }
+    return thread_count;
+#else
+    // Without thread support every test runs on the calling thread.
+    return 1;
+#endif
 }
 
 // ### Searches ###
 
 constexpr std::size_t maximum_words = maximum_big_integer_bits / 64;
+static_assert(maximum_big_integer_bits == 131072, "update the bit count in throw_next_prime_too_large");
+static_assert(bounded_base_limit_for_bit_length(maximum_big_integer_bits) < odd_prime_generator_limit,
+              "the odd prime generator must reach the largest base of the bounded-base test");
 
 /// The number of odd candidates that the searches sieve at a time. The
 /// average gap between primes near n is about ln(n), which is 0.69 times the
@@ -336,7 +506,7 @@ Words subtract_small(const Words& value, Word amount) {
 }
 
 [[noreturn]] void throw_next_prime_too_large() {
-    throw std::length_error("The next prime has more than 4,096 bits, which is more than the library supports. "
+    throw std::length_error("The next prime has more than 131,072 bits, which is more than the library supports. "
                             "Use a smaller number.");
 }
 
@@ -347,9 +517,9 @@ Words subtract_small(const Words& value, Word amount) {
 ///
 /// Each range of candidates is sieved with the odd primes below 4,096. The
 /// survivors are tested with base 2, and the first one that passes is proven
-/// prime with the rest of the bounded-base test. A candidate that fails any
-/// step is proven composite, so no prime is skipped.
-std::optional<Words> search_for_prime(Words first, bool upward) {
+/// prime with the rest of the bounded-base test on thread_count threads. A
+/// candidate that fails any step is proven composite, so no prime is skipped.
+std::optional<Words> search_for_prime(Words first, bool upward, unsigned thread_count) {
     const std::vector<PrimeGroup>& groups = sieve_groups();
 
     // remainders[i] is first modulo the prime small_prime_list.values[i].
@@ -394,7 +564,7 @@ std::optional<Words> search_for_prime(Words first, bool upward) {
             if (candidate.size() < 2) {
                 return std::nullopt; // The candidate is below 2^64.
             }
-            if (passes_bounded_base_test(candidate)) {
+            if (passes_bounded_base_test(candidate, thread_count)) {
                 return candidate;
             }
         }
@@ -431,7 +601,8 @@ const Words& words_of(const BigInteger& n) noexcept {
 
 // ### Public Functions ###
 
-bool is_prime(const BigInteger& n, Mode mode) {
+bool is_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
+    const unsigned threads = detail::threads_to_use(thread_count);
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         return is_prime(*small, mode);
     }
@@ -439,14 +610,25 @@ bool is_prime(const BigInteger& n, Mode mode) {
     if ((words[0] & 1u) == 0 || detail::has_small_factor(words.data(), words.size())) {
         return false;
     }
-    return detail::passes_bounded_base_test(words);
+    // Mersenne and Proth numbers have their own exact tests, which cost about
+    // as much as one base of the bounded-base test. A number of neither form
+    // gets no answer from them.
+    if (const std::optional<bool> special = detail::decide_special_form(words)) {
+        return *special;
+    }
+    return detail::passes_bounded_base_test(words, threads);
+}
+
+bool is_prime(const BigInteger& n, Mode mode) {
+    return is_prime(n, mode, 1);
 }
 
 bool is_prime(const BigInteger& n) {
-    return is_prime(n, Mode::standard);
+    return is_prime(n, Mode::standard, 1);
 }
 
-bool is_prime_bounded_base(const BigInteger& n) {
+bool is_prime_bounded_base(const BigInteger& n, unsigned thread_count) {
+    const unsigned threads = detail::threads_to_use(thread_count);
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         return is_prime_bounded_base(*small);
     }
@@ -454,10 +636,15 @@ bool is_prime_bounded_base(const BigInteger& n) {
     if ((words[0] & 1u) == 0) {
         return false;
     }
-    return detail::passes_bounded_base_test(words);
+    return detail::passes_bounded_base_test(words, threads);
 }
 
-BigInteger next_prime(const BigInteger& n, Mode mode) {
+bool is_prime_bounded_base(const BigInteger& n) {
+    return is_prime_bounded_base(n, 1);
+}
+
+BigInteger next_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
+    const unsigned threads = detail::threads_to_use(thread_count);
     detail::Words first;
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         if (const std::optional<std::uint64_t> found = next_prime(*small, mode)) {
@@ -472,7 +659,7 @@ BigInteger next_prime(const BigInteger& n, Mode mode) {
             first = detail::add_small(first, 1);
         }
     }
-    const std::optional<detail::Words> found = detail::search_for_prime(std::move(first), true);
+    const std::optional<detail::Words> found = detail::search_for_prime(std::move(first), true, threads);
     if (!found) {
         throw InternalError("Prime Capacitor finished a search for the next prime without a result. "
                             "This is a defect in the library. Please report it.");
@@ -480,11 +667,16 @@ BigInteger next_prime(const BigInteger& n, Mode mode) {
     return BigInteger::from_words(*found);
 }
 
-BigInteger next_prime(const BigInteger& n) {
-    return next_prime(n, Mode::standard);
+BigInteger next_prime(const BigInteger& n, Mode mode) {
+    return next_prime(n, mode, 1);
 }
 
-std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode) {
+BigInteger next_prime(const BigInteger& n) {
+    return next_prime(n, Mode::standard, 1);
+}
+
+std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
+    const unsigned threads = detail::threads_to_use(thread_count);
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         const std::optional<std::uint64_t> found = previous_prime(*small, mode);
         return found ? std::optional<BigInteger>(BigInteger(*found)) : std::nullopt;
@@ -494,7 +686,7 @@ std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode) {
         first = detail::subtract_small(first, 1);
     }
     if (first.size() >= 2) {
-        if (const std::optional<detail::Words> found = detail::search_for_prime(std::move(first), false)) {
+        if (const std::optional<detail::Words> found = detail::search_for_prime(std::move(first), false, threads)) {
             return BigInteger::from_words(*found);
         }
     }
@@ -503,8 +695,12 @@ std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode) {
     return BigInteger(*previous_prime(UINT64_MAX, mode));
 }
 
+std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode) {
+    return previous_prime(n, mode, 1);
+}
+
 std::optional<BigInteger> previous_prime(const BigInteger& n) {
-    return previous_prime(n, Mode::standard);
+    return previous_prime(n, Mode::standard, 1);
 }
 
 } // namespace prime_capacitor
