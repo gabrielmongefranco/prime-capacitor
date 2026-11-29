@@ -45,9 +45,9 @@ Planned work, in four areas:
 
 ## Quick Start Guide
 
-Version 0.2 is a C++17 library with a C interface. It answers the three questions for
-unsigned 64-bit integers and for larger numbers of up to 4,096 bits, and it has no
-dependencies. You need a C++17 compiler and CMake 3.16 or later.
+Version 0.3 is a C++17 library with a C interface. It answers the three questions for
+unsigned 64-bit integers and for larger numbers of up to 4,096 bits. It also counts
+primes and finds the n-th prime. It has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
 
 Build the library and run its tests:
 

@@ -12,8 +12,8 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 This page shows how to build the library and call it from C++ and from C. It
-covers the three operations, strict mode, large numbers, the larger prime table,
-and the errors you can get. It is for developers who want to use the library in
+covers the three operations, strict mode, large numbers, prime counts, the
+larger prime table, and the errors you can get. It is for developers who want to use the library in
 their own program.
 
 ### Requirements
@@ -180,6 +180,45 @@ hours. Those two sizes were not measured. That is
 the reason for the default maximum. If your program reads numbers from untrusted
 users, keep the maximum as small as your purpose allows.
 
+### Prime counts and the n-th prime
+
+Three more functions count primes and find a prime by its position.
+
+```cpp
+std::uint64_t below_100 = prime_capacitor::count_primes(100);                // 25
+std::uint64_t in_range = prime_capacitor::count_primes_between(90, 110);    // 5: 97, 101, 103, 107, 109
+std::uint64_t hundredth = prime_capacitor::nth_prime(100);                   // 541
+```
+
+| Function | Result | Largest input |
+|---|---|---|
+| `count_primes(x)` | The number of primes less than or equal to x | 10^14 |
+| `count_primes_between(low, high)` | The number of primes from low to high, both included | Any 64-bit range |
+| `nth_prime(n)` | The n-th prime, where the 1st prime is 2 | 3,204,941,750,802, the number of primes up to 10^14 |
+
+- An input above its largest value throws `std::length_error`. `nth_prime(0)`
+  and a `low` above `high` throw `std::invalid_argument`.
+- The time grows with the input. These times come from one core of a shared
+  cloud computer with GCC 13. The memory column is computed from the size of the
+  working arrays, except for the last row, which was measured.
+
+| Call | Time | Memory |
+|---|---|---|
+| `count_primes(10^12)` | 0.5 s | 12 MB |
+| `count_primes(10^13)` | 2.4 s | 38 MB |
+| `count_primes(10^14)` | 20 s | 120 MB |
+| `nth_prime(10^11)` | 1.1 s | under 40 MB |
+| `nth_prime(10^12)` | 6 s | under 120 MB |
+| `count_primes_between` over 10^9 numbers near 10^12 | 1.6 s | under 10 MB |
+| `count_primes_between` over 10^9 numbers just below 2^64 | 17 s | about 400 MB |
+
+`count_primes_between` needs every prime up to the square root of `high`. Just
+below 2^64 that is about 200 million primes, which take about 4 seconds to
+collect, so even a short range there costs about 4 seconds.
+
+If a count comes from a user of your program, check it against a maximum of your
+own first, because the time and memory grow with it.
+
 ### Larger prime table
 
 The built-in prime table covers inputs below 1,048,590. It is built in memory
@@ -268,6 +307,7 @@ in C++. With GCC, link with `g++` or add `-lstdc++`.
 | `pc_table_create`, `pc_table_destroy`, `pc_table_limit` | Create and free a larger prime table, and read its limit |
 | `pc_table_is_prime_u64`, `pc_table_next_prime_u64`, `pc_table_prev_prime_u64` | The three operations with a larger table |
 | `pc_is_prime_decimal`, `pc_next_prime_decimal`, `pc_prev_prime_decimal` | The three operations for large numbers given as decimal text |
+| `pc_count_primes_u64`, `pc_count_primes_between_u64`, `pc_nth_prime_u64` | Prime counts and the n-th prime |
 | `pc_status_message` | A sentence that explains a status |
 | `pc_version_string` | The version of the library that the program is linked with, as text |
 

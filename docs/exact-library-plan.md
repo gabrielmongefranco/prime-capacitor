@@ -17,8 +17,9 @@ covers the design, the evidence behind each answer, the milestones, and the
 decisions still open. It is for the people who will build and review the library.
 The [roadmap](roadmap.md) describes the other three work areas.
 
-> **Status:** version 0.2 of the C++ library is built. It covers inputs below 2^64
-> and large numbers of up to 4,096 bits. The other languages and the reference
+> **Status:** version 0.3 of the C++ library is built. It covers inputs below 2^64
+> and large numbers of up to 4,096 bits. Version 0.3 also adds the first prime
+> counting functions from work area 3 of the [roadmap](roadmap.md). The other languages and the reference
 > implementation are still planned. The section "Status of the C++ library" near
 > the end lists what exists.
 
@@ -33,7 +34,7 @@ The [roadmap](roadmap.md) describes the other three work areas.
 
 ### Out of scope
 
-- Counting primes or finding the k-th prime. That is work area 3 in the
+- Counting primes or finding the n-th prime. That is work area 3 in the
   [roadmap](roadmap.md).
 - Factoring integers.
 - Work with secret values. The code is not written to run in constant time, so do

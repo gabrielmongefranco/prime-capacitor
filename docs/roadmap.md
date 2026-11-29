@@ -16,9 +16,10 @@ each one, the order they come in, and how each one uses the 2026 proof of the
 Riemann hypothesis. It is for maintainers and contributors who want to know where
 the project is going.
 
-> **Status:** version 0.2 of the C++ library from work area 1 is built. Everything
-> else on this page is planned. Each section will be updated when its work area
-> produces something that can be checked.
+> **Status:** version 0.3 of the C++ library is built. It covers work area 1 and
+> the first part of work area 3. Everything else on this page is planned. Each
+> section will be updated when its work area produces something that can be
+> checked.
 
 ### Work areas at a glance
 
@@ -26,7 +27,7 @@ the project is going.
 |---|---|---|
 | 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | Version 0.2 of the C++ library is built for inputs below 2^64 and large numbers of up to 4,096 bits. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md). |
 | 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
-| 3. Prime database | Exact prime counts, "the k-th prime" queries, and compact storage of primes | Not started. Early measurements are on this page. |
+| 3. Prime database | Exact prime counts, "the n-th prime" queries, and compact storage of primes | Started. The C++ library counts primes up to 10^14, counts primes in any 64-bit range, and finds the n-th prime. Stored counts and storage formats are not built yet. |
 | 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
 
 ### Order of work
@@ -134,15 +135,36 @@ verification of the C++ code is out of scope.
 ### Work area 3: prime database
 
 The goal is exact answers to two more questions, for ranges larger than a table in
-memory can cover: how many primes there are up to x, and what the k-th prime is.
+memory can cover: how many primes there are up to x, and what the n-th prime is.
 This work area also covers compact ways to store primes.
 
 #### Approach
 
 Store the exact prime count at regular checkpoints. To answer a query, start from
 the nearest checkpoint and sieve the short block between the checkpoint and the
-query. For the k-th prime, use li(x) and its proven error limit to choose the block
+query. For the n-th prime, use li(x) and its proven error limit to choose the block
 to start in.
+
+#### Built so far
+
+The C++ library has three functions for this work area. The
+[usage page](usage.md) shows how to call them.
+
+- `count_primes(x)` counts the primes up to x, for x up to 10^14. It uses a
+  combinatorial method instead of stored counts, so it needs no data files. It
+  takes about half a second for 10^12 and about 20 seconds for 10^14.
+- `count_primes_between(low, high)` counts the primes in any range below 2^64 by
+  sieving it. This is the second half of the approach above: with stored counts,
+  a query is the nearest stored count plus one short sieved range.
+- `nth_prime(n)` finds the n-th prime as described above. It counts the primes
+  up to a point that the proven error limit of li(x) places below the answer, and
+  sieves forward. The limit keeps the sieved range short: for the 10^12-th prime,
+  near 3 * 10^13, it is about 200 million numbers, which take under half a second
+  to sieve. Most of the time goes to the count.
+
+Stored counts are still needed for x above 10^14, where the combinatorial method
+becomes too slow. The [benchmarks page](benchmarks.md) gives the time to sieve
+one block of each length, which is the main input for choosing their spacing.
 
 #### Known costs
 
@@ -191,13 +213,16 @@ A table of every prime below 2^64 is not practical. The bitmap would take about
 These numbers come from scripts that are not in the repository yet. Treat them as
 preliminary until the scripts are added and the runs are repeated.
 
-#### First steps
+#### Next steps
 
-1. Add the measurement scripts to the repository so the numbers above can be
-   reproduced.
+1. Add the measurement scripts to the repository so the storage numbers above
+   can be reproduced.
 2. Repeat the storage comparison at larger ranges, where gap-based formats are
    expected to become smaller than the bitmap.
-3. Choose the checkpoint spacing by measuring query time against storage size.
+3. Choose the spacing of stored counts from the block times on the
+   [benchmarks page](benchmarks.md), and decide how to compute and ship them.
+4. Compare the speed of `count_primes` with primecount, which uses faster and more
+   complex methods.
 
 ### Work area 4: research on next-prime search
 

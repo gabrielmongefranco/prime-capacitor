@@ -25,7 +25,7 @@ cmake_minimum_required(VERSION 3.16)
 
 # This is the one place that states the version number.
 project(PrimeCapacitor
-    VERSION 0.2.0
+    VERSION 0.3.0
     DESCRIPTION "Exact primality testing and neighboring-prime search for integers of up to 4,096 bits"
     HOMEPAGE_URL "https://github.com/gabrielmongefranco/prime-capacitor"
     LANGUAGES C CXX)
