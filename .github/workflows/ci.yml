@@ -5,8 +5,11 @@
 # Last Modified: 2026-11-29
 # Summary: Builds and tests the library on every pull request and on every push
 #          to main: four compilers, sanitizers, ThreadSanitizer, the portable
-#          multiplication, the Montgomery code without the ADX kernel, a build
-#          without threads, the fuzz target, and the test vector file.
+#          multiplication, the Montgomery code without the ADX and IFMA
+#          kernels, a build without threads, a 32-bit build, the fuzz target,
+#          and the test vector file. These jobs run the quick tier of the
+#          tests. Once a week, and when started by hand, the long tier runs
+#          in an optimized build and in a build with sanitizers.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -30,20 +33,32 @@ on:
   push:
     branches:
       - main
+  # The long tier of the tests runs every Sunday at 04:17 UTC.
+  schedule:
+    - cron: "17 4 * * 0"
+  # A run started by hand runs every job, the long tier included.
+  workflow_dispatch:
 
 # The jobs only read the repository. They use no secrets and publish nothing.
 permissions:
   contents: read
 
-# A newer commit on the same branch or pull request replaces the run in progress.
+# A newer commit on the same branch or pull request replaces the run in
+# progress. The event name is part of the group, so a push to main does not
+# cancel a weekly or hand-started run of the long tier on main.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # The jobs up to the long tier run the quick tier of the tests, on every
+  # pull request, on every push to main, and in a run started by hand. The
+  # weekly run skips them and runs only the long tier.
+
   ### Build And Test On Each Compiler ###
   build-and-test:
     name: Build and test (${{ matrix.name }})
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -88,6 +103,7 @@ jobs:
   ### Build And Test With Sanitizers ###
   sanitizers:
     name: Sanitizers (${{ matrix.name }})
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -121,6 +137,7 @@ jobs:
   ### Build And Test The Portable Multiplication ###
   portable-multiply:
     name: Portable multiplication (Ubuntu, GCC)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -145,6 +162,7 @@ jobs:
   ### Build And Test With ThreadSanitizer ###
   thread-sanitizer:
     name: ThreadSanitizer (Ubuntu, Clang)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -170,9 +188,10 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
-  ### Build And Test The Montgomery Code Without The ADX Kernel ###
+  ### Build And Test The Montgomery Code Without The ADX And IFMA Kernels ###
   no-adx:
-    name: Montgomery code without ADX (Ubuntu, GCC)
+    name: Montgomery code without ADX or IFMA (Ubuntu, GCC)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -182,13 +201,15 @@ jobs:
           persist-credentials: false
       # PRIME_CAPACITOR_NO_ADX makes x86-64 processors with ADX use the
       # portable Montgomery code, so these tests cover it on the runner too.
+      # PRIME_CAPACITOR_NO_IFMA keeps a runner with AVX-512 IFMA from sending
+      # most bases to the IFMA kernels instead.
       - name: Configure
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
-          -DCMAKE_CXX_FLAGS=-DPRIME_CAPACITOR_NO_ADX
+          "-DCMAKE_CXX_FLAGS=-DPRIME_CAPACITOR_NO_ADX -DPRIME_CAPACITOR_NO_IFMA"
       - name: Build
         run: cmake --build build --parallel
       - name: Test
@@ -197,6 +218,7 @@ jobs:
   ### Build And Test Without Threads ###
   threads-off:
     name: Library without threads (Ubuntu, GCC)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -216,9 +238,44 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+  ### Build And Test A 32-Bit Program ###
+  build-32-bit:
+    name: 32-bit program (Ubuntu, GCC)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    # 64-bit arithmetic takes several 32-bit instructions, so the tests run
+    # slower than in the other jobs.
+    timeout-minutes: 60
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # g++-multilib adds the 32-bit C and C++ libraries that -m32 links with.
+      - name: Install the 32-bit libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends g++-multilib
+      # In this build std::size_t has 32 bits, so the warnings catch 64-bit
+      # values that are stored in sizes and indexes without a check. The
+      # 128-bit product and the ADX kernel are not available, so the portable
+      # arithmetic runs.
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32
+          -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
   ### Run The Fuzz Target ###
   fuzz:
     name: Fuzz for 60 seconds (Ubuntu, Clang)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -244,6 +301,7 @@ jobs:
   ### Check The Test Vector File ###
   test-vectors:
     name: Test vector files are up to date
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -255,3 +313,41 @@ jobs:
         run: python3 tools/generate-test-vectors.py --check data/test-vectors.csv
       - name: Compare the large-number file with freshly generated test vectors
         run: python3 tools/generate-big-test-vectors.py --check data/test-vectors-big.csv
+
+  ### Run The Long Tier Of The Tests ###
+  long-tests:
+    name: Long tier of the tests (${{ matrix.name }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # The tests of the long tier take about a minute in an optimized build and
+    # 5 to 10 times longer with sanitizers.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu, GCC
+            build-arguments: -DCMAKE_BUILD_TYPE=Release
+          - name: Ubuntu, GCC, sanitizers
+            build-arguments: -DCMAKE_BUILD_TYPE=RelWithDebInfo -DPRIME_CAPACITOR_SANITIZERS=address,undefined
+    env:
+      BUILD_ARGUMENTS: ${{ matrix.build-arguments }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # PRIME_CAPACITOR_LONG_TESTS makes the tests run their long tier, with
+      # the large sweeps, and adds a longer run of the verification tool.
+      # BUILD_ARGUMENTS is left unquoted so that it splits into separate arguments.
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+          -DPRIME_CAPACITOR_LONG_TESTS=ON
+          $BUILD_ARGUMENTS
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

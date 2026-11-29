@@ -8,7 +8,9 @@ Summary: Tests is prime, next prime, and previous prime for large numbers
          against the big-integer test vectors, through the BigInteger
          interface, the 64-bit functions where the value fits, and the C
          functions for decimal numbers, with one thread and with several.
-         Also tests the checks of the thread count.
+         Also tests the checks of the thread count. The quick tier runs
+         every check on the rows of up to 160 bits; --long runs them up to 320
+         bits and adds the searches and primes of up to 512 bits.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -49,6 +51,7 @@ using prime_capacitor::Mode;
 using prime_capacitor::all_processors;
 using prime_capacitor::maximum_big_integer_bits;
 using prime_capacitor::maximum_thread_count;
+using test_support::TierValue;
 using OptionalNumber = std::optional<std::uint64_t>;
 
 // ### Test Configuration ###
@@ -72,22 +75,32 @@ const std::vector<std::string>& expected_categories() {
 constexpr std::size_t minimum_row_count = 100;
 
 // Proving that a number is prime takes time that grows with about the fourth
-// power of its bit length: about 0.2 seconds at 320 bits, 1.2 seconds at 512
-// bits, and 2.5 seconds at 607 bits in an optimized build. Each search proves one prime,
-// and so does each is_prime call on a prime row. Running every check on every
-// row would take about 40 seconds, so the checks are chosen this way:
+// power of its bit length. Without the IFMA kernels it takes about 0.08
+// seconds at 320 bits and 0.5 seconds at 512 bits in an optimized build, and
+// with them about a fifth of that. Each search proves one prime, and so does
+// each is_prime call on a prime row. Running every check on every row would
+// take about 40 seconds without the IFMA kernels, so the checks are chosen
+// this way. Each TierValue holds the setting for the quick tier, then for the
+// long tier.
 //
 // - Rows of up to full_check_maximum_bits bits get every check: is_prime in
 //   both modes, is_prime_bounded_base, and both searches in standard mode.
-// - Larger rows all get is_prime in standard mode. Above 2^64 both modes run
-//   the same bounded-base test, so strict mode and is_prime_bounded_base run
-//   only on the larger composite rows, which they reject quickly.
+// - Larger rows all get is_prime in standard mode, except that the quick
+//   tier leaves out the primes above largest_prime_bits bits. Above
+//   2^64 both modes run the same bounded-base test, so strict mode and
+//   is_prime_bounded_base run only on the larger composite rows, which they
+//   reject quickly.
 // - Of the larger rows, the first one in each category that has at most
 //   large_search_maximum_bits bits also gets both searches in standard mode.
 //
-// This keeps the test to about 35 seconds in an optimized build.
-constexpr std::size_t full_check_maximum_bits = 320;
-constexpr std::size_t large_search_maximum_bits = 512;
+// The quick tier takes about 1 second with the IFMA kernels and 4 seconds
+// without them, and the long tier about 3 and 14 seconds.
+constexpr TierValue<std::size_t> full_check_maximum_bits{160, 320};
+constexpr TierValue<std::size_t> large_search_maximum_bits{256, 512};
+
+// The Lucas-Lehmer test proves the Mersenne primes in under a millisecond, so
+// the quick tier keeps them at every size.
+constexpr TierValue<std::size_t> largest_prime_bits{400, maximum_big_integer_bits};
 
 // Strict mode differs from standard mode only below 2^64. The strict searches
 // run for every row of up to 65 bits, whose results can lie below 2^64, and
@@ -120,6 +133,7 @@ struct BigTestVector {
 
 /// The checks that one row gets, as chosen by the configuration above.
 struct CheckPlan {
+    bool left_for_long_tier = false;
     bool all_checks = false;
     bool large_searches = false;
     bool strict_searches = false;
@@ -211,9 +225,13 @@ std::vector<CheckPlan> plan_checks(const std::vector<BigTestVector>& vectors) {
         const BigTestVector& vector = vectors[index];
         const std::size_t bits = vector.value.bit_length();
         CheckPlan& plan = plans[index];
-        if (bits > full_check_maximum_bits) {
+        if (vector.is_prime && bits > largest_prime_bits.value() && vector.category != "mersenne") {
+            plan.left_for_long_tier = true;
+            continue;
+        }
+        if (bits > full_check_maximum_bits.value()) {
             plan.large_searches =
-                bits <= large_search_maximum_bits && categories_with_large_row.insert(vector.category).second;
+                bits <= large_search_maximum_bits.value() && categories_with_large_row.insert(vector.category).second;
             continue;
         }
         plan.all_checks = true;
@@ -330,7 +348,12 @@ void check_vectors(const std::vector<BigTestVector>& vectors) {
     std::size_t rows_with_large_searches = 0;
     std::size_t rows_with_strict_searches = 0;
     std::size_t rows_with_c_functions = 0;
+    std::size_t rows_left_for_long_tier = 0;
     for (std::size_t index = 0; index < vectors.size(); ++index) {
+        if (plans[index].left_for_long_tier) {
+            ++rows_left_for_long_tier;
+            continue;
+        }
         check_vector(vectors[index], plans[index]);
         rows_with_every_check += plans[index].all_checks ? 1 : 0;
         rows_with_large_searches += plans[index].large_searches ? 1 : 0;
@@ -343,6 +366,8 @@ void check_vectors(const std::vector<BigTestVector>& vectors) {
     CHECK_AT(rows_with_large_searches, rows_with_large_searches >= 1);
     CHECK_AT(rows_with_strict_searches, rows_with_strict_searches >= 1);
     CHECK_AT(rows_with_c_functions, rows_with_c_functions >= 1);
+    CHECK_AT(rows_left_for_long_tier, test_support::long_tier() ? rows_left_for_long_tier == 0
+                                                                : rows_left_for_long_tier <= 10);
 }
 
 // ### Thread Counts ###
@@ -426,6 +451,6 @@ void run_tests() {
 
 } // namespace
 
-int main() {
-    return test_support::run("test-big-vectors", run_tests);
+int main(int argument_count, char** arguments) {
+    return test_support::run("test-big-vectors", argument_count, arguments, run_tests);
 }

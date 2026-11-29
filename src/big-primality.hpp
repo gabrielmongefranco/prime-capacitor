@@ -35,7 +35,7 @@ namespace prime_capacitor::detail {
 
 /// The most prime bases that the bounded-base test for large numbers lists and
 /// tests at a time: 2^16 primes, which take 512 KB. It holds a whole number of
-/// groups of four bases, so every group but the last one is full.
+/// groups of four or eight bases, so every group but the last one is full.
 inline constexpr std::size_t bounded_base_chunk_size = std::size_t{1} << 16;
 
 /// The bounded-base test of n, without trial division: base 2 first, then

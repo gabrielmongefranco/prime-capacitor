@@ -5,9 +5,10 @@ Author(s): Gabriel Mongefranco
 Created: 2026-11-28
 Last Modified: 2026-11-29
 Summary: Shared helpers for the C++ test programs: check macros that count
-         failures, a pseudo-random number generator that gives the same values
-         on every platform, slow reference arithmetic on one or several 64-bit
-         words, decimal conversions, and a reader for the CSV datasets.
+         failures, the choice between the quick and the long tier of checks, a
+         pseudo-random number generator that gives the same values on every
+         platform, slow reference arithmetic on one or several 64-bit words,
+         decimal conversions, and a reader for the CSV datasets.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -165,6 +166,57 @@ int run(const char* test_name, Body&& body) {
         report_failure(test_name, 0, "", "The test stopped because of an exception of an unknown type.");
     }
     return finish(test_name);
+}
+
+// ### Quick And Long Tiers ###
+
+// Every test program has a quick tier, which runs on every commit and reaches
+// every code path with small inputs. Some programs also have a long tier,
+// chosen with the command-line argument --long, which adds the large sweeps
+// and the slowest inputs. CMake passes --long when PRIME_CAPACITOR_LONG_TESTS
+// is ON; see tests/CMakeLists.txt.
+
+/// The command-line argument that selects the long tier.
+inline constexpr const char* long_tier_argument = "--long";
+
+/// True while the program runs its long tier.
+inline bool& long_tier_flag() noexcept {
+    static bool flag = false;
+    return flag;
+}
+
+inline bool long_tier() noexcept {
+    return long_tier_flag();
+}
+
+/// A setting with one value for the quick tier and one for the long tier.
+template <typename Value>
+struct TierValue {
+    Value quick;
+    Value full;
+
+    Value value() const noexcept {
+        return long_tier() ? full : quick;
+    }
+};
+
+/// Runs the body of a test program that has a long tier. With no argument it
+/// runs the quick tier, and with --long the long tier. Any other argument
+/// stops the program with exit code 2 before a check runs.
+template <typename Body>
+int run(const char* test_name, int argument_count, char** arguments, Body&& body) {
+    for (int index = 1; index < argument_count; ++index) {
+        const std::string argument = arguments[index];
+        if (argument != long_tier_argument) {
+            std::cerr << test_name << ": The argument \"" << argument
+                      << "\" is not known. Run the program with no argument for the quick checks, or with "
+                      << long_tier_argument << " for the full checks.\n";
+            return 2;
+        }
+        long_tier_flag() = true;
+    }
+    std::cout << test_name << ": running the " << (long_tier() ? "long" : "quick") << " tier of checks.\n";
+    return run(test_name, std::forward<Body>(body));
 }
 
 } // namespace test_support

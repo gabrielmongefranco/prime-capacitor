@@ -16,7 +16,7 @@ each one, the order they come in, and how each one uses the 2026 proof of the
 Riemann hypothesis. It is for maintainers and contributors who want to know where
 the project is going.
 
-> **Status:** version 0.4 of the C++ library is built. It covers work area 1 and
+> **Status:** the C++ library is built. It covers work area 1 and
 > the first part of work area 3. Everything else on this page is planned. Each
 > section will be updated when its work area produces something that can be
 > checked.
@@ -25,7 +25,7 @@ the project is going.
 
 | Work area | Goal | Status |
 |---|---|---|
-| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | Version 0.4 of the C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md). |
+| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md). |
 | 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
 | 3. Prime database | Exact prime counts, "the n-th prime" queries, and compact storage of primes | Started. The C++ library counts primes up to 10^14, counts primes in any 64-bit range, and finds the n-th prime. Stored counts and storage formats are not built yet. |
 | 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
@@ -55,7 +55,7 @@ the natural logarithm and `sqrt` is the square root.
   bounded-base test.
 - **A sharper limit for that test.** Lamzouri, Li, and Soundararajan showed in
   2015 that for n of at least 3,000, prime bases up to `ln(n)^2` are enough.
-  Since version 0.4 the bounded-base test uses this limit, and Bach's limit only
+  The bounded-base test now uses this limit, and Bach's limit only
   below 3,000. For a 64-bit input that means at most 297 bases instead of 546.
 - **A limit on the distance to the next prime.** Carneiro, Milinovich, and
   Soundararajan showed in 2019 that there is always a prime between x and
@@ -83,14 +83,14 @@ prime table for small inputs and deterministic primality tests for larger ones. 
 [plan for the exact library](exact-library-plan.md) has the design, the milestones,
 and the open decisions.
 
-Version 0.4 is a C++17 library with a C interface for inputs below 2^64 and for
+The library is written in C++17, with a C interface, for inputs below 2^64 and for
 large numbers of up to 131,072 bits. The
 [usage page](usage.md) shows how to build and call it, the
 [architecture page](architecture.md) describes how it works, and the
 [verification and benchmarks page](verification.md) lists the checks and the
 measured speed.
 
-#### Finished in version 0.4
+#### Finished
 
 - The bounded-base test uses the `ln(n)^2` limit of Lamzouri, Li, and
   Soundararajan for n of at least 3,000, and Bach's `2 * ln(n)^2` below that.
@@ -99,8 +99,19 @@ measured speed.
 - "Is prime" proves Mersenne numbers with the Lucas-Lehmer test and Proth
   numbers with Proth's theorem, which covers Pepin's test for Fermat numbers.
 - Large numbers can have up to 131,072 bits instead of 4,096. The bounded-base
-  test stays exact at every size, but above about 4,096 bits it takes hours for
-  a prime.
+  test stays exact at every size, but above about 4,096 bits it takes from many
+  minutes to many hours for a prime.
+- On x86-64 processors with the AVX-512 integer fused multiply-add (IFMA)
+  instructions, the bounded-base test for large numbers runs 8 bases at once
+  in 512-bit registers. The library checks the processor and the
+  operating system when it runs, and uses the 64-bit arithmetic otherwise. On
+  the test computer, primes of 128 to 2,048 bits were proven 5 to 6.4 times as
+  fast. The [architecture page](architecture.md#arithmetic-with-avx-512-ifma)
+  describes it, and the [benchmarks page](benchmarks.md#effect-of-ifma) has the
+  measurements.
+- The tests have a quick tier that runs on every commit and a long tier that
+  runs every week. The continuous integration workflow also builds a 32-bit
+  program.
 
 #### Open items
 
@@ -116,10 +127,6 @@ factoring.
 - **ECPP certificates.** Elliptic curve primality proving (ECPP) can write a
   certificate that a separate program checks quickly. The plan is to write
   certificates and an independent checker for them.
-- **AVX-512 IFMA multiplication.** A multiply path that uses the AVX-512
-  integer fused multiply-add instructions. The estimate is about 5 times faster
-  on processors that have them. Only a prototype is planned so far, and the
-  estimate has not been measured.
 - **Deterministic helpers with proven search limits.** Each one would search
   only up to a limit that the 2026 proof makes unconditional, so its answer is
   exact:
@@ -142,7 +149,7 @@ result then does not depend on trusting a paper proof or a large computation.
 #### Existing outside work
 
 An independent project, [grh-miller](https://github.com/amrehan/grh-miller),
-released version 1.0.0 on November 23, 2026. Its release notes describe these
+published a release on November 23, 2026. Its release notes describe these
 results:
 
 - A Lean 4 proof of Bach's theorem with the constant 2, which holds without
@@ -173,7 +180,7 @@ project.
    vectors.
 5. Decide whether to contribute to the outside project or keep separate proof
    files in this repository.
-6. Since version 0.4, the library relies on the `ln(n)^2` limit of Lamzouri,
+6. The library relies on the `ln(n)^2` limit of Lamzouri,
    Li, and Soundararajan for n of at least 3,000. The formal statement in
    grh-miller is Bach's `2 * ln(n)^2` limit. A verified test must either
    formalize the sharper limit or use Bach's limit.

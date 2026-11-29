@@ -95,9 +95,10 @@ struct LargeRowSize {
 };
 
 // Is prime rejects a large composite input in microseconds, but proving a
-// large input prime takes milliseconds at 128 bits and about half a second at
-// 512 bits. So the rows for primes and searches use few inputs and time a
-// single pass, and a quick run leaves out the 512-bit ones.
+// large input prime takes milliseconds at 128 bits and about 0.1 seconds at
+// 512 bits with the IFMA kernels (about half a second without them). So the
+// rows for primes and searches use few inputs and time a single pass, and a
+// quick run leaves out the 512-bit ones.
 constexpr LargeRowSize large_composite_rows[] = {{128, 2000, 200}, {256, 1000, 100}, {512, 100, 20}, {1024, 40, 10}};
 constexpr LargeRowSize large_prime_rows[] = {{128, 100, 1}, {256, 10, 1}, {512, 3, 0}};
 constexpr LargeRowSize large_search_rows[] = {{128, 100, 1}, {256, 10, 1}, {512, 3, 0}};
@@ -111,8 +112,9 @@ struct ThreadProofRow {
     bool full_run_only;
 };
 
-// On one core the proof takes about half a second at 512 bits and about 10
-// seconds at 1,024 bits, so a quick run leaves out the 1,024-bit prime.
+// On one core the proof takes about 0.1 seconds at 512 bits and about 2
+// seconds at 1,024 bits with the IFMA kernels, and about 5 times as long
+// without them, so a quick run leaves out the 1,024-bit prime.
 constexpr ThreadProofRow thread_proof_rows[] = {{512, 569, false}, {1024, 105, true}};
 
 /// A known prime k * 2^exponent + sign, with sign 1 or -1, that is timed with

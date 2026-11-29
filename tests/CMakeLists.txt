@@ -3,7 +3,9 @@
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
 # Last Modified: 2026-11-29
-# Summary: Builds the test programs and registers each one with CTest.
+# Summary: Builds the test programs and registers each one with CTest, with
+#          the quick tier of checks by default and the long tier when
+#          PRIME_CAPACITOR_LONG_TESTS is ON.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -25,12 +27,37 @@
 # The tests read the datasets straight from the repository.
 set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 
-# A test that runs longer than this many seconds counts as failed. The whole
-# suite takes about a minute in an optimized build on a computer with four
-# processors. The longest tests are test-prime-count, test-big-vectors, and
-# test-threads, which take 10 to 20 seconds each. The generous limit leaves
-# room for sanitizer builds on slow computers.
-set(PRIME_CAPACITOR_TEST_TIMEOUT_SECONDS 900)
+# ### Quick And Long Tiers ###
+#
+# Each test runs its quick tier by default. The quick tier reaches every code
+# path and keeps the known hard inputs: strong pseudoprimes, Carmichael
+# numbers, values near 2^64, the edges of each table and chunk of bases, every
+# thread count, and the special forms. It uses fewer or smaller inputs, so the
+# whole suite takes about 13 seconds in an optimized build on a computer with
+# four processors and AVX-512 IFMA, 18 seconds without IFMA, and about a
+# minute with the address and undefined-behavior sanitizers.
+#
+# PRIME_CAPACITOR_LONG_TESTS (default OFF, set in the top-level CMakeLists.txt)
+# makes the tests marked HAS_LONG_TIER below run with --long, which adds the
+# large sweeps: prime counts up to 10^13, the range near 2^63, every check on
+# the test vectors of up to 320 bits, primes of up to 700 bits through the
+# bounded-base test on several threads, and moduli up to 4,200 bits for the
+# IFMA kernels. Those
+# tests carry the CTest label "long", and tools/CMakeLists.txt adds a long run
+# of the verification tool. The long tier takes about a minute in an optimized
+# build. Run it with:
+#
+#   cmake -S . -B build -DPRIME_CAPACITOR_LONG_TESTS=ON
+#   cmake --build build
+#   ctest --test-dir build --output-on-failure
+#
+# ctest -L long runs only the tests with the label "long".
+
+# A test that runs longer than this many seconds counts as failed. The limits
+# leave room for sanitizer builds, which run 5 to 10 times slower, on slow
+# computers.
+set(PRIME_CAPACITOR_TEST_TIMEOUT_SECONDS 600)
+set(PRIME_CAPACITOR_LONG_TEST_TIMEOUT_SECONDS 3600)
 
 # A shared library exports only the public functions. The checks of internal
 # functions are then left out of the one test that links to them.
@@ -44,7 +71,10 @@ endif()
 ### Test Programs ###
 
 # Builds one test program from one source file and registers it with CTest.
+# HAS_LONG_TIER marks a program that accepts --long; it gets that argument and
+# the label "long" when PRIME_CAPACITOR_LONG_TESTS is ON.
 function(prime_capacitor_add_test TEST_NAME SOURCE_FILE)
+    cmake_parse_arguments(PARSE_ARGV 2 TEST_OPTION "HAS_LONG_TIER" "" "")
     add_executable(${TEST_NAME} ${SOURCE_FILE})
     target_link_libraries(${TEST_NAME} PRIVATE prime-capacitor prime-capacitor-build-settings)
     # The tests of internal code include the headers in src/.
@@ -59,22 +89,30 @@ function(prime_capacitor_add_test TEST_NAME SOURCE_FILE)
         C_EXTENSIONS OFF
         # The library is C++, so a program written in C still links as C++.
         LINKER_LANGUAGE CXX)
-    add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
-    set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT ${PRIME_CAPACITOR_TEST_TIMEOUT_SECONDS})
+    if(TEST_OPTION_HAS_LONG_TIER AND PRIME_CAPACITOR_LONG_TESTS)
+        add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME} --long)
+        set_tests_properties(${TEST_NAME} PROPERTIES
+            TIMEOUT ${PRIME_CAPACITOR_LONG_TEST_TIMEOUT_SECONDS}
+            LABELS "long")
+    else()
+        add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
+        set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT ${PRIME_CAPACITOR_TEST_TIMEOUT_SECONDS})
+    endif()
 endfunction()
 
 prime_capacitor_add_test(test-arithmetic test-arithmetic.cpp)
 prime_capacitor_add_test(test-datasets test-datasets.cpp)
 prime_capacitor_add_test(test-vectors test-vectors.cpp)
 prime_capacitor_add_test(test-edge-values test-edge-values.cpp)
-prime_capacitor_add_test(test-prime-table test-prime-table.cpp)
-prime_capacitor_add_test(test-cross-check test-cross-check.cpp)
+prime_capacitor_add_test(test-prime-table test-prime-table.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-cross-check test-cross-check.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-mersenne test-mersenne.cpp)
 prime_capacitor_add_test(test-c-interface test-c-interface.c)
 prime_capacitor_add_test(test-big-integer test-big-integer.cpp)
-prime_capacitor_add_test(test-big-vectors test-big-vectors.cpp)
+prime_capacitor_add_test(test-big-vectors test-big-vectors.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-tricky-composites test-tricky-composites.cpp)
-prime_capacitor_add_test(test-prime-count test-prime-count.cpp)
-prime_capacitor_add_test(test-special-forms test-special-forms.cpp)
-prime_capacitor_add_test(test-threads test-threads.cpp)
+prime_capacitor_add_test(test-prime-count test-prime-count.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-special-forms test-special-forms.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-threads test-threads.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-ifma-arithmetic test-ifma-arithmetic.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-size-limits test-size-limits.cpp)

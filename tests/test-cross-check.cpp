@@ -7,7 +7,9 @@ Last Modified: 2026-11-29
 Summary: Compares the independent routes to each answer with one another: the
          fixed-base test, the bounded-base test, the prime table, and a slow
          reference test written for this purpose. Also checks that the two
-         searches agree with the primality tests and with each other.
+         searches agree with the primality tests and with each other. The
+         quick tier uses fewer inputs; --long checks every integer below
+         2,000,000 and more pseudo-random values and searches.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -42,31 +44,43 @@ namespace {
 
 using prime_capacitor::Mode;
 using test_support::RandomGenerator;
+using test_support::TierValue;
 using OptionalNumber = std::optional<std::uint64_t>;
 
 // ### Test Configuration ###
 
+// Each TierValue holds the setting for the quick tier, then for the long tier.
+
 constexpr std::uint64_t random_seed = 0x43524F5353434845u;
 
-// Every integer below this limit is tested by every route.
+// The limit of the large prime table. The long tier tests every integer below
+// it by every route. The quick tier tests every integer below
+// every_integer_quick_limit, which covers the limits of the small tables and
+// of Bach's bound, and the integers within edge_window of the built-in table
+// limit and of this limit.
 constexpr std::uint64_t exhaustive_limit = 2000000;
+constexpr std::uint64_t every_integer_quick_limit = 300000;
+constexpr std::uint64_t edge_window = 50000;
 
 // Pseudo-random inputs: values that use all 64 bits, values with exactly k
 // bits for each k from 21 through 64, and every integer in a range that ends
-// at 2^64 - 1. The three groups add up to 326,800 inputs.
-constexpr int full_width_value_count = 110000;
+// at 2^64 - 1. The three groups add up to 57,600 inputs in the quick tier and
+// 326,800 in the long tier.
+constexpr TierValue<int> full_width_value_count{20000, 110000};
 constexpr unsigned smallest_bit_length = 21;
-constexpr int values_per_bit_length = 2200;
-constexpr std::uint64_t top_range_length = 120000;
+constexpr TierValue<int> values_per_bit_length{400, 2200};
+constexpr TierValue<std::uint64_t> top_range_length{20000, 120000};
+constexpr TierValue<std::uint64_t> minimum_value_count{50000, 200000};
 
-// The range at the top holds about 2,700 primes. The test fails when it finds
-// fewer than this many, because the bounded-base test is slowest and least
-// exercised on large primes.
-constexpr std::uint64_t required_primes_near_two_to_64 = 2000;
+// About one integer in 44 near 2^64 is prime, so the range at the top holds
+// about 450 primes in the quick tier and 2,700 in the long tier. The test
+// fails when it finds fewer than this many, because the bounded-base test is
+// slowest and least exercised on large primes.
+constexpr TierValue<std::uint64_t> required_primes_near_two_to_64{300, 2000};
 
 // The number of pseudo-random starting points for the search checks, for each
 // bit length from 1 through 64.
-constexpr int searches_per_bit_length = 60;
+constexpr TierValue<int> searches_per_bit_length{16, 60};
 
 const prime_capacitor::PrimeTable& large_table() {
     static const prime_capacitor::PrimeTable table(exhaustive_limit);
@@ -79,14 +93,27 @@ void check_small_integers() {
     const std::vector<bool> reference = test_support::sieve_below(exhaustive_limit);
     const prime_capacitor::PrimeTable& table = large_table();
 
-    for (std::uint64_t n = 0; n < exhaustive_limit; ++n) {
-        const bool expected = reference[static_cast<std::size_t>(n)];
-        CHECK_EQUAL_AT(n, prime_capacitor::is_prime_fixed_base(n), expected);
-        CHECK_EQUAL_AT(n, prime_capacitor::is_prime_bounded_base(n), expected);
-        CHECK_EQUAL_AT(n, table.is_prime(n), expected);
-        CHECK_EQUAL_AT(n, prime_capacitor::is_prime(n), expected);
-        CHECK_EQUAL_AT(n, prime_capacitor::is_prime(n, Mode::strict), expected);
+    const auto check_integers = [&](std::uint64_t begin, std::uint64_t end) {
+        for (std::uint64_t n = begin; n < end; ++n) {
+            const bool expected = reference[static_cast<std::size_t>(n)];
+            CHECK_EQUAL_AT(n, prime_capacitor::is_prime_fixed_base(n), expected);
+            CHECK_EQUAL_AT(n, prime_capacitor::is_prime_bounded_base(n), expected);
+            CHECK_EQUAL_AT(n, table.is_prime(n), expected);
+            CHECK_EQUAL_AT(n, prime_capacitor::is_prime(n), expected);
+            CHECK_EQUAL_AT(n, prime_capacitor::is_prime(n, Mode::strict), expected);
+        }
+    };
+    if (test_support::long_tier()) {
+        check_integers(0, exhaustive_limit);
+        return;
     }
+    constexpr std::uint64_t table_limit = prime_capacitor::built_in_table_limit;
+    static_assert(every_integer_quick_limit < table_limit - edge_window &&
+                      table_limit + edge_window < exhaustive_limit - edge_window,
+                  "the quick ranges must not overlap");
+    check_integers(0, every_integer_quick_limit);
+    check_integers(table_limit - edge_window, table_limit + edge_window);
+    check_integers(exhaustive_limit - edge_window, exhaustive_limit);
 }
 
 // ### Pseudo-Random 64-Bit Integers ###
@@ -109,7 +136,7 @@ void check_random_values() {
     RandomGenerator random(random_seed);
     std::uint64_t value_count = 0;
 
-    for (int i = 0; i < full_width_value_count; ++i) {
+    for (int i = 0; i < full_width_value_count.value(); ++i) {
         check_one_value(random.next());
         ++value_count;
     }
@@ -118,7 +145,7 @@ void check_random_values() {
     // rejected before any real work happens.
     for (unsigned bits = smallest_bit_length; bits <= 64; ++bits) {
         std::uint64_t primes_found = 0;
-        for (int i = 0; i < values_per_bit_length; ++i) {
+        for (int i = 0; i < values_per_bit_length.value(); ++i) {
             const std::uint64_t n = random.next_with_bits(bits) | static_cast<std::uint64_t>(i % 2);
             primes_found += check_one_value(n) ? 1u : 0u;
             ++value_count;
@@ -131,13 +158,13 @@ void check_random_values() {
     // The loop counts down from 2^64 - 1 so that it cannot wrap.
     std::uint64_t primes_near_two_to_64 = 0;
     std::uint64_t n = UINT64_MAX;
-    for (std::uint64_t i = 0; i < top_range_length; ++i) {
+    for (std::uint64_t i = 0; i < top_range_length.value(); ++i) {
         primes_near_two_to_64 += check_one_value(n) ? 1u : 0u;
         ++value_count;
         --n;
     }
-    CHECK(primes_near_two_to_64 >= required_primes_near_two_to_64);
-    CHECK(value_count >= 200000);
+    CHECK_AT(primes_near_two_to_64, primes_near_two_to_64 >= required_primes_near_two_to_64.value());
+    CHECK_AT(value_count, value_count >= minimum_value_count.value());
 }
 
 // ### Searches ###
@@ -234,7 +261,7 @@ void check_searches() {
     RandomGenerator random(random_seed + 1);
 
     for (unsigned bits = 1; bits <= 64; ++bits) {
-        for (int i = 0; i < searches_per_bit_length; ++i) {
+        for (int i = 0; i < searches_per_bit_length.value(); ++i) {
             // The slow checks run for one starting point in four.
             const bool use_slow_checks = i % 4 == 0;
             const std::uint64_t n = random.next_with_bits(bits);
@@ -382,6 +409,6 @@ void run_tests() {
 
 } // namespace
 
-int main() {
-    return test_support::run("test-cross-check", run_tests);
+int main(int argument_count, char** arguments) {
+    return test_support::run("test-cross-check", argument_count, arguments, run_tests);
 }

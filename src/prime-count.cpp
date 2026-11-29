@@ -28,6 +28,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -39,6 +41,12 @@ namespace detail {
 namespace {
 
 static_assert(maximum_count_limit == 100000000000000u, "the C and C++ limits must match");
+
+// The combinatorial count indexes its arrays with std::size_t up to twice the
+// square root of maximum_count_limit, which is 10^7. This holds wherever
+// std::size_t has at least 32 bits.
+static_assert(std::numeric_limits<std::size_t>::max() / 2 >= 10000000u,
+              "std::size_t must hold twice the square root of maximum_count_limit");
 
 // ### Small Helpers ###
 
@@ -107,6 +115,8 @@ OddPrimeList odd_primes_up_to(std::uint64_t limit) {
     TableView table = built_in_table();
     std::unique_ptr<std::uint8_t[]> larger_bytes;
     if (limit >= table.limit()) {
+        // limit is below 2^32, so byte_count is below 1.5 * 10^8 and fits in
+        // std::size_t on 32-bit systems too.
         const std::size_t byte_count = static_cast<std::size_t>(limit / wheel_size + 1);
         larger_bytes.reset(new std::uint8_t[byte_count]);
         sieve_prime_table(larger_bytes.get(), byte_count);
@@ -139,38 +149,43 @@ OddPrimeList odd_primes_up_to(std::uint64_t limit) {
 /// the number of primes up to x. There are about 2 * sqrt(x) such values, which
 /// sets the memory, and the work is about x^(3/4).
 std::uint64_t count_by_combinatorial_method(std::uint64_t x) {
-    const std::uint64_t root = integer_square_root(x);
+    // x is at most maximum_count_limit, so the root is at most 10^7. The root,
+    // every array index, and every product of two indexes below are at most
+    // twice that, so they fit in std::size_t, as the static_assert above checks.
+    // Only x, its quotients, and p^2 need 64 bits.
+    const std::size_t root = static_cast<std::size_t>(integer_square_root(x));
 
     // large[i] holds S(x / i) and small[v] holds S(v), for i and v up to the root.
     // Every value of small is at most the number of primes up to the root, so
     // 32 bits suffice and the array takes half the memory.
     std::vector<std::uint64_t> large(root + 1);
     std::vector<std::uint32_t> small(root + 1);
-    for (std::uint64_t i = 1; i <= root; ++i) {
+    for (std::size_t i = 1; i <= root; ++i) {
         large[i] = x / i - 1;
         small[i] = static_cast<std::uint32_t>(i - 1);
     }
 
-    for (std::uint64_t p = 2; p <= root; ++p) {
+    for (std::size_t p = 2; p <= root; ++p) {
         if (small[p] == small[p - 1]) {
             continue; // p is not prime.
         }
         const std::uint32_t below_p = small[p - 1];
-        const std::uint64_t p_squared = p * p;
+        const std::uint64_t p_squared = std::uint64_t{p} * p;
 
         // Values x / i of at least p^2 change. When i * p is at most the root,
         // S(x / (i * p)) is in large; otherwise x / (i * p) is at most the
         // root and S of it is in small.
-        const std::uint64_t large_end = std::min(root, x / p_squared);
-        const std::uint64_t in_large_end = std::min(large_end, root / p);
-        std::uint64_t i = 1;
+        const std::size_t large_end = static_cast<std::size_t>(std::min<std::uint64_t>(root, x / p_squared));
+        const std::size_t in_large_end = std::min(large_end, root / p);
+        std::size_t i = 1;
         for (; i <= in_large_end; ++i) {
             large[i] -= large[i * p] - below_p;
         }
         // x / p / i equals x / (i * p). It is computed in floating point and
         // corrected, which is faster than integer division. x is at most 10^14,
         // below 2^53, so the conversion is exact and the estimate is off by at
-        // most one.
+        // most one. Here i * p is above the root, so the quotient is at most
+        // the root and is a valid index of small.
         const std::uint64_t x_over_p = x / p;
         const double x_over_p_floating = static_cast<double>(x_over_p);
         for (; i <= large_end; ++i) {
@@ -180,15 +195,15 @@ std::uint64_t count_by_combinatorial_method(std::uint64_t x) {
             } else if ((quotient + 1) * i <= x_over_p) {
                 ++quotient;
             }
-            large[i] -= small[quotient] - below_p;
+            large[i] -= small[static_cast<std::size_t>(quotient)] - below_p;
         }
 
         // small[v] changes for v from p^2 to the root. All v with the same
         // v / p change by the same amount, so they are handled together.
-        for (std::uint64_t quotient = root / p; quotient >= p; --quotient) {
+        for (std::size_t quotient = root / p; quotient >= p; --quotient) {
             const std::uint32_t change = small[quotient] - below_p;
-            const std::uint64_t end = std::min(root, quotient * p + p - 1);
-            for (std::uint64_t v = quotient * p; v <= end; ++v) {
+            const std::size_t end = std::min(root, quotient * p + p - 1);
+            for (std::size_t v = quotient * p; v <= end; ++v) {
                 small[v] -= change;
             }
         }
@@ -209,10 +224,10 @@ struct RangeResult {
 /// base prime once, so a range near 2^64, with about 200 million base primes,
 /// needs long segments to keep that loop from taking most of the time. A range
 /// with few base primes uses short segments, which stay in the processor cache.
-std::uint64_t segment_length_for(std::size_t base_prime_count) noexcept {
-    const std::uint64_t shortest = std::uint64_t{1} << 20;
-    const std::uint64_t longest = std::uint64_t{1} << 26;
-    return std::min(longest, std::max(shortest, std::uint64_t{base_prime_count} / 2));
+std::size_t segment_length_for(std::size_t base_prime_count) noexcept {
+    const std::size_t shortest = std::size_t{1} << 20;
+    const std::size_t longest = std::size_t{1} << 26;
+    return std::min(longest, std::max(shortest, base_prime_count / 2));
 }
 
 /// Sieves the odd numbers from low to high, both included, where low is odd
@@ -220,15 +235,16 @@ std::uint64_t segment_length_for(std::size_t base_prime_count) noexcept {
 /// stops at the target-th prime when target is not 0.
 RangeResult sieve_odd_range(std::uint64_t low, std::uint64_t high, std::uint64_t target) {
     const OddPrimeList base_primes = odd_primes_up_to(integer_square_root(high));
-    const std::uint64_t segment_odd_numbers = segment_length_for(base_primes.half_gaps.size());
-    std::vector<std::uint8_t> composite(static_cast<std::size_t>(segment_odd_numbers));
+    const std::size_t segment_odd_numbers = segment_length_for(base_primes.half_gaps.size());
+    std::vector<std::uint8_t> composite(segment_odd_numbers);
     RangeResult result;
 
     std::uint64_t segment_low = low;
     for (;;) {
         // The segment holds the odd numbers segment_low, segment_low + 2, ...
+        // remaining can need 64 bits, but length is at most segment_odd_numbers.
         const std::uint64_t remaining = (high - segment_low) / 2 + 1;
-        const std::uint64_t length = std::min(segment_odd_numbers, remaining);
+        const std::size_t length = static_cast<std::size_t>(std::min<std::uint64_t>(segment_odd_numbers, remaining));
         const std::uint64_t segment_high = segment_low + 2 * (length - 1);
         std::fill(composite.begin(), composite.begin() + static_cast<std::ptrdiff_t>(length), std::uint8_t{0});
 
@@ -242,7 +258,7 @@ RangeResult sieve_odd_range(std::uint64_t low, std::uint64_t high, std::uint64_t
             mark_odd_multiples(composite.data(), segment_low, length, p);
         }
 
-        for (std::uint64_t index = 0; index < length; ++index) {
+        for (std::size_t index = 0; index < length; ++index) {
             if (composite[index] != 0) {
                 continue;
             }

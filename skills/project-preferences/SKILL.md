@@ -40,7 +40,12 @@ Build and test from the repository folder:
 
 Before finishing a change to `src/` or `include/`, also run the tests with
 `-DPRIME_CAPACITOR_SANITIZERS=address,undefined` and with
-`-DPRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY=ON`. Run the benchmarks
+`-DPRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY=ON`. On a processor with the AVX-512
+IFMA instructions, also run them with
+`-DCMAKE_CXX_FLAGS=-DPRIME_CAPACITOR_NO_IFMA`, so the MULX, ADCX, and ADOX
+loop runs for every base. The tests run their quick tier by default; before
+finishing a change to the large-number code or to the tests, also run the long
+tier with `-DPRIME_CAPACITOR_LONG_TESTS=ON`. Run the benchmarks
 (`python3 tools/run-benchmarks.py`) before and after any change meant to affect
 speed, and update `docs/benchmarks.md` from its report. The long checks are described in
 [verification and benchmarks](../../docs/verification.md).
@@ -86,6 +91,14 @@ messages, help, and documentation. For example, "participant", not "subject" or
   Proth numbers.
 - **special-form tests:** the exact tests for Mersenne numbers and Proth numbers,
   which "is prime" tries before the bounded-base test.
+- **IFMA arithmetic:** the Montgomery arithmetic that uses the AVX-512 IFMA
+  instructions to test 8 bases of the bounded-base test at once. Its opposite is
+  the 64-bit arithmetic, which uses the MULX, ADCX, and ADOX loop or the
+  portable loop.
+- **quick tier** and **long tier:** the two sets of checks that each test can
+  run. The quick tier runs by default and on every commit. The long tier does
+  every quick check and adds the large sweeps, and runs with
+  `PRIME_CAPACITOR_LONG_TESTS`.
 - **strict mode:** answering with the bounded-base test instead of the fixed-base test
   above the prime table.
 - **next prime** and **previous prime:** the nearest prime above or below the input.

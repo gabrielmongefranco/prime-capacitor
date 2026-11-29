@@ -10,7 +10,9 @@ Summary: Tests that the functions for large numbers give the same answers for
          Also tests the checks of the thread count, the report of thread
          support, searches near 2^512 with four threads, and the
          bounded-base test with a few bases at a time, which reaches later
-         chunks of bases and more threads than groups of bases.
+         chunks of bases and more threads than groups of bases. The quick
+         tier uses smaller primes; --long adds the primes of 512 to 700 bits
+         and the larger primes from the test vectors.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -56,8 +58,14 @@ using prime_capacitor::BigInteger;
 using prime_capacitor::Mode;
 using prime_capacitor::all_processors;
 using prime_capacitor::maximum_thread_count;
+using test_support::TierValue;
 
 // ### Test Configuration ###
+
+// Each TierValue holds the setting for the quick tier, then for the long tier.
+// Composite numbers and strong pseudoprimes of every size are in both tiers,
+// because they fail after a few groups of bases. The quick tier uses fewer
+// and smaller primes, which run every base.
 
 // The thread counts that every check compares. 1 runs on the calling thread
 // only, 3 shares the groups of bases unevenly, and all_processors (0) uses
@@ -80,26 +88,34 @@ constexpr std::size_t largest_vector_bits = 700;
 // is_prime_bounded_base with every count, strict mode with 2 threads, and the C
 // function with 4. A larger prime runs is_prime_bounded_base with 3 threads and
 // is_prime with all_processors only.
-constexpr std::size_t every_count_maximum_prime_bits = 256;
+constexpr TierValue<std::size_t> every_count_maximum_prime_bits{128, 256};
 
 // Primes in the test vectors above this many bits are left out, because the
-// chosen numbers already hold primes of 512, 521, 607, and 700 bits.
-constexpr std::size_t largest_vector_prime_bits = 400;
+// chosen numbers already hold larger primes: 2^521 - 1 in both tiers, and
+// primes of 512, 607, and 700 bits in the long tier.
+constexpr TierValue<std::size_t> largest_vector_prime_bits{192, 400};
+
+// The rows of the test vectors in range must number at least this many. The
+// quick tier leaves out the primes above 192 bits.
+constexpr TierValue<std::size_t> minimum_vector_number_count{150, 200};
 
 // The library lists 2^16 bases at a time, and only numbers of 1,308 bits or
 // more have that many. These chunk sizes make numbers of a few hundred bits
-// reach every chunk after the first. A chunk of 4 or 5 bases holds one or two
-// groups of four, so fewer groups remain than threads. With 8, the second
-// chunk starts at base 29, so the strong pseudoprimes fail in a later chunk.
-// With 12, each chunk leaves two or three groups for the threads.
-constexpr std::size_t small_chunk_sizes[] = {4, 5, 8, 12};
+// reach every chunk after the first. The bases run in groups of four with the
+// scalar arithmetic and in groups of eight with the IFMA kernels. A chunk of 4
+// or 5 bases holds one or two groups of four, or one short group of eight, so
+// fewer groups remain than threads. With 8, the second chunk starts at base
+// 29, so the strong pseudoprimes fail in a later chunk. With 12, each chunk
+// leaves two or three groups of four for the threads, and with 20, two or
+// three groups of eight.
+constexpr std::size_t small_chunk_sizes[] = {4, 5, 8, 12, 20};
 
 // The thread counts used with the small chunks, up to the largest allowed.
 constexpr unsigned small_chunk_thread_counts[] = {1, 2, 3, maximum_thread_count};
 
 // Small chunks start a new set of threads for each chunk, so primes, which
 // run every chunk, are checked with them only up to this many bits.
-constexpr std::size_t small_chunk_maximum_prime_bits = 160;
+constexpr TierValue<std::size_t> small_chunk_maximum_prime_bits{96, 160};
 
 /// A number to check, with a name for failure messages and the right answer.
 struct NamedNumber {
@@ -151,7 +167,7 @@ std::vector<NamedNumber> chosen_numbers() {
 
     // Mersenne primes. is_prime proves them with the Lucas-Lehmer test, and
     // is_prime_bounded_base with every base on the threads.
-    for (const std::size_t exponent : {89u, 127u, 521u, 607u}) {
+    for (const std::size_t exponent : {89u, 127u, 521u}) {
         numbers.push_back({"2^" + std::to_string(exponent) + " - 1", mersenne_number(exponent), true});
     }
 
@@ -160,10 +176,16 @@ std::vector<NamedNumber> chosen_numbers() {
     // modulo 2^p - 1 and p divides (2^p - 2) / 2.
     numbers.push_back({"2^701 - 1", mersenne_number(701), false});
 
-    // The primes on each side of 2^512, and the largest prime below 2^700.
-    numbers.push_back({"2^512 - 569", BigInteger::power_of_two(512).minus(569), true});
-    numbers.push_back({"2^512 + 75", BigInteger::power_of_two(512).plus(75), true});
-    numbers.push_back({"2^700 - 1113", BigInteger::power_of_two(700).minus(1113), true});
+    // The primes on each side of 2^512, the largest prime below 2^700, and
+    // another Mersenne prime. Each takes up to a second without the IFMA
+    // kernels, so only the long tier checks them here. The searches near
+    // 2^512 prove the primes next to 2^512 in both tiers.
+    if (test_support::long_tier()) {
+        numbers.push_back({"2^512 - 569", BigInteger::power_of_two(512).minus(569), true});
+        numbers.push_back({"2^512 + 75", BigInteger::power_of_two(512).plus(75), true});
+        numbers.push_back({"2^700 - 1113", BigInteger::power_of_two(700).minus(1113), true});
+        numbers.push_back({"2^607 - 1", mersenne_number(607), true});
+    }
 
     // A 696-bit product of two Mersenne primes, with no factor below 2^89.
     numbers.push_back({"(2^89 - 1) * (2^607 - 1)", product(mersenne_number(89), mersenne_number(607)), false});
@@ -203,7 +225,7 @@ std::vector<NamedNumber> numbers_from_test_vectors() {
         const std::size_t bits = value.bit_length();
         const bool is_prime = fields[1] == "1";
         if (bits < smallest_vector_bits || bits > largest_vector_bits ||
-            (is_prime && bits > largest_vector_prime_bits)) {
+            (is_prime && bits > largest_vector_prime_bits.value())) {
             continue;
         }
         if (fields[4] == "strong-pseudoprime") {
@@ -222,7 +244,7 @@ std::vector<NamedNumber> numbers_from_test_vectors() {
 void check_number(const NamedNumber& number) {
     const BigInteger& n = number.value;
     const bool composite = !number.is_prime;
-    const bool small_prime = number.is_prime && n.bit_length() <= every_count_maximum_prime_bits;
+    const bool small_prime = number.is_prime && n.bit_length() <= every_count_maximum_prime_bits.value();
     const std::string text = n.to_decimal();
     for (const unsigned count : thread_counts) {
         const std::string label = with_count(number.name, count);
@@ -251,7 +273,7 @@ void test_same_answers() {
         check_number(number);
     }
     const std::vector<NamedNumber> vector_numbers = numbers_from_test_vectors();
-    CHECK_AT(vector_numbers.size(), vector_numbers.size() >= 200);
+    CHECK_AT(vector_numbers.size(), vector_numbers.size() >= minimum_vector_number_count.value());
     for (const NamedNumber& number : vector_numbers) {
         check_number(number);
     }
@@ -344,7 +366,8 @@ void test_small_chunks() {
         const BigInteger& n = number.value;
         // The internal test needs an odd number; the public functions reject
         // even numbers before they call it.
-        if ((n.words()[0] & 1u) == 0 || (number.is_prime && n.bit_length() > small_chunk_maximum_prime_bits)) {
+        if ((n.words()[0] & 1u) == 0 ||
+            (number.is_prime && n.bit_length() > small_chunk_maximum_prime_bits.value())) {
             continue;
         }
         ++checked_count;
@@ -402,7 +425,7 @@ void test_several_callers() {
     std::vector<int> wrong_answers(2, 0);
     const auto check_all = [&numbers](int& wrong_answer_count) {
         for (const NamedNumber& number : numbers) {
-            if (number.value.bit_length() > every_count_maximum_prime_bits) {
+            if (number.value.bit_length() > every_count_maximum_prime_bits.value()) {
                 continue;
             }
             if (prime_capacitor::is_prime_bounded_base(number.value, 2) != number.is_prime) {
@@ -434,6 +457,6 @@ void run_tests() {
 
 } // namespace
 
-int main() {
-    return test_support::run("test-threads", run_tests);
+int main(int argument_count, char** arguments) {
+    return test_support::run("test-threads", argument_count, arguments, run_tests);
 }

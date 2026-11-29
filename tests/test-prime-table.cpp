@@ -8,7 +8,9 @@ Summary: Tests the caller-owned prime table in C++ and in C: its limit and
          size, every entry against a simple sieve, searches that run through
          the end of the table, prime counts, moving a table, and the errors
          for a limit that is too large. Also tests the internal generator that
-         lists the odd primes of a range in chunks.
+         lists the odd primes of a range in chunks. The quick tier checks
+         every entry of the tables of up to 3,000,000; --long adds the table
+         of 10,000,019.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -50,7 +52,10 @@ using OptionalNumber = std::optional<std::uint64_t>;
 
 // The table limits under test: the smallest limits, the limits next to a
 // multiple of 30, the limits next to the built-in table limit of 1,048,590,
-// and two limits above it.
+// and two limits above it. Checking every entry of the largest table takes
+// about half a second in an optimized build and 5 seconds with sanitizers,
+// so only the long tier does it. The prime counts below read a table of that
+// size in both tiers.
 constexpr std::uint64_t tested_limits[] = {0, 1, 2, 29, 30, 31, 1000, 1048576, 1048590, 1048591, 3000000, 10000019};
 constexpr std::uint64_t largest_tested_limit = 10000019;
 
@@ -442,6 +447,9 @@ void check_odd_prime_generator(const std::vector<bool>& reference) {
 void run_tests() {
     const std::vector<bool> reference = test_support::sieve_below(reference_limit);
     for (const std::uint64_t limit : tested_limits) {
+        if (limit == largest_tested_limit && !test_support::long_tier()) {
+            continue;
+        }
         check_table(limit, reference);
     }
     check_prime_counts();
@@ -455,6 +463,6 @@ void run_tests() {
 
 } // namespace
 
-int main() {
-    return test_support::run("test-prime-table", run_tests);
+int main(int argument_count, char** arguments) {
+    return test_support::run("test-prime-table", argument_count, arguments, run_tests);
 }
