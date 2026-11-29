@@ -33,11 +33,17 @@ set_target_properties(prime-capacitor-verify PROPERTIES CXX_EXTENSIONS OFF)
 
 ### Storage Measurement ###
 
-# Builds the prime bitmap with the library's internal sieve, so it reads the
-# internal headers in src/. tools/measure-storage.py runs it.
-add_executable(prime-capacitor-storage storage.cpp)
-target_link_libraries(prime-capacitor-storage PRIVATE prime-capacitor prime-capacitor-build-settings)
-target_include_directories(prime-capacitor-storage PRIVATE "${PROJECT_SOURCE_DIR}/src")
+# Builds the prime bitmap with the library's internal sieve, which a shared
+# library does not export. The program therefore compiles its own copy of the
+# library sources instead of linking the library. tools/measure-storage.py runs it.
+get_target_property(PRIME_CAPACITOR_STORAGE_LIBRARY_SOURCES prime-capacitor SOURCES)
+set(PRIME_CAPACITOR_STORAGE_SOURCES storage.cpp)
+foreach(LIBRARY_SOURCE IN LISTS PRIME_CAPACITOR_STORAGE_LIBRARY_SOURCES)
+    list(APPEND PRIME_CAPACITOR_STORAGE_SOURCES "${PROJECT_SOURCE_DIR}/${LIBRARY_SOURCE}")
+endforeach()
+add_executable(prime-capacitor-storage ${PRIME_CAPACITOR_STORAGE_SOURCES})
+target_link_libraries(prime-capacitor-storage PRIVATE prime-capacitor-build-settings)
+target_include_directories(prime-capacitor-storage PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(prime-capacitor-storage PROPERTIES CXX_EXTENSIONS OFF)
 
 ### Smoke Test ###
