@@ -53,6 +53,20 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #  define PRIME_CAPACITOR_API
 #endif
 
+/*
+ * Marks a C++ exception class that is defined in a header. On Linux and macOS
+ * the program and a shared library must agree on the identity of the class, or
+ * the program cannot catch the exception by its type. Windows matches
+ * exception types by name and needs no marking.
+ */
+#if defined(_WIN32)
+#  define PRIME_CAPACITOR_TYPE_API
+#elif defined(__GNUC__) || defined(__clang__)
+#  define PRIME_CAPACITOR_TYPE_API __attribute__((visibility("default")))
+#else
+#  define PRIME_CAPACITOR_TYPE_API
+#endif
+
 /* The largest prime that fits in 64 bits: 2^64 - 59. No next prime is reported at or above it. */
 #define PC_LARGEST_PRIME_U64 UINT64_C(18446744073709551557)
 

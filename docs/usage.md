@@ -130,7 +130,8 @@ and for comparing the two tests.
 ### Larger prime table
 
 The built-in prime table covers inputs below 1,048,590. It is built in memory
-the first time you call the library, which takes about a millisecond. If you
+the first time you call the library, which took about 0.14 milliseconds in
+the measurements for version 0.1. If you
 ask about many numbers in a wider range, create a larger table. Inputs below
 its table limit are then answered by a lookup.
 
@@ -144,6 +145,8 @@ auto previous = table.previous_prime(500000000);
 
 - The table uses one byte for every 30 integers: about 33 MB for a limit of
   10^9 and 143 MB for 2^32.
+- A table helps only when its limit is above 1,048,590. Below that, the
+  built-in table already covers the same inputs.
 - The limit is rounded up to a multiple of 30. `table.limit()` returns the value
   in use.
 - Inputs at or above the limit are answered as if there were no larger table,
@@ -207,7 +210,7 @@ in C++. With GCC, link with `g++` or add `-lstdc++`.
 | `PC_OK` | The call succeeded and the result was stored. | None. |
 | `PC_NO_RESULT` | The answer does not exist or does not fit in 64 bits. | Treat it as a normal outcome for inputs of 2 or less, or at the top of the 64-bit range. |
 | `PC_INVALID_ARGUMENT` | A required pointer was null. | Pass the address of a variable that can receive the result. |
-| `PC_LIMIT_TOO_LARGE` | The table limit is above 2^40, or too large for the computer's address space. | Use a smaller limit. |
+| `PC_LIMIT_TOO_LARGE` | The table limit is above 2^40, or too large for the address space of a 32-bit program. | Use a smaller limit. |
 | `PC_OUT_OF_MEMORY` | The memory for the table could not be allocated. | Use a smaller limit or free memory. |
 | `PC_INTERNAL_ERROR` | The library found a defect in itself. | Report it as a GitHub issue with the input. |
 

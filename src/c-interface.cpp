@@ -85,7 +85,8 @@ const char* pc_status_message(pc_status status) {
     case PC_INVALID_ARGUMENT:
         return "A required pointer was null. Pass the address of a variable that can receive the result.";
     case PC_LIMIT_TOO_LARGE:
-        return "The table limit is too large. Use a limit of at most 1,099,511,627,776 (2^40).";
+        return "The table limit is too large. Use a limit of at most 1,099,511,627,776 (2^40). A 32-bit program "
+               "needs a smaller limit, at most 128,849,018,850.";
     case PC_OUT_OF_MEMORY:
         return "There was not enough memory for the prime table. Use a smaller table limit, or free some memory "
                "and try again.";

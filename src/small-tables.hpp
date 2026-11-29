@@ -41,8 +41,9 @@ namespace prime_capacitor::detail {
 
 /// Every integer below this limit has an entry in the small prime tables.
 ///
-/// The limit must be above 3,935, the largest base that the bounded-base test
-/// uses for a 64-bit input. It must also be above every trial divisor, so that
+/// The limit must be above 3,935, the largest base bound of the bounded-base
+/// test, which a 64-bit input reaches. The largest base in use is the prime
+/// 3,931. The limit must also be above every trial divisor, so that
 /// an input of at least this size is never equal to one of them.
 inline constexpr std::uint32_t small_prime_limit = 4096;
 

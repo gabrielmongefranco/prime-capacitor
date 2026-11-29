@@ -64,7 +64,7 @@ enum class Mode {
 /// Thrown when the library detects a defect in itself, such as a search that
 /// passes the largest known gap between primes without finding a prime.
 /// A correct build never throws it. Please report it if you see it.
-class InternalError : public std::logic_error {
+class PRIME_CAPACITOR_TYPE_API InternalError : public std::logic_error {
 public:
     using std::logic_error::logic_error;
 };
@@ -117,6 +117,9 @@ PRIME_CAPACITOR_API bool is_prime_bounded_base(std::uint64_t n) noexcept;
 ///
 /// The table is read-only after construction, so several threads may use one
 /// table at once. It can be moved but not copied.
+///
+/// A table whose limit is not above built_in_table_limit is still built, but
+/// the lookups use the built-in table, which covers at least as much.
 class PrimeTable {
 public:
     /// Builds a table with an entry for every integer below limit. The limit is
@@ -142,7 +145,7 @@ public:
     /// The memory the table data uses, in bytes.
     PRIME_CAPACITOR_API std::size_t size_in_bytes() const noexcept;
 
-    /// Is prime. Inputs below limit() are looked up in this table. Other inputs
+    /// Is prime. Inputs below limit() are looked up in a table. Other inputs
     /// are answered as by prime_capacitor::is_prime. The answers are the same
     /// either way. Never throws.
     PRIME_CAPACITOR_API bool is_prime(std::uint64_t n) const noexcept;
