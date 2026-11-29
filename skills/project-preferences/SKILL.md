@@ -41,7 +41,7 @@ Build and test from the repository folder:
 Before finishing a change to `src/` or `include/`, also run the tests with
 `-DPRIME_CAPACITOR_SANITIZERS=address,undefined` and with
 `-DPRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY=ON`. Run the benchmark
-(`build/benchmarks/prime-capacitor-benchmark`) before and after any change meant to
+(`build/bin/prime-capacitor-benchmark`) before and after any change meant to
 affect speed. The long checks are described in
 [verification and benchmarks](../../docs/verification.md).
 

@@ -64,6 +64,12 @@ if(PRIME_CAPACITOR_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURA
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+if(PRIME_CAPACITOR_IS_TOP_LEVEL AND NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+    # Put every program and the shared library in one folder. On Windows a
+    # program finds a shared library only in its own folder or on the PATH.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
 ### Compiler Settings ###
 
 # Settings shared by the library and by every program in this repository.

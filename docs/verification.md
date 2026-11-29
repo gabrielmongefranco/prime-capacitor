@@ -57,7 +57,7 @@ The program `prime-capacitor-verify` runs the long checks. Build it with the
 library, then run it from the repository folder:
 
 ```sh
-build/tools/prime-capacitor-verify
+build/bin/prime-capacitor-verify
 ```
 
 That command runs every check except the pseudoprime list, which needs a file.
@@ -85,7 +85,7 @@ Feitsma and William Galway. To repeat the check against that list:
 3. Run the check with the path of the text file. The path below is an example.
 
    ```sh
-   build/tools/prime-capacitor-verify pseudoprimes --file /path/to/psps-below-2-to-64.txt
+   build/bin/prime-capacitor-verify pseudoprimes --file /path/to/psps-below-2-to-64.txt
    ```
 
 A composite number that the fixed-base test called prime would have to pass
@@ -102,7 +102,7 @@ inputs that the fuzzer chooses. It needs Clang with libFuzzer:
 cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
       -DPRIME_CAPACITOR_BUILD_FUZZERS=ON -DPRIME_CAPACITOR_SANITIZERS=address,undefined
 cmake --build build-fuzz --parallel
-build-fuzz/fuzz/prime-capacitor-fuzz -max_total_time=60
+build-fuzz/bin/prime-capacitor-fuzz -max_total_time=60
 ```
 
 The program `prime-capacitor-fuzz-standalone` runs the same checks on 200,000
@@ -114,7 +114,7 @@ Run the benchmark from the repository folder. Add `--table-limit 4294967296` to
 include the rows for a larger prime table.
 
 ```sh
-build/benchmarks/prime-capacitor-benchmark
+build/bin/prime-capacitor-benchmark
 ```
 
 The table shows nanoseconds (ns) per call for version 0.1 on one core of a

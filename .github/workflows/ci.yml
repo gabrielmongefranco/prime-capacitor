@@ -59,6 +59,9 @@ jobs:
           - name: Windows, MSVC
             os: windows-latest
             compiler-arguments: ""
+          - name: Windows, MSVC, shared library
+            os: windows-latest
+            compiler-arguments: -DBUILD_SHARED_LIBS=ON
           # CMake picks Apple's Clang on macOS.
           - name: macOS, Apple Clang
             os: macos-latest
@@ -157,9 +160,9 @@ jobs:
       - name: Build the fuzz programs
         run: cmake --build build --parallel --target prime-capacitor-fuzz prime-capacitor-fuzz-standalone
       - name: Run the fuzz target for 60 seconds
-        run: build/fuzz/prime-capacitor-fuzz -max_total_time=60 -print_final_stats=1
+        run: build/bin/prime-capacitor-fuzz -max_total_time=60 -print_final_stats=1
       - name: Run the standalone fuzz program
-        run: build/fuzz/prime-capacitor-fuzz-standalone
+        run: build/bin/prime-capacitor-fuzz-standalone
 
   ### Check The Test Vector File ###
   test-vectors:
