@@ -130,6 +130,7 @@ add_library(prime-capacitor
     src/factor.cpp
     src/ifma-arithmetic.cpp
     src/modular.cpp
+    src/power-forms.cpp
     src/primality-tests.cpp
     src/prime-count.cpp
     src/prime-table.cpp
