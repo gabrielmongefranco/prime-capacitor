@@ -120,6 +120,7 @@ prime_capacitor_add_test(test-factor test-factor.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-modular test-modular.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-big-arithmetic test-big-arithmetic.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-big-factor test-big-factor.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-big-number-theory test-big-number-theory.cpp HAS_LONG_TIER)
 if(PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
     # The test checks internal functions only, which a shared library does
     # not export, so it builds its own copy of the arithmetic it checks.
