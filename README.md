@@ -98,7 +98,8 @@ easier to break. See the
   [architecture](./docs/architecture.md), [benchmarks](./docs/benchmarks.md),
   [verification and benchmarks](./docs/verification.md),
   the [roadmap](./docs/roadmap.md), the [plan for the exact library](./docs/exact-library-plan.md),
-  the [implementation plan](./docs/implementation-plan.md), and [research on factoring](./docs/research-factoring.md).
+  the [implementation plan](./docs/implementation-plan.md), [research on factoring](./docs/research-factoring.md),
+  and [auditing RSA public keys](./docs/how-to/audit-rsa-keys.md).
 
 
 

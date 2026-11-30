@@ -14,8 +14,9 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 This page shows how to build the library and call it from C++ and from C. It
 covers the three operations, strict mode, large numbers, the use of several
 threads for large numbers, prime counts, the factoring of 64-bit numbers,
-arithmetic on large numbers, the factoring of large numbers, the larger prime
-table, and the errors you can get. It is for developers who want to use the
+arithmetic on large numbers, the factoring of large numbers, combinatorial
+numbers, prime exponents of factorials and binomials, numbers of the form
+b^n + c, the RSA key audit, the larger prime table, and the errors you can get. It is for developers who want to use the
 library in their own program.
 
 ### Requirements
@@ -37,7 +38,8 @@ Run these commands from the repository folder.
    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
    ```
 
-2. Build the library, the tests, the benchmark, and the verification tool.
+2. Build the library, the tests, the benchmark, the verification tool, and the
+   key audit tool.
 
    ```sh
    cmake --build build --parallel
@@ -66,7 +68,7 @@ shared library instead, add `-DBUILD_SHARED_LIBS=ON` to the first command.
 |---|---|---|
 | `PRIME_CAPACITOR_BUILD_TESTS` | `ON` | Builds the test programs. |
 | `PRIME_CAPACITOR_BUILD_BENCHMARKS` | `ON` | Builds the benchmark program. |
-| `PRIME_CAPACITOR_BUILD_TOOLS` | `ON` | Builds the full verification tool. |
+| `PRIME_CAPACITOR_BUILD_TOOLS` | `ON` | Builds the full verification tool and the key audit tool, `prime-capacitor-audit-keys`. |
 | `PRIME_CAPACITOR_LONG_TESTS` | `OFF` | Makes the tests that have a long tier run it, and adds a longer run of the verification tool. The long tier does every quick check and adds the large sweeps. |
 | `PRIME_CAPACITOR_BUILD_FUZZERS` | `OFF` | Builds the fuzz target. It needs Clang. |
 | `PRIME_CAPACITOR_SANITIZERS` | empty | Builds with the listed sanitizers, such as `address,undefined`. GCC and Clang only. |
@@ -685,6 +687,405 @@ auto squares = prime_capacitor::two_squares_of_prime(BigInteger(1000000009));  /
   131,072 bits throws `std::length_error`.
 - Each answer is checked before it is returned.
 
+### Combinatorial numbers
+
+The header `prime-capacitor/structured-numbers.hpp`, which `prime-capacitor.hpp`
+includes, knows three families of numbers. Each family is counted by an index n
+that starts at 1.
+
+| Family | Member with index n | First members |
+|---|---|---|
+| `CombinatorialFamily::central_binomial` | C(2n, n) = (2n)! / (n!)^2 | 2, 6, 20, 70, 252 |
+| `CombinatorialFamily::catalan` | C(2n, n) / (n + 1) | 1, 2, 5, 14, 42 |
+| `CombinatorialFamily::ternary_fuss_catalan` | C(3n, n) / (2n + 1) | 1, 3, 12, 55, 273 |
+
+The library factors any member without a search, because Legendre's formula
+gives the exponent of each prime. It can also tell from a value alone whether
+the value is a member.
+
+```cpp
+#include <iostream>
+#include <optional>
+
+#include <prime-capacitor/prime-capacitor.hpp>
+
+using prime_capacitor::BigInteger;
+using prime_capacitor::CombinatorialFamily;
+
+int main() {
+    // 273 is the ternary Fuss-Catalan number with index 5.
+    for (const prime_capacitor::CombinatorialMatch& match :
+         prime_capacitor::recognize_combinatorial_number(BigInteger(273))) {
+        std::cout << prime_capacitor::combinatorial_family_name(match.family) << ' ' << match.index << '\n';
+    }
+    // Prints "ternary_fuss_catalan 5". match.factors holds {3, 1}, {7, 1}, and {13, 1}.
+
+    // The Catalan number with index 1,000, built from its prime powers, then recognized and factored.
+    const BigInteger catalan = prime_capacitor::combinatorial_value(CombinatorialFamily::catalan, 1000);
+    const prime_capacitor::CombinatorialFactorization member = prime_capacitor::factor_combinatorial_number(catalan);
+    std::cout << catalan.bit_length() << " bits, " << member.matches.size() << " match, "
+              << member.factorization.factors.size() << " distinct primes\n";
+    // Prints "1985 bits, 1 match, 208 distinct primes".
+
+    // 10,403 = 101 * 103 is not a member: 101 is above the bound of 28.
+    const BigInteger other(10403);
+    const prime_capacitor::CombinatorialFactorization result = prime_capacitor::factor_combinatorial_number(other);
+    std::cout << result.matches.size() << " matches, bound " << prime_capacitor::combinatorial_factor_bound(other)
+              << ", smallest prime " << result.factorization.factors.front().prime << '\n';
+    // Prints "0 matches, bound 28, smallest prime 101".
+
+    // 40,001 = 4 * 10^4 + 1 = (2 * 10^2 - 2 * 10 + 1)(2 * 10^2 + 2 * 10 + 1) = 181 * 221.
+    const std::optional<prime_capacitor::SophieGermainSplit> split =
+        prime_capacitor::split_sophie_germain(BigInteger(40001));
+    std::cout << split->y.to_decimal() << ' ' << split->smaller.value.to_decimal() << ' '
+              << split->larger.value.to_decimal() << '\n';
+    // Prints "10 181 221". 181 has PartStatus::prime and 221 = 13 * 17 has PartStatus::composite.
+}
+```
+
+| Function | Result |
+|---|---|
+| `recognize_combinatorial_number(value)` | Every member that equals the value, each with its family, its index, and its factorization. An empty list when there is none. |
+| `combinatorial_factors(family, n)` | The factorization of the member with index n, found without building the member |
+| `combinatorial_value(family, n)` | The member with index n, as a `BigInteger` |
+| `combinatorial_factor_bound(value)` | Twice the bit length of the value, which is enough to factor any member completely |
+| `factor_combinatorial_number(value)` | The matches and a factorization: the factors of the first match, or else `factor_with_bound` with the bound above |
+| `maximum_combinatorial_index(family)` | The largest index whose member fits in a `BigInteger` |
+| `combinatorial_family_name(family)` | The name of the family as text, such as `catalan` |
+| `split_sophie_germain(value)` | The two parts of a value 4y^4 + 1, or no value. See the next section. |
+
+- A match counts only when the member, built from its prime powers, equals the
+  value exactly. So the recognizer never returns a wrong match.
+- Each family has at most one member of each bit length. The value 1 is the
+  Catalan and the ternary Fuss-Catalan number with index 1, and the value 2 is
+  the central binomial coefficient with index 1 and the Catalan number with
+  index 2. Among the indices up to 400, these are the only values with two
+  matches.
+- Every prime factor of a member above 1 is at most twice its bit length, as
+  [issue #12](https://github.com/gabrielmongefranco/prime-capacitor/issues/12)
+  proves. So when `factor_combinatorial_number` returns a prime above
+  `combinatorial_factor_bound(value)`, or a cofactor above 1, the value is
+  proven not to be a member. The opposite does not hold: 10 = 2 * 5 has only
+  small primes and is not a member.
+- The largest index is 1,048,581 for central binomial coefficients, 1,048,591
+  for Catalan numbers, and 761,259 for ternary Fuss-Catalan numbers. Each of
+  those members has 2,097,152 bits, the capacity of a `BigInteger`.
+
+The recognizer first compares the exponents of 2, 3, 5, 7, 11, and 13 in the
+value with the exponents that each candidate member would have. This screen
+rejects nearly every number that is not a member, so such a number costs only
+microseconds. The table gives medians on one core of a 2026 Intel Xeon
+processor, in a Release build with GCC 13.3, from the comments in the header.
+
+| Call | Time |
+|---|---|
+| `recognize_combinatorial_number`, a random number of 1,000,000 bits that is not a member | 0.003 milliseconds |
+| `recognize_combinatorial_number`, the ternary Fuss-Catalan number with index 400,000 (1,101,926 bits) | 20 milliseconds |
+| `recognize_combinatorial_number`, any family at its largest index | 53 milliseconds |
+| `recognize_combinatorial_number`, the slowest case measured: a value of 1,901,818 bits for which three candidates pass the screen | 125 milliseconds |
+| `combinatorial_factors` at the largest index | 5 to 6 milliseconds |
+| `combinatorial_value` at the largest index | About 50 milliseconds |
+| `factor_combinatorial_number`, a random number of 1,000,000 bits that is not a member | About 1.8 seconds, and about 10 MB of memory beyond the number |
+
+- A value of 0 throws `std::invalid_argument`. `recognize_combinatorial_number`
+  never throws `std::length_error`, for any `BigInteger`.
+- An index of 0, or a family that is not one of the three, throws
+  `std::invalid_argument`. An index above `maximum_combinatorial_index(family)`
+  throws `std::length_error`.
+
+#### Numbers of the form 4y^4 + 1
+
+Sophie Germain's identity splits 4y^4 + 1 into (2y^2 - 2y + 1)(2y^2 + 2y + 1).
+`split_sophie_germain(value)` returns y and the two parts when the value has this
+form with y of at least 2. It returns no value for every other number, including
+5, which is 4 * 1^4 + 1 but whose smaller part would be 1. The example above
+splits 40,001.
+
+The two parts share no factor, and the library checks that they multiply back to
+the value. They are not proven prime. Each part has a status, as in `factor`:
+
+| Size of the part | Status |
+|---|---|
+| Below 2^64 | `PartStatus::prime` or `PartStatus::composite`, from the exact 64-bit "is prime" |
+| From 2^64 to 8,192 bits | `PartStatus::composite` when the part fails the strong probable-prime test to base 2, and `PartStatus::unknown` when it passes |
+| Above 8,192 bits | `PartStatus::unknown` |
+
+Pass a part with the status unknown to `is_prime` or `factor` to learn more.
+The function throws only `std::bad_alloc` and `InternalError`. For y = 2^1024 + 1,
+a value of 4,099 bits, the split took 3 milliseconds, with both parts tested. A
+value near the capacity took about 0.7 seconds. Most other values are ruled out by
+their remainders modulo 4, 16, 5, and 13, which took 0.1 milliseconds at 2,000,000
+bits. The fourth root, which took 0.6 seconds at that size, is taken only for about
+1.5 percent of the values that leave a remainder of 1 when divided by 4.
+
+### Prime exponents of factorials and binomials
+
+The header `prime-capacitor/valuations.hpp` gives the exponent of a prime p in a
+number, which is the largest e for which p^e divides the number. It never builds
+the number, so the number can be far too large to hold. Every input and answer
+is an unsigned 64-bit integer.
+
+```cpp
+#include <cstdint>
+#include <iostream>
+#include <stdexcept>
+
+#include <prime-capacitor/prime-capacitor.hpp>
+
+int main() {
+    std::cout << prime_capacitor::factorial_exponent(100, 5) << '\n';     // 24, so 100! ends in 24 zeros
+    std::cout << prime_capacitor::binomial_exponent(100, 50, 3) << '\n';  // 4: 3^4 divides C(100, 50)
+    std::cout << prime_capacitor::multiplicative_order_modulo_prime(2, 1093) << '\n';  // 364
+
+    // [10^12]_3! has about 7.9 * 10^23 bits, but its exponent at 5 takes about a microsecond.
+    std::cout << prime_capacitor::q_factorial_exponent(3, 1000000000000, 5) << '\n';  // 312499999997
+
+    // The q-binomial coefficient with q = 2, n = 64, and k = 32 is a 1,026-bit number.
+    std::cout << prime_capacitor::q_binomial_exponent(2, 64, 32, 7) << '\n';  // 2
+
+    try {
+        prime_capacitor::q_factorial_exponent(3, UINT64_MAX, 2);  // The answer does not fit in 64 bits.
+    } catch (const std::overflow_error&) {
+        std::cout << "overflow\n";
+    }
+}
+```
+
+| Function | Result |
+|---|---|
+| `factorial_exponent(n, p)` | The exponent of p in n!, by Legendre's formula |
+| `binomial_exponent(n, k, p)` | The exponent of p in C(n, k), for k from 0 to n |
+| `multiplicative_order_modulo_prime(a, p)` | The smallest r of at least 1 with a^r = 1 (mod p) |
+| `q_factorial_exponent(q, n, p)` | The exponent of p in the q-factorial [n]_q! = R_1(q) R_2(q) ... R_n(q), where R_j(q) = 1 + q + ... + q^(j - 1) |
+| `q_binomial_exponent(q, n, k, p)` | The exponent of p in the q-binomial coefficient [n]_q! / ([k]_q! [n - k]_q!) |
+
+- Every function checks that p is prime with the exact 64-bit "is prime", and
+  throws `std::invalid_argument` when it is not, including for 0 and 1. A k
+  above n, a q below 2, and an a that p divides also throw
+  `std::invalid_argument`.
+- `q_factorial_exponent` throws `std::overflow_error` when the exact answer is
+  above 2^64 - 1, as in the example. The answer of `q_binomial_exponent` always
+  fits.
+- The two q functions throw `std::length_error` only in an extreme case. It
+  needs a power of p of more than 2^19 bits to divide q^r - 1, where r is the
+  order of q modulo p, so it can happen only when r is above 8,192.
+- For a large p, most of the time goes to factoring p - 1 to find an order.
+  The table gives times on one core of a 2026 Intel Xeon processor, in a
+  Release build with GCC 13, from the comments in the header.
+
+| Call | Time |
+|---|---|
+| `factorial_exponent` | About 0.06 microseconds for p below 1,000, and 0.9 microseconds for p near 2^64 |
+| `binomial_exponent` | About 0.14 microseconds for p below 1,000, and 0.9 microseconds for p near 2^64 |
+| `multiplicative_order_modulo_prime`, p near 2^64 | A median of about 6 microseconds. The slowest of 20,000 calls took 1.9 milliseconds. |
+| `q_factorial_exponent`, p near 2^64 | A median of about 9 microseconds. The slowest of 20,000 calls took 2.1 milliseconds. |
+| `q_binomial_exponent`, p near 2^64 | A median of about 7 microseconds. The slowest of 20,000 calls took 0.8 milliseconds. |
+
+The script `tools/check-valuation-values.py` recomputes the expected values that
+the tests use for large inputs. The
+[verification page](verification.md#check-script-for-the-prime-exponents) shows
+how to run it.
+
+### Numbers of the form b^n + c
+
+The header `prime-capacitor/power-forms.hpp` works on b^n + c without building
+the number. It uses arithmetic on 64-bit numbers only, so n can be any 64-bit
+value, far beyond the capacity of a `BigInteger`.
+
+```cpp
+#include <cstdint>
+#include <iostream>
+
+#include <prime-capacitor/prime-capacitor.hpp>
+
+using prime_capacitor::PowerFormSign;
+using prime_capacitor::PrimeFactor;
+
+int main() {
+    // 2^3 - 10 = -2, which leaves the remainder 5 when divided by 7.
+    std::cout << prime_capacitor::power_plus_constant_remainder(2, 3, -10, 7) << '\n';  // 5
+
+    // 641 divides the Fermat number 2^32 + 1. The divisor comes first.
+    std::cout << prime_capacitor::divides_power_plus_constant(641, 2, 32, 1) << '\n';  // 1
+
+    // 10^(10^18) - 1 is written as 10^18 nines. It is divisible by 3^2 and not by 3^3.
+    std::cout << prime_capacitor::exponent_in_power_minus_one(10, 1000000000000000000, 3) << '\n';  // 2
+
+    // 1,093 is a Wieferich prime, so 1093^2 divides 2^364 - 1.
+    std::cout << prime_capacitor::exponent_in_power_minus_one(2, 364, 1093) << '\n';  // 2
+
+    // Every prime up to 2^28 that divides 2^67 - 1.
+    for (const PrimeFactor& f :
+         prime_capacitor::find_small_factors_of_power(2, 67, PowerFormSign::minus_one, std::uint64_t{1} << 28)) {
+        std::cout << f.prime << '^' << f.exponent << '\n';  // 193707721^1
+    }
+}
+```
+
+| Function | Result |
+|---|---|
+| `power_plus_constant_remainder(b, n, c, m)` | (b^n + c) mod m, from 0 to m - 1, also when b^n + c is negative |
+| `divides_power_plus_constant(m, b, n, c)` | `true` when m divides b^n + c. The divisor comes first, so the call reads "m divides b^n + c". |
+| `exponent_in_power_minus_one(b, n, p)` | The exact exponent of the prime p in b^n - 1 |
+| `exponent_in_power_plus_one(b, n, p)` | The exact exponent of the prime p in b^n + 1 |
+| `find_small_factors_of_power(b, n, sign, limit)` | Every prime up to the limit that divides b^n - 1 (`PowerFormSign::minus_one`) or b^n + 1 (`PowerFormSign::plus_one`), with its exponent, in ascending order |
+
+- These functions find factors and exact exponents. They never prove that
+  b^n + c is prime, and they never show that every factor was found. The list
+  from `find_small_factors_of_power` is complete for the primes up to the limit
+  and says nothing about larger primes. Each prime in it is proven prime.
+- c is a signed 64-bit integer. For the remainder and the divisibility check,
+  b and n can be any value, b^0 is 1 even for b = 0, and m must be at least 1.
+- The exponent functions need b of at least 2, n of at least 1, and a prime p.
+  The search needs b of at least 2, n of at least 1, and a limit of at least 2.
+  An argument outside these rules throws `std::invalid_argument`. The exponent
+  functions and the search throw `std::length_error` only in the extreme case
+  of an exponent above about 2^20 / log2(p).
+- The exponents come from the lifting-the-exponent lemma. The search tries only
+  the numbers that a prime factor can be, from the order of b modulo the prime.
+  For b = 2 and an odd n it also skips the numbers outside the two classes
+  modulo 8 that a prime factor must lie in.
+
+The times below come from the comments in the header, measured on one core of a
+2026 Intel Xeon processor in a Release build with GCC 13.
+
+| Call | Time |
+|---|---|
+| `power_plus_constant_remainder` with n = 2^64 - 1 | About 0.28 microseconds for the odd modulus 2^64 - 59, and 0.42 microseconds for the even modulus 2^64 - 2 |
+| `exponent_in_power_minus_one` with n = 2^64 - 1 | 0.6 to 1.1 microseconds when p does not divide the number, and 2.5 to 4 microseconds when it does |
+| `find_small_factors_of_power(2, 67, minus_one, 2^30)` | 0.058 seconds. It finds 193,707,721. |
+| `find_small_factors_of_power(2, 67, minus_one, 10^12)` | 39 seconds. It finds both prime factors of 2^67 - 1. |
+| `find_small_factors_of_power(2, 1277, minus_one, 2^36)` | 0.26 seconds. It finds no prime. |
+| `find_small_factors_of_power(10, 15015, minus_one, 2^26)` | 0.29 seconds |
+
+The time of the search grows with the limit, which can be any 64-bit value. If
+the limit comes from a user of your program, check it against a maximum of your
+own first. The [research page](research-factoring.md#divisibility-of-bn--c-without-expanding-it)
+explains where these methods come from.
+
+### RSA key audit
+
+The header `prime-capacitor/key-audit.hpp` looks for known weaknesses in public
+RSA moduli. The command-line tool `prime-capacitor-audit-keys` runs the same
+audit on a file. The [how-to page on auditing RSA keys](how-to/audit-rsa-keys.md)
+shows how to use the tool, and describes each check and what it costs.
+
+> **Warning:** give these functions public values only. They do not run in
+> constant time, so someone who measures the time could learn a private key or
+> a prime factor of a modulus in use. A factor that a check finds reveals the
+> private key of that modulus, so treat it as a secret.
+
+```cpp
+#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <prime-capacitor/prime-capacitor.hpp>
+
+using prime_capacitor::BigInteger;
+
+int main() {
+    // Synthetic moduli for the example. The first two share the prime p.
+    const BigInteger p = prime_capacitor::next_prime(BigInteger::power_of_two(256) / BigInteger(3));
+    const BigInteger q = prime_capacitor::next_prime(BigInteger::power_of_two(256) / BigInteger(5));
+    const BigInteger r = prime_capacitor::next_prime(BigInteger::power_of_two(256) / BigInteger(7));
+    const BigInteger s = prime_capacitor::next_prime(BigInteger::power_of_two(256) / BigInteger(11));
+    const BigInteger t = prime_capacitor::next_prime(BigInteger::power_of_two(256) / BigInteger(13));
+    const std::string text =
+        "# Public moduli, one per line\n" + (p * q).to_decimal() + "\n" + (p * r).to_decimal() + "\n" +
+        (s * t).to_decimal() + "\n";
+
+    const prime_capacitor::ModulusList list = prime_capacitor::read_moduli(text);
+    for (const prime_capacitor::ModulusInputError& error : list.errors) {
+        std::cerr << error.message << '\n';
+    }
+    std::vector<BigInteger> moduli;
+    for (const prime_capacitor::ModulusLine& line : list.moduli) {
+        moduli.push_back(line.modulus);
+    }
+
+    for (const prime_capacitor::ModulusAudit& audit : prime_capacitor::audit_moduli(moduli)) {
+        for (const prime_capacitor::KeyFinding& finding : audit.findings) {
+            std::cout << "line " << list.moduli[audit.index].line_number << ": "
+                      << prime_capacitor::key_check_name(finding.check) << '\n';
+        }
+    }
+    // Prints "line 2: shared_prime" and "line 3: shared_prime". The modulus on line 4 has no finding.
+
+    // Two primes that differ by about 2^20 are found by Fermat's method.
+    const BigInteger close = prime_capacitor::next_prime(p + BigInteger::power_of_two(20));
+    const std::optional<BigInteger> factor = prime_capacitor::find_close_prime_factor(p * close, 1u << 20, 24);
+    std::cout << (factor && *factor == p) << '\n';  // 1
+    std::cout << prime_capacitor::has_roca_fingerprint(p * q) << '\n';  // 0
+}
+```
+
+| Function | Result |
+|---|---|
+| `read_moduli(text)` | The moduli in the text, one per line, each with its line number, and an error for each line that could not be read |
+| `parse_modulus(text)` | One modulus from the text of one line |
+| `audit_moduli(moduli, options)` | One entry for each modulus, in the order of the list, with its findings. Without options it uses the defaults. |
+| `batch_gcd(numbers)` | For each number, the greatest common divisor of it and the product of all the other numbers |
+| `has_roca_fingerprint(modulus)` | `true` when the modulus has the fingerprint of the ROCA weakness (CVE-2017-15361) |
+| `find_close_prime_factor(n, fermat_steps, exponent_window_bits)` | A factor of n when its two largest factors are close together, or no value |
+| `key_check_name(check)` | The name of a check as text, such as `shared_prime` |
+
+Each line of the text holds one modulus in decimal digits, or `0x` or `0X`
+followed by hexadecimal digits. Spaces and tabs around the number are allowed,
+and lines that are blank or start with `#` are skipped. The value must be at
+least 3. A line that cannot be read adds an error of the form "line N: reason",
+and reading goes on, so one pass reports every bad line. No message holds any
+part of the line.
+
+A finding is a weakness that the library proved or recognized. A modulus with no
+finding is not proven safe, because only the listed weaknesses are checked.
+
+`KeyAuditOptions` sets which checks run and how much work each one does.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `small_factor_bound` | 65,536 | Trial division by the primes up to this bound. 0 turns it off; otherwise from 2 to 2^24. |
+| `primality_check` | `true` | The test that shows that a modulus is composite |
+| `shared_prime_check` | `true` | Batch greatest common divisors across the list |
+| `roca_check` | `true` | The ROCA fingerprint, for moduli of 512 bits or more |
+| `fermat_steps` | 2^20 (1,048,576) | Steps of Fermat's method, from 0 (off) to 2^32 |
+| `exponent_window_bits` | 24 | The size of the exponent window, from 0 (off) to 40 bits. It takes 16 MiB of memory at 40 bits. |
+| `p_minus_1_b1`, `p_minus_1_b2` | 0 (off) | The bounds of Pollard's p - 1 method |
+| `p_plus_1_b1`, `p_plus_1_b2`, `p_plus_1_seeds` | 0 (off), 0, 3 | The bounds of Williams' p + 1 method, and its number of starting values, from 1 to 10 |
+| `ecm_b1`, `ecm_b2`, `ecm_curves`, `ecm_first_sigma` | 0 (off), 0, 0, 6 | The bounds of the elliptic curve method, the number of curves, and the first curve parameter, which must be at least 6 |
+| `progress` | Empty | A function that `audit_moduli` calls to report progress |
+
+The bounds of the three searches follow the rules of
+[finding one factor](#finding-one-factor): b1 of at least 2, and b1 and b2 below
+`maximum_search_bound`. The second stage runs when b2 is above b1.
+
+| Limit | Value |
+|---|---|
+| Bits in one modulus, `maximum_audit_modulus_bits` | 16,384 |
+| Moduli in one text or one call, `maximum_audit_modulus_count` | 1,048,576 (2^20) |
+| Sum of the bit lengths in one call, `maximum_audit_total_bits` | 2^28, for example 131,072 moduli of 2,048 bits |
+| Bytes in one line, `maximum_audit_line_length` | 8,192, not counting the line ending |
+| Other moduli that one finding lists, `maximum_audit_related_moduli` | 10 |
+| Errors that `read_moduli` keeps, `maximum_audit_stored_errors` | 100. It counts the rest. |
+
+- `read_moduli` throws only `std::bad_alloc`. A bad line becomes an error in its
+  answer.
+- `parse_modulus` throws `InvalidNumberError` for text that is not a modulus or
+  a value below 3, and `std::length_error` for a line or a value above its limit.
+- `audit_moduli` checks every option before it starts. It throws
+  `std::invalid_argument` for an option outside its range, whose message names
+  the option, or for a modulus below 3, and `std::length_error` when the list
+  breaks a limit. It also passes on whatever the progress function throws.
+- Every factor is checked to divide its modulus before it is returned.
+  `InternalError` means a defect in the library.
+
+With the default options, a 2,048-bit modulus took about 0.03 seconds, plus its
+share of the batch greatest common divisors, which took about 1 second for 1,000
+such moduli and 37 seconds for 10,000. The
+[how-to page](how-to/audit-rsa-keys.md#cost-and-limits) lists the other measured
+times.
+
 ### Larger prime table
 
 The built-in prime table covers inputs below 1,048,590. It is built in memory
@@ -719,7 +1120,9 @@ from a user of your program, check it against a maximum of your own first.
 ### The C interface
 
 The C header declares the same operations with a `pc_` prefix. Searches return
-a status and store the prime through a pointer.
+a status and store the prime through a pointer. The functions for combinatorial
+numbers, prime exponents, numbers of the form b^n + c, and the RSA key audit
+have no C functions.
 
 ```c
 #include <inttypes.h>
@@ -921,16 +1324,22 @@ the full table, and the times without IFMA.
   and the helpers modulo a large prime accept up to 131,072 bits. Arithmetic
   and factoring accept up to 2,097,152 bits. Negative numbers are not accepted
   as large numbers.
+- The prime exponents and the functions for b^n + c take unsigned 64-bit
+  inputs, and n in b^n + c can be any 64-bit value. The key audit accepts
+  moduli of up to 16,384 bits.
 - The code does not run in constant time. Do not use it on numbers that must
   stay secret, such as cryptographic keys. This includes the factoring
-  functions and the helpers modulo a prime.
+  functions, the helpers modulo a prime, and the key audit, which must be given
+  public moduli only.
 - The library reads no files, writes no files, and uses no network.
 
 ### Conclusion
 
 You can now build the library, call the three operations from C++ or C,
-choose between standard and strict mode, and do arithmetic on and factor large
-numbers. To learn how the answers are computed
+choose between standard and strict mode, do arithmetic on and factor large
+numbers, recognize combinatorial numbers, find prime exponents without building
+a number, and audit public RSA moduli. To audit keys from the command line, read
+the [how-to page on auditing RSA keys](how-to/audit-rsa-keys.md). To learn how the answers are computed
 and what their correctness rests on, read the
 [architecture page](architecture.md). For measured speed and the checks behind
 the library, read the [verification and benchmarks page](verification.md).
@@ -939,8 +1348,12 @@ the library, read the [verification and benchmarks page](verification.md).
 
 - [Architecture](architecture.md)
 - [Verification and benchmarks](verification.md)
+- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
+- [Research on factoring](research-factoring.md)
+- [Implementation plan](implementation-plan.md)
 - [Plan for the exact library](exact-library-plan.md)
 - [Documentation index](README.md)
+- [Issue #12: factoring numbers whose prime factors are small](https://github.com/gabrielmongefranco/prime-capacitor/issues/12)
 - [CMake](https://cmake.org/): the build tool the project uses.
 
 [Back to project README](../README.md)

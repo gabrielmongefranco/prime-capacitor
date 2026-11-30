@@ -80,7 +80,9 @@ it.
   already known, or compute exponents without building a number. The Gaussian split
   is the same operation as `two_squares` for a prime, and as
   `two_squares_of_prime` for a large prime. The exponents of q-factorials
-  are planned for phase 3. A later comment in #8 says that the repunit identity
+  are built in phase 3a, as the
+  [usage page](usage.md#prime-exponents-of-factorials-and-binomials) shows. A
+  later comment in #8 says that the repunit identity
   reduces to a simple greatest common divisor.
 - **Scores from zeros of the zeta function.** With 512 zeros, the score ranked the
   prime powers up to 100 perfectly, but fell to 53.4 percent correct from 1,001 to
@@ -112,7 +114,9 @@ After phase 2, this project studied numbers of the form b^n + c, such as
 2^p - 1, that can be far too large to write out. The question was how much can
 be learned about their factors with arithmetic on small numbers only, and
 whether that could prove such a number prime. This project ran the checks below
-itself. They are not part of the library yet.
+itself. Phase 3a of the [implementation plan](implementation-plan.md) builds them
+into the library, and the
+[usage page](usage.md#numbers-of-the-form-bn--c) shows how to call them.
 
 - **Divisibility from the order of b.** The order of b modulo a prime p is the
   smallest d of at least 1 for which b^d leaves a remainder of 1 when divided
@@ -154,8 +158,11 @@ itself. They are not part of the library yet.
   conditional. Even with it, the result describes how often b has a given order
   across all primes, and not which primes divide one given b^n + c.
 
-These findings are planned as a module in phase 3 of the
-[implementation plan](implementation-plan.md).
+These findings are now a module of the library, built in phase 3a of the
+[implementation plan](implementation-plan.md). Its functions give the remainder
+of b^n + c, the exact exponent of a prime in b^n - 1 and b^n + 1, and every
+prime up to a limit that divides b^n - 1 or b^n + 1. Like the experiments, they
+never prove that b^n + c is prime.
 
 ### Effect of the 2026 proof on RSA
 
@@ -169,6 +176,37 @@ RSA in practice.
   that share a prime, which batch greatest common divisors find, keys from a
   generator with a known structure (ROCA, CVE-2017-15361), and keys whose two
   primes are too close together (CVE-2022-26320).
+
+The library's [RSA key audit](usage.md#rsa-key-audit) checks public moduli for
+these three weaknesses and a few others.
+
+### Parameters of the ROCA fingerprint
+
+The ROCA weakness (CVE-2017-15361) comes from an RSA library that made each
+prime from a power of 65537 modulo M, a product of small primes. Nemec, Sys,
+Svenda, Klinec, and Matyas describe it in "The Return of Coppersmith's Attack"
+(ACM CCS 2017). For 512-bit keys, M is the product of the primes from 2 to 167.
+The fingerprint test in the key audit needs the order of 65537 modulo M, which
+is the number of different powers of 65537 modulo M.
+
+The paper gives two values for this order.
+
+- Section 2.2.1 writes it as the explicit product
+  2^4 * 3^4 * 5^2 * 7 * 11 * 13 * 17 * 23 * 29 * 37 * 41 * 53 * 83 for 512-bit
+  keys. That is 2,454,106,387,091,158,800, about 2^61.09.
+- Section 2.2.2 gives the size of the same group as 2^62.09, which is twice as
+  large.
+
+The library uses the explicit product of section 2.2.1. It matches the order of
+65537 modulo the product of the primes up to 167, computed independently as the
+least common multiple of the orders of 65537 modulo each of those primes. The
+library repeats that calculation when it first builds its tables and throws
+`InternalError` if the result differs, and `test-key-audit` checks it again with
+its own arithmetic. The fingerprint test itself uses the orders modulo each
+prime, so its answers do not depend on which of the two values is right. The
+paper's estimate that a random 512-bit modulus has the fingerprint with
+probability 2^-154 uses 2^62 in its calculation. With the explicit product the
+estimate is about 2^-155, which is still far too small to matter.
 
 ### Results the library uses
 
@@ -193,13 +231,15 @@ The proof makes some older results unconditional, and the library uses them.
 | Square roots, k-th roots, and primitive roots modulo a prime | Built in phase 1 |
 | Sums of two and four squares | Built in phase 1 |
 | Primes in a progression and proven bounds for prime counts | Built in phase 1 |
-| Arithmetic on large numbers of up to 2,097,152 bits | Built in phase 2, in review. See the [usage page](usage.md#arithmetic-on-large-numbers). |
-| Factoring large numbers up to a bound, and the tree of prime products | Built in phase 2, in review |
-| Pollard p - 1, Williams p + 1, ECM, and a factoring driver that combines them | Built in phase 2, in review |
-| Miller's method, and square roots and two squares modulo a large prime | Built in phase 2, in review |
-| Divisibility of b^n + c without expanding it | Planned for phase 3 |
-| Recognizing combinatorial numbers, and exponents of q-factorials | Planned for phase 3 |
-| An audit of RSA public keys | Planned for phase 3 |
+| Arithmetic on large numbers of up to 2,097,152 bits | Built in phase 2. See the [usage page](usage.md#arithmetic-on-large-numbers). |
+| Factoring large numbers up to a bound, and the tree of prime products | Built in phase 2 |
+| Pollard p - 1, Williams p + 1, ECM, and a factoring driver that combines them | Built in phase 2 |
+| Miller's method, and square roots and two squares modulo a large prime | Built in phase 2 |
+| Divisibility of b^n + c without expanding it | Built in phase 3a, in review. See the [usage page](usage.md#numbers-of-the-form-bn--c). |
+| Recognizing combinatorial numbers, and the split of 4y^4 + 1 | Built in phase 3a, in review. See the [usage page](usage.md#combinatorial-numbers). |
+| Exponents of primes in factorials, binomials, and their q-analogs | Built in phase 3a, in review. See the [usage page](usage.md#prime-exponents-of-factorials-and-binomials). |
+| An audit of RSA public keys | Built in phase 3a, in review. See the [how-to page](how-to/audit-rsa-keys.md). |
+| A faster second stage for ECM | Planned for phase 3b |
 
 The [implementation plan](implementation-plan.md) lists the phases and the ideas
 that were left out, with the reason for each.
@@ -227,6 +267,9 @@ linked below.
   Daniel J. Bernstein's paper on trees of prime products, cited in #12
 - [Mining your Ps and Qs](https://factorable.net/paper.html): the 2012 study of RSA
   keys that share primes, cited in #11
+- [The Return of Coppersmith's Attack: Practical Factorization of Widely Used RSA Moduli](https://crocs.fi.muni.cz/_media/public/papers/nemec_roca_ccs17_preprint.pdf):
+  the ROCA paper by Nemec, Sys, Svenda, Klinec, and Matyas, ACM CCS 2017
+- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
 - [The mathematics behind GIMPS](https://www.mersenne.org/various/math.php): the
   page of the Great Internet Mersenne Prime Search that describes its trial
   factoring

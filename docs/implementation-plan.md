@@ -20,9 +20,9 @@ exact proofs that the earlier plan left unfinished. The work comes from issues
 maintainers and contributors who want to know what is built, what comes next, and
 why some ideas from those issues were left out.
 
-> **Status:** phase 1 is built. Phase 2 is built and in review. Phases 3 and 4
-> are planned. The
-> [status table](#status) at the end of the plan is updated with each phase.
+> **Status:** phases 1 and 2 are done. Phase 3a is built and in review. Phases
+> 3b and 4 are planned. The [status table](#status) at the end of the plan is
+> updated with each phase.
 
 ### Background
 
@@ -37,7 +37,8 @@ general, such as the moduli of RSA keys. They did find several exact, useful
 operations that fit this library, and this plan builds those. It also carries over
 the items that the earlier plan left unfinished.
 
-Each phase is one pull request. A phase is done when its code, tests, and
+Each phase is one pull request, except phase 3, which the project owner split
+into two pull requests, 3a and 3b. A phase is done when its code, tests, and
 documentation are merged and its "done when" list is met.
 
 ### Phase 1: factoring and helpers for 64-bit numbers
@@ -219,33 +220,54 @@ driver in more detail.
 
 ### Phase 3: structured numbers and the RSA key audit
 
-- **Recognizing combinatorial numbers.** From #12, recognize central binomial
-  coefficients, Catalan numbers, and ternary Fuss-Catalan numbers from their value
-  alone. A match counts only when the product of its predicted prime powers equals
-  the input exactly. When no family matches, use `factor_with_bound` with a bound
-  of twice the bit length, which #12 proves is enough for these families.
-- **Prime exponents without expanding.** From #8, compute the exponent of a prime
-  in n!, in binomial coefficients, and in their q-analogs, without building the
-  numbers.
-- **An algebraic split.** From #12, split 4y^4 + 1 into
-  (2y^2 - 2y + 1)(2y^2 + 2y + 1). The parts are reported as cofactors until they
-  are proven prime or factored further.
-- **RSA key audit.** From #11, add a library module and a command-line tool that
-  read public RSA moduli and look for known weaknesses. The checks are
+The project owner split phase 3 into two pull requests. Phase 3a builds the
+recognizer for combinatorial numbers, the prime exponents, the split of
+4y^4 + 1, the module for numbers of the form b^n + c, and the RSA key audit.
+Phase 3b holds the work that phase 2 left with known limits. The
+[usage page](usage.md#combinatorial-numbers) shows how to call the functions of
+phase 3a, and the [how-to page](how-to/audit-rsa-keys.md) shows how to run the
+key audit tool.
+
+| Operation | What it returns | Source |
+|---|---|---|
+| `recognize_combinatorial_number`, `factor_combinatorial_number`, `combinatorial_factors`, `combinatorial_value`, `combinatorial_factor_bound`, `maximum_combinatorial_index` | The central binomial coefficients, Catalan numbers, and ternary Fuss-Catalan numbers that equal a value, the factors of any member, and the prime factors of a value up to twice its bit length | #12 |
+| `split_sophie_germain` | The two parts of a number 4y^4 + 1 | #12 |
+| `factorial_exponent`, `binomial_exponent`, `q_factorial_exponent`, `q_binomial_exponent`, `multiplicative_order_modulo_prime` | The exponent of a prime in n!, C(n, k), and their q-analogs, and the order of a number modulo a prime | #8 |
+| `power_plus_constant_remainder`, `divides_power_plus_constant`, `exponent_in_power_minus_one`, `exponent_in_power_plus_one`, `find_small_factors_of_power` | Remainders, exact prime exponents, and small prime factors of b^n + c, without building it | The [side research](research-factoring.md#divisibility-of-bn--c-without-expanding-it) |
+| `read_moduli`, `parse_modulus`, `audit_moduli`, `batch_gcd`, `has_roca_fingerprint`, `find_close_prime_factor`, and the tool `prime-capacitor-audit-keys` | Public RSA moduli read from text, and the known weaknesses found in them | #11 |
+
+#### Phase 3a: built and in review
+
+- [x] **Recognizing combinatorial numbers.** From #12, recognize central
+  binomial coefficients, Catalan numbers, and ternary Fuss-Catalan numbers
+  from their value alone. A match counts only when the product of its
+  predicted prime powers equals the input exactly. When no family matches,
+  `factor_combinatorial_number` uses `factor_with_bound` with a bound of twice
+  the bit length, which #12 proves is enough for these families.
+- [x] **Prime exponents without expanding.** From #8, compute the exponent of a
+  prime in n!, in binomial coefficients, and in their q-analogs, without
+  building the numbers.
+- [x] **An algebraic split.** From #12, split 4y^4 + 1 into
+  (2y^2 - 2y + 1)(2y^2 + 2y + 1). Each part has the status prime, composite,
+  or unknown, and only the first two are proven.
+- [x] **RSA key audit.** From #11, a library module and a command-line tool
+  that read public RSA moduli and look for known weaknesses. The checks are
   - batch greatest common divisors across many moduli,
   - primes that are too close together,
   - smooth p - 1, p + 1, and ECM group orders,
   - the ROCA fingerprint, with its parameters taken from the published paper and
     checked before use.
 
-  The tool will read only public values. The library does not run in constant
+  The tool reads only public values. The library does not run in constant
   time, so it must never be given private keys.
-- **Divisibility of numbers of the form b^n + c without expanding them.** From
-  the side research that the [research page](research-factoring.md#divisibility-of-bn--c-without-expanding-it)
-  records, add a module that works on b^n + c without building the number, so
-  n can be far larger than the capacity of a `BigInteger`.
-  - Test whether a 64-bit prime p divides b^n + c, with arithmetic modulo p.
-  - Give the exact exponent of a prime p in b^n - 1 with the
+- [x] **Divisibility of numbers of the form b^n + c without expanding them.**
+  From the side research that the
+  [research page](research-factoring.md#divisibility-of-bn--c-without-expanding-it)
+  records, a module that works on b^n + c without building the number, so n
+  can be far larger than the capacity of a `BigInteger`.
+  - Test whether a 64-bit number divides b^n + c, with arithmetic modulo that
+    number.
+  - Give the exact exponent of a prime p in b^n - 1 and in b^n + 1 with the
     lifting-the-exponent lemma.
   - Search for small factors of b^n + 1 and b^n - 1 only in the residue classes
     that their prime factors must lie in. For example, every prime factor of
@@ -254,24 +276,70 @@ driver in more detail.
 
   These checks find factors and exponents. They cannot prove that b^n + c is
   prime, or that all its factors were found.
-- **Work left from phase 2.** These parts of phase 2 work but have known limits.
-  - ECM has no Brent-Suyama extension and no fast second stage based on
-    polynomial arithmetic (the FFT stage 2 of GMP-ECM). Its second stage costs
-    about one multiplication for each prime up to B2, so it takes longer than
-    the first stage with the B2 values of the GMP-ECM table. The B2 values of
-    the rows for 60 and 65 digits are above the limit of the prime sieve, so
-    the driver lowers them.
-  - The internal k-th root, `inverse_modulo`, and `power_modulo` with an even
-    modulus have no fast paths for numbers near the capacity of 2,097,152 bits.
-    The driver skips the check for perfect powers above 131,072 bits, because
-    that check, which takes k-th roots, took 55 seconds on a number of
-    2^21 - 1 bits.
 
-**Done when** the recognizer agrees with enumerated values for indices 1 to 128
-and rejects their neighbors, the exponents match expanded products for small
-inputs, the divisibility checks agree with the expanded numbers wherever those
-fit in a `BigInteger`, and each audit check finds the weak keys in a set
-generated by the tests.
+#### Design
+
+- **Combinatorial numbers.** The exponent of each prime in a member comes from
+  Legendre's formula, over the primes up to 2n or 3n from a segmented sieve.
+  The recognizer estimates the index of each family from the bit length, tries
+  the estimate and its two neighbors, and screens each one with the exponents
+  of 2, 3, 5, 7, 11, and 13 before it builds the member and compares it.
+- **Prime exponents.** The exponents in q-factorials and q-binomials use the
+  order of q modulo p, which comes from the 64-bit `factor` of p - 1, and the
+  lifting-the-exponent lemma. `binomial_exponent` also counts the carries of
+  Kummer's theorem and checks that both answers agree.
+- **b^n + c.** An odd modulus uses Montgomery arithmetic. An even modulus is
+  split into a power of two and an odd part, and the two remainders are joined
+  with the Chinese remainder theorem.
+- **Key audit.** The batch greatest common divisors use a product tree and a
+  remainder tree, by Algorithm 1 of "Mining Your Ps and Qs". The ROCA test
+  finds, for each prime up to 167, the exponent of 65537 that gives the
+  modulus, and checks that one exponent fits them all.
+
+The [architecture page](architecture.md#structured-numbers-and-the-key-audit)
+describes the modules in more detail.
+
+#### Changes from the plan
+
+- **More audit checks.** Besides the four checks the plan listed, the audit
+  reports moduli that appear more than once, moduli with a small prime factor,
+  and moduli that it could not show to be composite.
+- **More functions.** The plan named the exponent in b^n - 1 and a divisor
+  test for primes. The multiplicative order modulo a prime, the exponent in
+  b^n + 1, and the remainder of b^n + c modulo any 64-bit number are public
+  too.
+- **No C functions.** The functions of phase 3a have no C interface.
+
+#### Done when
+
+- [x] The recognizer agrees with enumerated values for indices 1 to 128 and
+  rejects their neighbors, in `test-structured-numbers`. The long tier goes
+  up to index 1,024.
+- [x] The exponents match expanded products for small inputs, in
+  `test-valuations`.
+- [x] The divisibility checks agree with the expanded numbers, in
+  `test-power-forms`, which compares them with b^n + c built in full and with
+  a separate modular power.
+- [x] Each audit check finds the weak keys in a set generated by the tests, in
+  `test-key-audit`. The CTest run `prime-capacitor-audit-keys-example` checks
+  that the tool finds the 4 weak moduli of `tools/audit-keys-example.txt`.
+
+#### Phase 3b: planned
+
+These parts of phase 2 work but have known limits.
+
+- [ ] **ECM.** ECM has no Brent-Suyama extension and no fast second stage based
+  on polynomial arithmetic (the FFT stage 2 of GMP-ECM). Its second stage costs
+  about one multiplication for each prime up to B2, so it takes longer than
+  the first stage with the B2 values of the GMP-ECM table. The B2 values of
+  the rows for 60 and 65 digits are above the limit of the prime sieve, so
+  the driver lowers them.
+- [ ] **Fast paths near the capacity.** The internal k-th root,
+  `inverse_modulo`, and `power_modulo` with an even modulus have no fast paths
+  for numbers near the capacity of 2,097,152 bits.
+- [ ] **Perfect powers above 131,072 bits.** The driver skips the check for
+  perfect powers above 131,072 bits, because that check, which takes k-th
+  roots, took 55 seconds on a number of 2^21 - 1 bits.
 
 ### Phase 4: exact proofs carried over from the earlier plan
 
@@ -336,8 +404,8 @@ Each idea below was left out for a reason other than the amount of work. The
 
 ### Decisions
 
-The project owner made the first three decisions during phase 2. The fourth is
-still open, and its recommendation stands.
+The project owner made the first three decisions during phase 2 and the fourth
+during phase 3.
 
 1. **Size limit for factoring large numbers.** Decided. The examples in #12
    have about a million bits, while the primality functions accept up to
@@ -356,27 +424,30 @@ still open, and its recommendation stands.
    squares, both measured. Toom-3, FFT multiplication, or GMP as an optional
    backend stay out unless measurements show the need. This follows open
    decision 4 of the [plan for the exact library](exact-library-plan.md).
-4. **Input format for the key audit.** Open, for phase 3. Recommendation:
-   moduli in decimal or hexadecimal, one per line. The documentation will show
-   how to extract a modulus from a PEM file with `openssl`, so the tool needs
-   no parser for that format.
+4. **Input format for the key audit.** Decided. The tool reads moduli in
+   decimal or as `0x` followed by hexadecimal digits, one per line. The
+   [how-to page](how-to/audit-rsa-keys.md#step-2-extract-moduli-with-openssl)
+   shows how to extract a modulus with `openssl`, and the tool has no parser
+   for PEM or DER files. This was the recommendation.
 
 ### Status
 
 | Phase | Status |
 |---|---|
 | 1. Factoring and helpers for 64-bit numbers | Done. See the [usage page](usage.md#factoring-and-helpers). |
-| 2. Arithmetic and factor finding for large numbers | Built and in review. See the [usage page](usage.md#arithmetic-on-large-numbers). |
-| 3. Structured numbers and the RSA key audit | Not started |
+| 2. Arithmetic and factor finding for large numbers | Done, merged in pull request 16. See the [usage page](usage.md#arithmetic-on-large-numbers). |
+| 3a. Structured numbers, b^n + c, and the RSA key audit | Built and in review. See the [usage page](usage.md#combinatorial-numbers) and the [how-to page](how-to/audit-rsa-keys.md). |
+| 3b. Faster ECM and fast paths near the capacity | Not started |
 | 4. Exact proofs carried over from the earlier plan | Not started |
 
 ### Conclusion
 
 Phase 1 gives the library exact factoring and a set of exact helpers for 64-bit
 numbers. Phase 2 extends arithmetic and factoring to large numbers of up to
-2,097,152 bits. Phase 3 adds the structured tools from #12, the divisibility
-checks for b^n + c, and the key audit from #11. Phase 4 finishes the exact proofs that
-the earlier plan left open. To follow the work, read the [roadmap](roadmap.md) and
+2,097,152 bits. Phase 3a adds the structured tools from #12, the prime exponents
+from #8, the divisibility checks for b^n + c, and the key audit from #11. Phase
+3b will make ECM and some arithmetic near the capacity faster. Phase 4 finishes
+the exact proofs that the earlier plan left open. To follow the work, read the [roadmap](roadmap.md) and
 the issues linked below.
 
 ### Additional resources
@@ -385,6 +456,7 @@ the issues linked below.
 - [Plan for the exact library](exact-library-plan.md)
 - [Roadmap](roadmap.md)
 - [Usage of the C++ library](usage.md)
+- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
 - [Architecture of the C++ library](architecture.md)
 - [Verification and benchmarks](verification.md)
 - [Issue #5: Mersenne tests](https://github.com/gabrielmongefranco/prime-capacitor/issues/5)

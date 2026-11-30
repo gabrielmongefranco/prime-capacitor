@@ -13,6 +13,8 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 This page describes how the C++ library is built: its parts, the
 path an input takes through them, and the reasons for the main design choices.
+It also covers the modules for combinatorial numbers, prime exponents, numbers
+of the form b^n + c, and the RSA key audit.
 It also states what the correctness of each answer rests on. It is for
 maintainers, reviewers, and anyone who wants to judge the answers.
 
@@ -20,7 +22,7 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 
 | Part | Files | Role |
 |---|---|---|
-| C++ interface | `include/prime-capacitor/prime-capacitor.hpp` | The functions and the `PrimeTable` class that C++ programs call |
+| C++ interface | `include/prime-capacitor/prime-capacitor.hpp` | The functions and the `PrimeTable` class that C++ programs call. It includes every other public header. |
 | C interface | `include/prime-capacitor/prime-capacitor.h`, `src/c-interface.cpp` | The same operations for C and for other languages. It turns every C++ exception into a status code. |
 | Operations | `src/search.cpp` | Is prime, next prime, and previous prime. Chooses between a table and a test. |
 | Prime table | `src/prime-table.cpp`, `src/prime-table.hpp` | The sieve, the built-in table, and the larger table that the caller owns |
@@ -39,6 +41,13 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Factor finding | `src/factor-finding.cpp`, `src/factor-finding.hpp` | Pollard's p - 1 method, Williams' p + 1 method, the elliptic curve method, and the table of ECM bounds from GMP-ECM |
 | Helpers for large numbers | `src/big-modular.cpp`, `src/big-modular.hpp` | Perfect powers, square roots modulo a prime, two squares, Miller's method, and Bach's bound |
 | Factoring large numbers | `src/big-number-theory.cpp` | The factoring driver, and the public forms of the methods and helpers for large numbers |
+| Combinatorial numbers | `include/prime-capacitor/structured-numbers.hpp`, `src/structured-numbers.cpp` | Recognizing central binomial coefficients, Catalan numbers, and ternary Fuss-Catalan numbers, factoring them, and splitting 4y^4 + 1 |
+| Prime exponents | `include/prime-capacitor/valuations.hpp`, `src/valuations.cpp` | The exponent of a prime in n!, C(n, k), and their q-analogs, and the order of a number modulo a prime |
+| Numbers of the form b^n + c | `include/prime-capacitor/power-forms.hpp`, `src/power-forms.cpp` | Remainders, exact prime exponents, and the search for small prime factors of b^n + c, without building it |
+| Shared exponent helpers | `src/prime-exponents.hpp` | Legendre's formula and the lifting-the-exponent lemma, used by the three modules above |
+| RSA key audit | `include/prime-capacitor/key-audit.hpp`, `src/key-audit.cpp` | Reading moduli from text, the ROCA fingerprint, Fermat's method and the exponent window, and the audit that runs every check |
+| Batch greatest common divisors | `src/batch-gcd.cpp`, `src/batch-gcd.hpp` | The product tree and remainder tree of the key audit, with Newton's method for reciprocals and Barrett's method for remainders by large divisors |
+| Key audit tool | `tools/audit-keys.cpp` | The command-line tool `prime-capacitor-audit-keys`. It uses only the public interface. |
 
 ### Path of an input
 
@@ -598,6 +607,155 @@ multiply back to n, and throws `InternalError` if they do not.
   Each base must also give a^m = 1, so a wrong m cannot make a composite part
   look like a prime power.
 
+### Structured numbers and the key audit
+
+Four modules sit on top of the factoring code. None of them changes how the
+earlier parts work. Each has its own public header, which `prime-capacitor.hpp`
+includes, and none has a C function.
+
+```mermaid
+flowchart TD
+    T[Tool prime-capacitor-audit-keys] --> K[RSA key audit]
+    K --> G[Batch greatest common divisors]
+    K --> BF[Bounded factoring]
+    K --> FF[Factor finding]
+    K --> B2[Base-2 test for large numbers]
+    G --> W[Word arithmetic]
+    S["Combinatorial numbers and 4y^4 + 1"] --> E[Shared exponent helpers]
+    S --> BF
+    S --> PT[Prime table sieve]
+    S --> B2
+    V[Prime exponents] --> E
+    V --> F[64-bit factor and is prime]
+    P["Numbers of the form b^n + c"] --> E
+    P --> F
+    P --> M[Montgomery arithmetic for 64-bit moduli]
+    E --> BI[BigInteger]
+```
+
+The diagram shows which parts each new module uses. In words:
+
+1. The command-line tool `prime-capacitor-audit-keys`, in `tools/audit-keys.cpp`,
+   uses only the public interface of the RSA key audit.
+2. The RSA key audit, in `src/key-audit.cpp`, uses the batch greatest common
+   divisors in `src/batch-gcd.cpp`, which work on the word arithmetic directly.
+   It also uses bounded factoring, the factor-finding methods, and the base-2
+   test for large numbers.
+3. The combinatorial numbers, in `src/structured-numbers.cpp`, use the shared
+   exponent helpers, bounded factoring, the sieve of the prime table, and the
+   base-2 test.
+4. The prime exponents, in `src/valuations.cpp`, and the module for b^n + c, in
+   `src/power-forms.cpp`, use the shared exponent helpers and the 64-bit
+   `factor` and "is prime". The module for b^n + c also uses the Montgomery
+   arithmetic for 64-bit moduli.
+5. The shared exponent helpers, in `src/prime-exponents.hpp`, hold Legendre's
+   formula and the lifting-the-exponent lemma. The lemma uses `BigInteger` to
+   compute powers modulo p^2, p^4, and so on.
+
+#### Combinatorial numbers
+
+- **Factors.** The exponent of a prime p in a member comes from Legendre's
+  formula for the exponent of p in a factorial. For example, the central
+  binomial coefficient C(2n, n) = (2n)! / (n!)^2 has the exponent
+  L(2n) - 2 L(n), where L(m) is the exponent of p in m!. The primes up to 2n
+  or 3n come from a segmented sieve.
+- **Values.** Consecutive prime powers are packed into 64-bit words, and the
+  words are multiplied in a balanced tree, so that the large products are of
+  numbers of about the same size.
+- **Recognition.** For each family, the library estimates the index from the
+  bit length with Stirling's series for the logarithm of a factorial, and
+  tries the estimate and its two neighbors. Each candidate must first have the
+  same exponents of 2, 3, 5, 7, 11, and 13 as the value. A candidate that
+  passes this screen is built and compared with the value, and only an exact
+  match is returned.
+- **Bound.** Every prime factor of a member above 1 is at most twice its bit
+  length, as issue #12 proves. `factor_combinatorial_number` uses that bound
+  with `factor_with_bound` when no family matches.
+- **4y^4 + 1.** A value must leave a remainder of 1 when divided by 4, and
+  (value - 1) / 4 must be a possible fourth power modulo 16, 5, and 13, before
+  the library takes the fourth root. It then builds the two parts, checks that
+  they multiply back to the value, and gives each part only the status it can
+  prove.
+
+#### Prime exponents
+
+- **Factorials and binomials.** `factorial_exponent` uses Legendre's formula.
+  `binomial_exponent` subtracts the exponents in k! and (n - k)! from the
+  exponent in n!. It also counts the carries when k and n - k are added in base
+  p, which Kummer's theorem says gives the same answer, and checks that the two
+  agree.
+- **Order modulo a prime.** The library factors p - 1 with the 64-bit `factor`,
+  starts from r = p - 1, and divides r by each prime factor f of p - 1 as long
+  as a^(r / f) is still 1 modulo p.
+- **q-analogs.** When p does not divide q, p divides R_j(q) = 1 + q + ... +
+  q^(j - 1) only when j is a multiple of a block length r, which is 2 for
+  p = 2, 1 when p divides q - 1, and otherwise the order of q modulo p. With
+  m = floor(n / r) and e the exponent of p in R_r(q), the exponent in the
+  q-factorial is m * e plus the exponent of p in m!. This method comes from
+  issue #8.
+
+#### Numbers of the form b^n + c
+
+- **Remainders.** An odd modulus uses Montgomery arithmetic. An even modulus
+  is split into a power of two, where the power is taken with 64-bit
+  arithmetic that wraps, and an odd part. The Chinese remainder theorem joins
+  the two remainders.
+- **Exponents.** For an odd prime p that does not divide b, the library writes
+  n = p^s * m with p not dividing m. By the lifting-the-exponent lemma, the
+  exponent of p in b^n - 1 is the exponent in b^m - 1 plus s, and the same
+  holds for b^n + 1. The exponent in b^m - 1 is read from b^m modulo p^2, p^4,
+  p^8, and so on. The prime 2 has its own form of the lemma.
+- **Search.** An odd prime p that does not divide b has an order o modulo p
+  that divides p - 1. For b^n - 1, o must divide n. For b^n + 1, o must divide
+  2n but not n. When b^o - 1 fits in 64 bits, the library factors it to find
+  the primes of that order. For each larger order, it tries p = 1 + j * s,
+  with s the least common multiple of 2 and o, and skips a step that is a
+  multiple of another step. For b = 2 and an odd n, it also skips the numbers
+  outside the two classes modulo 8 that a factor must lie in. Each number left
+  is divided by 3, 5, 7, 11, and 13, then gets one modular power. A number
+  that passes is proven prime with the 64-bit "is prime" before it is
+  returned.
+
+#### RSA key audit
+
+`audit_moduli` runs its steps in this order, each over the whole list.
+
+1. Equal moduli are found by sorting. The later steps run once, on the first
+   copy, and every copy gets the same findings.
+2. `factor_with_bound` looks for small prime factors.
+3. A modulus below 2^64 gets the exact "is prime". An odd modulus from 2^64 to
+   8,192 bits gets the strong probable-prime test to base 2.
+4. Batch greatest common divisors look for shared primes. The values are
+   sorted by bit length, multiplied in a product tree, and reduced in a
+   remainder tree modulo the square of each value, by Algorithm 1 of
+   Heninger, Durumeric, Wustrow, and Halderman. Divisors of 128 words or more
+   use a reciprocal found with Newton's method and remainders with Barrett's
+   method, which were up to 4 times as fast as plain division at 4,096 words.
+   When the answers of some moduli share a prime with each other, as in a chain
+   p1 * p2, p2 * p3, and so on, the library splits those answers into parts
+   that share no prime, so that it can name the moduli that share each one.
+5. The ROCA test finds, for each prime p from 2 to 167, the exponent t_p with
+   65537^t_p equal to the modulus modulo p, from a table built at the first
+   call. One exponent fits every prime at once exactly when t_p and t_q agree
+   modulo the greatest common divisor of the orders of 65537 modulo p and q,
+   for every pair. The first call also checks that the order of 65537 modulo
+   the product of those primes is the value that section 2.2.1 of the ROCA
+   paper gives, and throws `InternalError` if not. The
+   [research page](research-factoring.md#parameters-of-the-roca-fingerprint)
+   explains that value.
+6. Fermat's method tries a = isqrt(n) + 1, isqrt(n) + 2, and so on, and takes a
+   square root only when a^2 - n can be a square modulo 64, 63, 65, and 11. The
+   exponent window uses 2^(n + 1) = 2^(p + q) modulo n, and looks for p + q
+   with baby steps and giant steps. It stops at once when the order of 2 modulo
+   n is too small to tell p + q apart from other values.
+7. The p - 1, p + 1, and elliptic curve methods run with the bounds that the
+   options give, on odd moduli that no earlier step found a factor of.
+
+Every factor is checked to divide its modulus before it is stored.
+`read_moduli` and `parse_modulus` check the length of each line and the number
+of digits before they build a value. Their messages give the line number and the
+position and value of a byte that is not allowed, and never any part of the line.
+
 ### Three paths for the 128-bit product
 
 Standard C++17 has no 128-bit integer type, and the tests need the full product
@@ -625,6 +783,10 @@ The library never divides a 128-bit number.
 | Factors of large numbers, and parts with the status composite | `factor_with_bound`, `factor` for a `BigInteger`, and the factor-finding methods | Elementary arithmetic. Each factor is checked by division or by multiplying the parts back to n, and a failed base-2 test is a proof that a part is composite. |
 | Parts with the status prime | `factor` for a `BigInteger` | The 64-bit `factor`, or "is prime" with the evidence in the rows above. A part with the status unknown has no proof. |
 | Prime powers from Miller's method | `factor_from_lambda_multiple` | Bach's theorem and the 2026 proof of the generalized Riemann hypothesis |
+| Matches of combinatorial numbers | `recognize_combinatorial_number` | Each match is built from its prime powers and compared with the value, so only an exact match is returned. The prime powers come from Legendre's formula, which has an elementary proof. |
+| Prime exponents | The functions of `valuations.hpp` and `power-forms.hpp` | Legendre's formula, Kummer's theorem, and the lifting-the-exponent lemma, which have elementary proofs. `binomial_exponent` checks its answer both ways. |
+| Primes from `find_small_factors_of_power` | The search for factors of b^n - 1 and b^n + 1 | Each prime returned comes from the exact 64-bit `factor`, or passes the exact 64-bit "is prime". The list is complete only up to the limit. |
+| Findings of the key audit | `audit_moduli` | A factor is checked to divide its modulus. The ROCA test is an exact test of the fingerprint condition. A modulus with no finding is not proven safe, and `not_proven_composite` can mark a valid modulus. |
 | End of a large-number search | Searches above 2^64 | A prime always exists above any number. The 2019 bound by Carneiro, Milinovich, and Soundararajan, which no longer needs the Riemann hypothesis, says how far away it can be. |
 
 The search limit does not affect any answer. It only stops a search that would
@@ -658,7 +820,8 @@ tested. It is not a formal proof of the C++ code. The
 ### Conclusion
 
 You now know the parts of the library, the path an input takes, how large
-numbers are factored, and the evidence behind each kind of answer. To call the
+numbers are factored, how the modules for structured numbers and the key audit
+fit together, and the evidence behind each kind of answer. To call the
 library, read the [usage page](usage.md). For the checks and the measured speed, read the
 [verification and benchmarks page](verification.md).
 
@@ -681,5 +844,11 @@ library, read the [usage page](usage.md). For the checks and the measured speed,
 - [Wikipedia article on Montgomery modular multiplication](https://en.wikipedia.org/wiki/Montgomery_modular_multiplication)
 - [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README):
   Table 1 gives the ECM bounds and curve counts that `factor` follows.
+- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
+- [Research on factoring](research-factoring.md)
+- [Mining Your Ps and Qs](https://factorable.net/paper.html): the paper whose
+  Algorithm 1 the batch greatest common divisors follow.
+- [The Return of Coppersmith's Attack: Practical Factorization of Widely Used RSA Moduli](https://crocs.fi.muni.cz/_media/public/papers/nemec_roca_ccs17_preprint.pdf):
+  the ROCA paper.
 
 [Back to project README](../README.md)
