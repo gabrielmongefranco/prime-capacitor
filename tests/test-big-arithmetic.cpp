@@ -808,6 +808,15 @@ void check_montgomery_helpers() {
             }
             const detail::BigMontgomery arithmetic(modulus.data(), count);
             const std::string label = std::to_string(count) + " words, shape " + std::to_string(shape);
+
+            // Given R mod n, the constructor keeps it and finds the same
+            // constants as the constructor that doubles 1.
+            Words radix_remainder = reference_divide(reference_power_of_two(64 * count), modulus).second;
+            radix_remainder.resize(count, 0);
+            CHECK_WORDS(label, arithmetic.one(), radix_remainder);
+            const detail::BigMontgomery given_remainder(modulus.data(), count, radix_remainder.data());
+            CHECK_WORDS(label, given_remainder.one(), arithmetic.one());
+            CHECK_WORDS(label, given_remainder.minus_one(), arithmetic.minus_one());
             for (int trial = 0; trial < 8; ++trial) {
                 const Words x = random_words(random, count + 1);
                 const Words y = random_words(random, count);

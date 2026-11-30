@@ -1311,6 +1311,24 @@ void test_powers_modulo() {
     }
     // A base that is a multiple of the modulus gives 0 for any exponent above 0.
     CHECK_EQUAL(power_modulo(prime.times(3), BigInteger(5), prime), BigInteger());
+
+    // ### Large Odd Moduli With Short Exponents ###
+    // An exponent of 1 or 2 needs only a few Montgomery multiplications, so
+    // it must agree with the plain remainder and product. At the full
+    // capacity this takes a few seconds in an optimized build; finding the
+    // Montgomery constants by repeated doubling would take about 25 seconds.
+    const TierValue<std::size_t> largest_modulus_bits{262144, big_integer_capacity_bits};
+    test_support::RandomGenerator large_random(random_seed + 7);
+    for (const std::size_t modulus_bits : {std::size_t{131072}, largest_modulus_bits.value()}) {
+        ReferenceWords modulus_words = random_words_with_bits(large_random, modulus_bits);
+        modulus_words[0] |= 1;
+        const BigInteger modulus = BigInteger::from_words(modulus_words);
+        const BigInteger base = BigInteger::from_words(random_words_with_bits(large_random, modulus_bits / 2));
+        const std::string label = std::to_string(modulus_bits) + "-bit odd modulus";
+        CHECK_EQUAL_AT(label, power_modulo(base, BigInteger(1), modulus), base);
+        CHECK_EQUAL_AT(label, power_modulo(base, BigInteger(2), modulus), base.times(base).modulo(modulus));
+        CHECK_EQUAL_AT(label, power_modulo(modulus.minus(1), BigInteger(2), modulus), BigInteger(1));
+    }
 }
 
 // ### Malformed And Oversized Input ###

@@ -53,9 +53,11 @@ constexpr std::uint32_t piece_base = 1000000000u;
 
 /// An upper bound on the decimal digits of a number with this many bits.
 /// log10(2) = 0.30102999..., and the fraction 30103 / 100000 is slightly
-/// larger, so the bound is never too small.
+/// larger, so the bound is never too small. The product is formed in 64 bits
+/// because bits * 30103 passes 2^32 above 142,676 bits, which would wrap a
+/// 32-bit std::size_t. The result is below bits, so it fits in std::size_t.
 constexpr std::size_t maximum_digits_for_bits(std::size_t bits) noexcept {
-    return bits * 30103 / 100000 + 1;
+    return static_cast<std::size_t>(std::uint64_t{bits} * 30103u / 100000u + 1u);
 }
 
 /// The exact number of decimal digits of 2^bits - 1, for bits from 1 to a
@@ -81,6 +83,11 @@ static_assert(digit_count_is_certain(maximum_big_integer_bits) &&
 static_assert(digit_count_is_certain(big_integer_capacity_bits) &&
                   PC_CAPACITY_DECIMAL_BUFFER_SIZE == digits_of_all_ones(big_integer_capacity_bits) + 1,
               "PC_CAPACITY_DECIMAL_BUFFER_SIZE must be the digits of 2^PC_BIG_INTEGER_CAPACITY_BITS - 1 plus 1");
+
+// BigInteger::from_decimal refuses text with more digits than this bound, so
+// the bound must admit every value up to the capacity, on 32-bit builds too.
+static_assert(maximum_digits_for_bits(big_integer_capacity_bits) >= digits_of_all_ones(big_integer_capacity_bits),
+              "maximum_digits_for_bits must not be below the digits of the largest BigInteger");
 
 // ### Conversion Thresholds ###
 

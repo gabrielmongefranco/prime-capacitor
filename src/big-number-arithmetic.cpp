@@ -607,8 +607,12 @@ unsigned window_bits_for(std::size_t exponent_bits) noexcept {
 /// modulus and exponent of 1 or more, with Montgomery multiplication and a
 /// fixed window of exponent bits.
 Words power_modulo_odd(const Words& base, const Words& exponent, const Words& modulus) {
-    const BigMontgomery arithmetic(modulus.data(), modulus.size());
     const std::size_t k = modulus.size();
+    // R mod n with one division, which costs far less than the doubling the
+    // two-argument constructor does when the exponent is short.
+    Words radix_remainder = divide(shift_left(Words{1}, 64 * k), modulus).remainder;
+    radix_remainder.resize(k, 0);
+    const BigMontgomery arithmetic(modulus.data(), k, radix_remainder.data());
     const std::size_t exponent_bits = bit_length_of(exponent);
     const unsigned window = window_bits_for(exponent_bits);
 
