@@ -19,17 +19,22 @@ The guides below cover the library, the project plan, and the repository documen
 
 - [Usage of the C++ library](usage.md): build steps and options, the three operations,
   strict mode, large numbers, Mersenne and Proth numbers, threads, prime counts,
-  the larger prime table, and errors.
+  factoring and helpers modulo a prime, the larger prime table, and errors.
 - [Architecture of the C++ library](architecture.md): the parts of the library, the design
   choices, and the evidence behind each answer.
-- [Benchmarks](benchmarks.md): time to find and prove primes by size, with room for
-  factoring results.
+- [Benchmarks](benchmarks.md): time to find and prove primes by size, to count
+  primes, and to factor 64-bit numbers.
 - [Verification and benchmarks](verification.md): the checks behind the library, the
   quick and long tiers of tests, the continuous integration jobs, the commands that
   repeat the checks, and measured speed.
 - [Roadmap](roadmap.md): the four work areas, their order, and their status.
 - [Plan for the exact library](exact-library-plan.md): design, milestones, and open decisions
   for the first work area.
+- [Implementation plan](implementation-plan.md): the phases for factoring, helpers
+  modulo a prime, structured numbers, the RSA key audit, and the exact proofs still
+  open, with the ideas that were left out and why.
+- [Research on factoring](research-factoring.md): what issues #8, #11, and #12
+  tested, what worked, and why none of it makes factoring large numbers faster.
 - [Datasets](datasets.md): prime numbers, test results, and the test vectors.
 - [Documentation template](doc-template.md): starting structure for a knowledge base page.
 - [Skill authoring examples](skill-examples.md): optional recipes for common project types.

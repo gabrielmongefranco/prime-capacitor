@@ -3,10 +3,11 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
-         131,072 bits, plus the optional larger prime table.
+         131,072 bits, the optional larger prime table, prime counts, and
+         factoring and helpers modulo a prime for 64-bit integers.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -105,6 +106,16 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
  * no count, the call uses one thread.
  */
 #define PC_ALL_PROCESSORS 0
+
+/*
+ * The most distinct prime factors that a 64-bit number can have: 15. The
+ * product of the first 16 primes is above 2^64, so a buffer of this many
+ * pc_prime_factor entries holds the factors of any 64-bit number.
+ */
+#define PC_MAX_PRIME_FACTORS_U64 15
+
+/* The number of primes below 2^64. The n-th prime fits in 64 bits for every n up to this value. */
+#define PC_PRIMES_BELOW_2_TO_64 UINT64_C(425656284035217743)
 
 #ifdef __cplusplus
 extern "C" {
@@ -317,6 +328,94 @@ PRIME_CAPACITOR_API pc_status pc_prev_prime_decimal_threads(const char *text, si
  * then and give the same answers, but run on the calling thread only.
  */
 PRIME_CAPACITOR_API bool pc_threads_supported(void);
+
+/* One prime factor and the number of times it divides a number. */
+typedef struct pc_prime_factor {
+    uint64_t prime;
+    uint32_t exponent;
+} pc_prime_factor;
+
+/*
+ * Factoring. pc_factor_u64 stores the prime factors of n in factors, in
+ * ascending order, and their number in *count. For an n of 1 it stores no factors.
+ * capacity is the number of entries in factors; PC_MAX_PRIME_FACTORS_U64
+ * entries are always enough. Returns PC_OK on success; PC_INVALID_ARGUMENT
+ * for an n of 0 or a null count, or a null factors with a capacity above 0;
+ * PC_BUFFER_TOO_SMALL, with *count set to the number needed, when capacity is
+ * too small; PC_OUT_OF_MEMORY when memory runs out; and PC_INTERNAL_ERROR if
+ * the library detects a defect in itself. The answer is exact, and most
+ * inputs take a few microseconds.
+ *
+ * pc_factor_range_u64 calls visit once for each n from first to last, both
+ * included, in ascending order, with the factors of n, their number, and
+ * user_data. The factors stay valid only during that call. A non-zero return
+ * from visit stops the run. Returns PC_OK when every number was visited or
+ * visit stopped the run; PC_INVALID_ARGUMENT for a first of 0, a first above
+ * last, or a null visit; PC_OUT_OF_MEMORY; and PC_INTERNAL_ERROR. A long
+ * range costs much less per number than separate calls to pc_factor_u64.
+ *
+ * pc_prime_power_u64 stores p and e when n is p^e for a prime p and an e of
+ * at least 2, and returns PC_NO_RESULT otherwise, including for 0, 1, and
+ * primes. It returns PC_INVALID_ARGUMENT for a null pointer.
+ */
+PRIME_CAPACITOR_API pc_status pc_factor_u64(uint64_t n, pc_prime_factor *factors, size_t capacity, size_t *count);
+
+typedef int (*pc_factor_visitor)(uint64_t n, const pc_prime_factor *factors, size_t count, void *user_data);
+PRIME_CAPACITOR_API pc_status pc_factor_range_u64(uint64_t first, uint64_t last, pc_factor_visitor visit,
+                                                  void *user_data);
+PRIME_CAPACITOR_API pc_status pc_prime_power_u64(uint64_t n, uint64_t *prime, uint32_t *exponent);
+
+/*
+ * Helpers modulo a prime p. Each returns PC_OK and stores its answer;
+ * PC_NO_RESULT when no answer exists; PC_INVALID_ARGUMENT for a null
+ * pointer, a p that is not prime, or another argument outside its range;
+ * PC_OUT_OF_MEMORY; and PC_INTERNAL_ERROR if the library detects a defect in
+ * itself. The answers are exact.
+ *
+ * - pc_smallest_nonresidue_u64: the smallest quadratic non-residue modulo an
+ *   odd prime p. A p of 2 gives PC_INVALID_ARGUMENT.
+ * - pc_sqrt_mod_prime_u64: the smaller square root of a modulo p, which is
+ *   a mod 2 when p is 2.
+ * - pc_kth_root_mod_prime_u64: a k-th root of a modulo p. A k of 0 gives
+ *   PC_INVALID_ARGUMENT.
+ * - pc_primitive_root_u64: the smallest primitive root modulo p.
+ */
+PRIME_CAPACITOR_API pc_status pc_smallest_nonresidue_u64(uint64_t p, uint64_t *result);
+PRIME_CAPACITOR_API pc_status pc_sqrt_mod_prime_u64(uint64_t a, uint64_t p, uint64_t *result);
+PRIME_CAPACITOR_API pc_status pc_kth_root_mod_prime_u64(uint64_t a, uint64_t k, uint64_t p, uint64_t *result);
+PRIME_CAPACITOR_API pc_status pc_primitive_root_u64(uint64_t p, uint64_t *result);
+
+/*
+ * Sums of squares. pc_two_squares_u64 stores x and y with x^2 + y^2 = n and
+ * x >= y, choosing the largest x, or returns PC_NO_RESULT when n is not a sum
+ * of two squares. pc_four_squares_u64 stores four values in descending order
+ * whose squares add up to n; every n has them. Both return
+ * PC_INVALID_ARGUMENT for a null pointer.
+ */
+PRIME_CAPACITOR_API pc_status pc_two_squares_u64(uint64_t n, uint64_t *x, uint64_t *y);
+PRIME_CAPACITOR_API pc_status pc_four_squares_u64(uint64_t n, uint64_t squares[4]);
+
+/*
+ * Primes in a progression. pc_least_prime_in_progression_u64 stores the
+ * least prime p with p = a (mod q). pc_next_prime_in_progression_u64 stores
+ * the smallest such prime greater than n. Both return PC_NO_RESULT when the
+ * prime does not fit in 64 bits, and PC_INVALID_ARGUMENT for a null result, a
+ * q of 0, or an a that shares a factor with q.
+ */
+PRIME_CAPACITOR_API pc_status pc_least_prime_in_progression_u64(uint64_t a, uint64_t q, uint64_t *result);
+PRIME_CAPACITOR_API pc_status pc_next_prime_in_progression_u64(uint64_t n, uint64_t a, uint64_t q,
+                                                                uint64_t *result);
+
+/*
+ * Proven bounds. pc_prime_count_bounds_u64 stores bounds with lower <= pi(x)
+ * <= upper for the number of primes up to x. pc_nth_prime_bounds_u64 stores
+ * bounds with lower <= p <= upper for the n-th prime p. Both are exact below
+ * the built-in table limit and come from Schoenfeld's proven limit above it.
+ * They return PC_INVALID_ARGUMENT for a null pointer or an n of 0, and
+ * PC_NUMBER_TOO_LARGE for an n above PC_PRIMES_BELOW_2_TO_64.
+ */
+PRIME_CAPACITOR_API pc_status pc_prime_count_bounds_u64(uint64_t x, uint64_t *lower, uint64_t *upper);
+PRIME_CAPACITOR_API pc_status pc_nth_prime_bounds_u64(uint64_t n, uint64_t *lower, uint64_t *upper);
 
 #ifdef __cplusplus
 } /* extern "C" */

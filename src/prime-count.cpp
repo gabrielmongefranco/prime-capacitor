@@ -3,10 +3,11 @@ This file is part of Prime Capacitor
 prime-count.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: Exact prime counts and the n-th prime: a combinatorial count of the
          primes up to x, a segmented sieve for ranges, and the search for
-         the n-th prime that uses the proven error limit of li(x).
+         the n-th prime that uses the proven error limit of li(x), and the
+         proven bounds on prime counts and the n-th prime from that limit.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -25,6 +26,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 #include "prime-capacitor/prime-capacitor.hpp"
+#include "prime-capacitor/number-theory.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -366,6 +368,45 @@ std::uint64_t largest_x_with_value_at_most(double target, Value value) {
     return low;
 }
 
+/// The relative widening applied to the floating-point bounds. The series
+/// for li(x) adds positive terms, and each loses about 10^-16 of its value to
+/// rounding over at most a few hundred steps, so its error stays below
+/// 10^-13 of li(x). Rounding x to a double moves li(x) by less than 64 near
+/// 2^64. The widening is ten times the larger of those errors.
+constexpr double bound_relative_widening = 1e-12;
+constexpr double bound_absolute_widening = 64.0;
+
+/// Returns the value rounded to a double in memory. On 32-bit x86, values
+/// can keep extra bits while they stay in registers, and whether they do
+/// depends on the code around them. Storing each result through a volatile
+/// variable makes every call round the same way, so the same x always gives
+/// the same bounds.
+double as_stored_double(double value) noexcept {
+    volatile double stored = value;
+    return stored;
+}
+
+/// Bounds on pi(x) for x of at least built_in_table_limit, from Schoenfeld's
+/// limit, widened to cover rounding.
+ProvenBounds schoenfeld_count_bounds(std::uint64_t x) noexcept {
+    // Every x here is at least the table limit, so pi(x) is at least the
+    // number of primes in the table, and pi(x) is at most x. Counting the
+    // table takes longer than the rest of the call, so it is counted once,
+    // before any floating-point work.
+    static const std::uint64_t table_count = count_in_built_in_table(built_in_table_limit - 1);
+
+    const double value = static_cast<double>(x);
+    const double estimate = as_stored_double(logarithmic_integral(value));
+    const double limit = as_stored_double(count_error_limit(value));
+    const double widening = as_stored_double((estimate + limit) * bound_relative_widening + bound_absolute_widening);
+    const double lower = as_stored_double(std::ceil(as_stored_double(estimate - limit - widening)));
+    const double upper = as_stored_double(std::floor(as_stored_double(estimate + limit + widening)));
+    const std::uint64_t lower_count = lower <= static_cast<double>(table_count) ? table_count
+                                                                               : static_cast<std::uint64_t>(lower);
+    const std::uint64_t upper_count = upper >= value ? x : static_cast<std::uint64_t>(upper);
+    return ProvenBounds{lower_count, upper_count};
+}
+
 } // namespace
 } // namespace detail
 
@@ -435,6 +476,73 @@ std::uint64_t nth_prime(std::uint64_t n) {
         start = end;
         end = start + start / 1024 + 1;
     }
+}
+
+ProvenBounds prime_count_bounds(std::uint64_t x) noexcept {
+    if (x < built_in_table_limit) {
+        const std::uint64_t exact = detail::count_in_built_in_table(x);
+        return ProvenBounds{exact, exact};
+    }
+    return detail::schoenfeld_count_bounds(x);
+}
+
+ProvenBounds nth_prime_bounds(std::uint64_t n) {
+    if (n == 0) {
+        throw std::invalid_argument("There is no 0th prime. The first prime, 2, is number 1.");
+    }
+    if (n > primes_below_2_to_64) {
+        throw std::length_error("The position is above the number of primes below 2^64, which is "
+                                "425,656,284,035,217,743, so the prime does not fit in 64 bits. Use a smaller "
+                                "position.");
+    }
+    const std::uint64_t primes_in_table = detail::count_in_built_in_table(built_in_table_limit - 1);
+    if (n <= primes_in_table) {
+        const std::uint64_t exact = *detail::sieve_range(0, built_in_table_limit - 1, n).found;
+        return ProvenBounds{exact, exact};
+    }
+
+    // ### Lower Bound ###
+    // At the largest x whose upper count bound is at most n - 1, fewer than n
+    // primes are at most x, so the n-th prime is above x. The bounds grow with
+    // x, so a binary search finds that x. The n-th prime is at least the table
+    // limit when no x qualifies, because the table holds fewer than n primes.
+    std::uint64_t lower = built_in_table_limit;
+    {
+        std::uint64_t low = built_in_table_limit;
+        std::uint64_t high = UINT64_MAX;
+        if (detail::schoenfeld_count_bounds(low).upper <= n - 1) {
+            while (low < high) {
+                const std::uint64_t middle = low + (high - low) / 2 + 1;
+                if (detail::schoenfeld_count_bounds(middle).upper <= n - 1) {
+                    low = middle;
+                } else {
+                    high = middle - 1;
+                }
+            }
+            lower = low == UINT64_MAX ? low : low + 1;
+        }
+    }
+
+    // ### Upper Bound ###
+    // At the smallest x whose lower count bound is at least n, at least n
+    // primes are at most x, so the n-th prime is at most x. When no 64-bit x
+    // qualifies, the largest 64-bit prime is still an upper bound, because n
+    // is at most the number of primes below 2^64.
+    std::uint64_t upper = largest_64_bit_prime;
+    if (detail::schoenfeld_count_bounds(UINT64_MAX).lower >= n) {
+        std::uint64_t low = built_in_table_limit;
+        std::uint64_t high = UINT64_MAX;
+        while (low < high) {
+            const std::uint64_t middle = low + (high - low) / 2;
+            if (detail::schoenfeld_count_bounds(middle).lower >= n) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        upper = std::min(low, largest_64_bit_prime);
+    }
+    return ProvenBounds{lower, upper};
 }
 
 } // namespace prime_capacitor

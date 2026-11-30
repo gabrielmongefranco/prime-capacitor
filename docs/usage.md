@@ -322,6 +322,78 @@ collect, so even a short range there costs about 4 seconds.
 If a count comes from a user of your program, check it against a maximum of your
 own first, because the time and memory grow with it.
 
+### Factoring and helpers
+
+The header `prime-capacitor/number-theory.hpp`, which `prime-capacitor.hpp`
+includes, factors 64-bit integers and has exact helpers that work modulo a prime.
+
+```cpp
+#include <prime-capacitor/prime-capacitor.hpp>
+
+// 360 = 2^3 * 3^2 * 5. Each entry is a prime and its exponent, in ascending order.
+for (const prime_capacitor::PrimeFactor& f : prime_capacitor::factor(360)) {
+    std::cout << f.prime << '^' << f.exponent << '\n';
+}
+
+// Factor every number in a range. Return false from the function to stop early.
+prime_capacitor::factor_range(1000, 1010, [](std::uint64_t n, const auto& factors) {
+    std::cout << n << " has " << factors.size() << " distinct prime factors\n";
+    return true;
+});
+```
+
+| Function | Result |
+|---|---|
+| `factor(n)` | The prime factors of n with their exponents. `factor(1)` is an empty list. |
+| `factor_range(first, last, visit)` | Calls `visit(n, factors)` for each n from first to last, in order |
+| `prime_power(n)` | The prime p and exponent e when n = p^e with e of at least 2, or no value |
+| `smallest_nonresidue(p)` | The smallest number that is not a square modulo the odd prime p |
+| `sqrt_mod_prime(a, p)` | The smaller x with x^2 = a (mod p), or no value |
+| `kth_root_mod_prime(a, k, p)` | An x with x^k = a (mod p), or no value |
+| `primitive_root(p)` | The smallest primitive root modulo the prime p |
+| `two_squares(n)` | x and y with x^2 + y^2 = n and the largest x, or no value |
+| `four_squares(n)` | a, b, c, d in descending order with a^2 + b^2 + c^2 + d^2 = n |
+| `least_prime_in_progression(a, q)` | The least prime p with p = a (mod q), or no value when it is above 2^64 |
+| `next_prime_in_progression(n, a, q)` | The smallest prime above n with p = a (mod q), or no value |
+| `prime_count_bounds(x)` | Proven bounds `lower` and `upper` on the number of primes up to x |
+| `nth_prime_bounds(n)` | Proven bounds `lower` and `upper` on the n-th prime |
+
+- Every answer is exact. `factor` checks its answer by multiplying the factors
+  back together and testing each one with "is prime". Each helper checks its answer
+  against its definition before returning it.
+- `factor(0)` and `factor_range` starting at 0 throw `std::invalid_argument`,
+  because every prime divides 0. A helper whose modulus is not prime, a
+  progression whose remainder shares a factor with its modulus, and a k of 0 also
+  throw `std::invalid_argument`. `nth_prime_bounds` throws `std::length_error` for
+  an n above the number of primes below 2^64.
+- Most calls take a few microseconds. These times come from one core of the same
+  computer as the prime counts above, measured on 2026-11-30.
+
+| Call | Time per number |
+|---|---|
+| `factor`, numbers just above 10^12 | 1.6 microseconds |
+| `factor_range`, numbers just above 10^12 | 0.36 microseconds |
+| `factor` or `factor_range`, numbers just above 2^63 | 15 to 17 microseconds |
+| `factor`, products of two primes near 2^32 | 0.5 milliseconds |
+| `sqrt_mod_prime`, 64-bit primes | 1.4 microseconds |
+| `primitive_root`, 64-bit primes | 16 microseconds |
+| `four_squares`, random 64-bit numbers | 1.7 microseconds |
+| `prime_count_bounds`, random 64-bit numbers | 2.5 microseconds |
+| `nth_prime_bounds`, random positions | 0.26 milliseconds |
+
+Products of two primes near 2^32 are the slowest input for `factor`, because the
+rho method needs about as many steps as the square root of the smaller prime. Near
+2^64, `factor_range` gains little over `factor`, because most of the time goes to
+those same splits.
+
+The bounds functions are exact below the built-in table limit. Above it, they use
+Schoenfeld's limit on the error of li(x), which the 2026 proof made unconditional.
+Near 10^18 the two bounds are about 3.3 * 10^9 apart. Use `count_primes` or
+`nth_prime` when you need the exact answer and the input is within their limits.
+
+The [implementation plan](implementation-plan.md) describes the design, and the
+[research page](research-factoring.md) explains where these functions came from.
+
 ### Larger prime table
 
 The built-in prime table covers inputs below 1,048,590. It is built in memory
@@ -422,6 +494,11 @@ thread library for you.
 | `pc_is_prime_decimal_threads`, `pc_next_prime_decimal_threads`, `pc_prev_prime_decimal_threads` | The same three operations with a thread count before the output argument |
 | `pc_threads_supported` | Whether the library was built with thread support |
 | `pc_count_primes_u64`, `pc_count_primes_between_u64`, `pc_nth_prime_u64` | Prime counts and the n-th prime |
+| `pc_factor_u64`, `pc_factor_range_u64`, `pc_prime_power_u64` | Factoring, with results in `pc_prime_factor` entries |
+| `pc_smallest_nonresidue_u64`, `pc_sqrt_mod_prime_u64`, `pc_kth_root_mod_prime_u64`, `pc_primitive_root_u64` | The helpers modulo a prime |
+| `pc_two_squares_u64`, `pc_four_squares_u64` | Sums of two and four squares |
+| `pc_least_prime_in_progression_u64`, `pc_next_prime_in_progression_u64` | Primes in a progression |
+| `pc_prime_count_bounds_u64`, `pc_nth_prime_bounds_u64` | Proven bounds on prime counts and on the n-th prime |
 | `pc_status_message` | A sentence that explains a status |
 | `pc_version_string` | The version of the library that the program is linked with, as text |
 
@@ -507,7 +584,8 @@ the full table, and the times without IFMA.
 - Inputs are unsigned 64-bit integers or large numbers of up to 131,072 bits.
   Negative numbers are not accepted as large numbers.
 - The code does not run in constant time. Do not use it on numbers that must
-  stay secret, such as cryptographic keys.
+  stay secret, such as cryptographic keys. This includes the factoring
+  functions and the helpers modulo a prime.
 - The library reads no files, writes no files, and uses no network.
 
 ### Conclusion

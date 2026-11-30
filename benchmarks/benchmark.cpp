@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 benchmark.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: Benchmark program. It times is prime, next prime, and previous prime on
          fixed batches of 64-bit inputs and of large numbers up to 1,024 bits,
          proofs of 512-bit and 1,024-bit primes on one thread and on every
@@ -1273,6 +1273,125 @@ void run_prime_count_section(bool quick) {
     }
 }
 
+// ### Factoring And Helpers ###
+
+/// The sum of the exponents of a factorization: the number of prime factors
+/// counted with multiplicity. It serves as a checksum for the factoring rows.
+std::uint64_t exponent_sum(const std::vector<prime_capacitor::PrimeFactor>& factors) noexcept {
+    std::uint64_t sum = 0;
+    for (const prime_capacitor::PrimeFactor& found : factors) {
+        sum += found.exponent;
+    }
+    return sum;
+}
+
+/// Times factor on every number from first to last and then factor_range on
+/// the same numbers, prints the time per number for each, and checks that
+/// both give the same checksum.
+void run_factor_rows(const std::string& description, std::uint64_t first, std::uint64_t last) {
+    const double numbers = static_cast<double>(last - first + 1);
+    const std::pair<double, std::uint64_t> single = time_one_call([first, last] {
+        std::uint64_t checksum = 0;
+        for (std::uint64_t n = first;; ++n) {
+            checksum += exponent_sum(prime_capacitor::factor(n));
+            if (n == last) {
+                break;
+            }
+        }
+        return checksum;
+    });
+    print_count_row("factor, " + description, single.first / numbers, single.second);
+    const std::pair<double, std::uint64_t> range = time_one_call([first, last] {
+        std::uint64_t checksum = 0;
+        prime_capacitor::factor_range(first, last, [&checksum](std::uint64_t, const auto& factors) {
+            checksum += exponent_sum(factors);
+            return true;
+        });
+        return checksum;
+    });
+    const std::string range_label = "factor_range, " + description;
+    print_count_row(range_label, range.first / numbers, range.second);
+    check_count_result(range_label, range.second, single.second, "factor on the same numbers");
+}
+
+/// The helper rows show the sum of their answers modulo this number, which
+/// keeps the column narrow.
+constexpr std::uint64_t helper_checksum_modulus = 1000000;
+
+/// Times an operation over a list of inputs and prints the time per input.
+/// The result column is the last six digits of the sum of the results.
+template <typename Operation>
+void run_helper_row(const std::string& label, const std::vector<std::uint64_t>& inputs, Operation operation) {
+    const std::pair<double, std::uint64_t> timed = time_one_call([&inputs, &operation] {
+        std::uint64_t checksum = 0;
+        for (const std::uint64_t input : inputs) {
+            checksum = (checksum + operation(input) % helper_checksum_modulus) % helper_checksum_modulus;
+        }
+        return checksum;
+    });
+    print_count_row(label, timed.first / static_cast<double>(inputs.size()), timed.second);
+}
+
+void run_factoring_section(bool quick) {
+    // ### Describe The Rows ###
+
+    std::cout << "\nFactoring and helpers modulo a prime\n";
+    std::cout << "Each row gives the average time per number. Result is a checksum: the number of prime\n"
+                 "factors counted with multiplicity for the factoring rows, and the last six digits of the\n"
+                 "sum of the answers for the others. Each factor_range row must give the same checksum as\n"
+                 "the factor row above it.\n\n";
+    print_count_table_header();
+
+    // ### Time factor And factor_range ###
+
+    const std::uint64_t range_length = quick ? 10000 : 100000;
+    const std::uint64_t ten_to_12 = 1000000000000u;
+    run_factor_rows(std::to_string(range_length) + " numbers from 10^12", ten_to_12 + 1, ten_to_12 + range_length);
+    const std::uint64_t high_length = quick ? 1000 : 10000;
+    const std::uint64_t two_to_63 = std::uint64_t{1} << 63;
+    run_factor_rows(std::to_string(high_length) + " numbers from 2^63", two_to_63, two_to_63 + high_length - 1);
+
+    SplitMix64 generator(input_seed);
+    std::vector<std::uint64_t> hard_products;
+    for (int index = 0; index < (quick ? 4 : 40); ++index) {
+        const std::uint64_t p = *prime_capacitor::previous_prime((generator.next() >> 32) | (std::uint64_t{1} << 31));
+        const std::uint64_t q = *prime_capacitor::previous_prime((generator.next() >> 32) | (std::uint64_t{1} << 31));
+        hard_products.push_back(p * q);
+    }
+    run_helper_row("factor, products of two primes near 2^32", hard_products,
+                   [](std::uint64_t n) { return exponent_sum(prime_capacitor::factor(n)); });
+
+    // ### Time The Helpers ###
+
+    std::vector<std::uint64_t> large_primes;
+    for (int index = 0; index < (quick ? 100 : 2000); ++index) {
+        large_primes.push_back(*prime_capacitor::previous_prime(generator.next()));
+    }
+    run_helper_row("smallest_nonresidue, 64-bit primes", large_primes,
+                   [](std::uint64_t p) { return prime_capacitor::smallest_nonresidue(p); });
+    run_helper_row("sqrt_mod_prime(2, p), 64-bit primes", large_primes,
+                   [](std::uint64_t p) { return prime_capacitor::sqrt_mod_prime(2, p).value_or(0); });
+    run_helper_row("kth_root_mod_prime(2, 6, p), 64-bit primes", large_primes,
+                   [](std::uint64_t p) { return prime_capacitor::kth_root_mod_prime(2, 6, p).value_or(0); });
+    run_helper_row("primitive_root, 64-bit primes", large_primes,
+                   [](std::uint64_t p) { return prime_capacitor::primitive_root(p); });
+    run_helper_row("two_squares, 64-bit primes", large_primes, [](std::uint64_t p) {
+        const auto found = prime_capacitor::two_squares(p);
+        return found ? found->first : 0;
+    });
+    std::vector<std::uint64_t> random_values;
+    for (int index = 0; index < (quick ? 100 : 2000); ++index) {
+        random_values.push_back(generator.next());
+    }
+    run_helper_row("four_squares, random 64-bit numbers", random_values,
+                   [](std::uint64_t n) { return prime_capacitor::four_squares(n)[0]; });
+    run_helper_row("prime_count_bounds, random 64-bit numbers", random_values,
+                   [](std::uint64_t x) { return prime_capacitor::prime_count_bounds(x).upper; });
+    run_helper_row("nth_prime_bounds, random positions", random_values, [](std::uint64_t n) {
+        return prime_capacitor::nth_prime_bounds(1 + n % prime_capacitor::primes_below_2_to_64).upper;
+    });
+}
+
 int run(const Options& options) {
     const BatchSizes& sizes = options.quick ? quick_batch_sizes : full_batch_sizes;
 
@@ -1295,6 +1414,7 @@ int run(const Options& options) {
     run_main_rows(sizes);
     run_large_number_section(options.quick, sizes);
     run_prime_count_section(options.quick);
+    run_factoring_section(options.quick);
     if (options.table_limit) {
         run_table_section(*options.table_limit, sizes);
     }
@@ -1303,6 +1423,7 @@ int run(const Options& options) {
     std::cout << "Every large composite was called composite, every large prime was called prime, and every\n"
                  "search result was on the correct side of its start.\n";
     std::cout << "Every prime count and n-th prime matched its published value or is_prime.\n";
+    std::cout << "Every factor_range row gave the same checksum as factor on the same numbers.\n";
     std::cout << "Times vary with the processor and with the other work the computer is doing.\n";
     return exit_success;
 }

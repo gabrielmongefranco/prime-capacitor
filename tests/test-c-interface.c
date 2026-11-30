@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-c-interface.c
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: Tests the C interface from a program written in C99, which also
          proves that the public header is valid C: every function, every
          status value, the version text, the handling of null pointers, the
@@ -767,6 +767,142 @@ static void test_decimal_threads(void) {
     CHECK_EQUAL(pc_next_prime_decimal_threads("7", 1, PC_BIG_INTEGER_MAX_BITS, 2, buffer, 2), PC_BUFFER_TOO_SMALL);
 }
 
+/* Counts the numbers a range visits, and stops after stop_after of them when it is not 0. */
+struct range_visit_state {
+    uint64_t visited;
+    uint64_t stop_after;
+    uint64_t last_n;
+    uint64_t exponent_total;
+};
+
+static int count_range_visits(uint64_t n, const pc_prime_factor *factors, size_t count, void *user_data) {
+    struct range_visit_state *state = (struct range_visit_state *)user_data;
+    size_t index;
+    ++state->visited;
+    state->last_n = n;
+    for (index = 0; index < count; ++index) {
+        state->exponent_total += factors[index].exponent;
+    }
+    return state->stop_after != 0 && state->visited >= state->stop_after;
+}
+
+static void test_factoring(void) {
+    pc_prime_factor factors[PC_MAX_PRIME_FACTORS_U64];
+    size_t count = 99;
+    struct range_visit_state state;
+    uint64_t prime = UNTOUCHED;
+    uint32_t exponent = 0;
+
+    CHECK_EQUAL(pc_factor_u64(360, factors, PC_MAX_PRIME_FACTORS_U64, &count), PC_OK);
+    CHECK_EQUAL(count, 3);
+    CHECK_EQUAL(factors[0].prime, 2);
+    CHECK_EQUAL(factors[0].exponent, 3);
+    CHECK_EQUAL(factors[1].prime, 3);
+    CHECK_EQUAL(factors[1].exponent, 2);
+    CHECK_EQUAL(factors[2].prime, 5);
+    CHECK_EQUAL(factors[2].exponent, 1);
+
+    /* 2^64 - 1 has seven prime factors. */
+    CHECK_EQUAL(pc_factor_u64(UINT64_MAX, factors, PC_MAX_PRIME_FACTORS_U64, &count), PC_OK);
+    CHECK_EQUAL(count, 7);
+    CHECK_EQUAL(factors[6].prime, 6700417);
+    CHECK_EQUAL(pc_factor_u64(UINT64_MAX, factors, 3, &count), PC_BUFFER_TOO_SMALL);
+    CHECK_EQUAL(count, 7);
+    CHECK_EQUAL(pc_factor_u64(1, NULL, 0, &count), PC_OK);
+    CHECK_EQUAL(count, 0);
+    CHECK_EQUAL(pc_factor_u64(0, factors, PC_MAX_PRIME_FACTORS_U64, &count), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_factor_u64(10, factors, PC_MAX_PRIME_FACTORS_U64, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_factor_u64(10, NULL, 2, &count), PC_INVALID_ARGUMENT);
+
+    /* Every n from 1 to 1,000 is visited once; together they hold 2,877 prime factors with multiplicity. */
+    memset(&state, 0, sizeof(state));
+    CHECK_EQUAL(pc_factor_range_u64(1, 1000, count_range_visits, &state), PC_OK);
+    CHECK_EQUAL(state.visited, 1000);
+    CHECK_EQUAL(state.last_n, 1000);
+    CHECK_EQUAL(state.exponent_total, 2877);
+    memset(&state, 0, sizeof(state));
+    state.stop_after = 5;
+    CHECK_EQUAL(pc_factor_range_u64(UINT64_MAX - 9, UINT64_MAX, count_range_visits, &state), PC_OK);
+    CHECK_EQUAL(state.visited, 5);
+    CHECK_EQUAL(state.last_n, UINT64_MAX - 5);
+    CHECK_EQUAL(pc_factor_range_u64(0, 10, count_range_visits, &state), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_factor_range_u64(11, 10, count_range_visits, &state), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_factor_range_u64(1, 10, NULL, &state), PC_INVALID_ARGUMENT);
+
+    CHECK_EQUAL(pc_prime_power_u64(64, &prime, &exponent), PC_OK);
+    CHECK_EQUAL(prime, 2);
+    CHECK_EQUAL(exponent, 6);
+    prime = UNTOUCHED;
+    CHECK_EQUAL(pc_prime_power_u64(36, &prime, &exponent), PC_NO_RESULT);
+    CHECK_EQUAL(prime, UNTOUCHED);
+    CHECK_EQUAL(pc_prime_power_u64(7, &prime, &exponent), PC_NO_RESULT);
+    CHECK_EQUAL(pc_prime_power_u64(64, NULL, &exponent), PC_INVALID_ARGUMENT);
+}
+
+static void test_modular_helpers(void) {
+    uint64_t result = UNTOUCHED;
+    uint64_t x = 0;
+    uint64_t y = 0;
+    uint64_t squares[4] = {0, 0, 0, 0};
+    uint64_t lower = 0;
+    uint64_t upper = 0;
+
+    CHECK_EQUAL(pc_smallest_nonresidue_u64(71, &result), PC_OK);
+    CHECK_EQUAL(result, 7);
+    CHECK_EQUAL(pc_smallest_nonresidue_u64(2, &result), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_smallest_nonresidue_u64(91, &result), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_smallest_nonresidue_u64(71, NULL), PC_INVALID_ARGUMENT);
+
+    CHECK_EQUAL(pc_sqrt_mod_prime_u64(2, 7, &result), PC_OK);
+    CHECK_EQUAL(result, 3);
+    result = UNTOUCHED;
+    CHECK_EQUAL(pc_sqrt_mod_prime_u64(3, 7, &result), PC_NO_RESULT);
+    CHECK_EQUAL(result, UNTOUCHED);
+    CHECK_EQUAL(pc_sqrt_mod_prime_u64(2, 9, &result), PC_INVALID_ARGUMENT);
+
+    /* 2^3 = 8 = 1 (mod 7), so 1 has the cube roots 1, 2, and 4. */
+    CHECK_EQUAL(pc_kth_root_mod_prime_u64(1, 3, 7, &result), PC_OK);
+    CHECK(result == 1 || result == 2 || result == 4);
+    CHECK_EQUAL(pc_kth_root_mod_prime_u64(3, 3, 7, &result), PC_NO_RESULT);
+    CHECK_EQUAL(pc_kth_root_mod_prime_u64(3, 0, 7, &result), PC_INVALID_ARGUMENT);
+
+    CHECK_EQUAL(pc_primitive_root_u64(41, &result), PC_OK);
+    CHECK_EQUAL(result, 6);
+    CHECK_EQUAL(pc_primitive_root_u64(42, &result), PC_INVALID_ARGUMENT);
+
+    CHECK_EQUAL(pc_two_squares_u64(65, &x, &y), PC_OK);
+    CHECK_EQUAL(x, 8);
+    CHECK_EQUAL(y, 1);
+    CHECK_EQUAL(pc_two_squares_u64(21, &x, &y), PC_NO_RESULT);
+    CHECK_EQUAL(pc_two_squares_u64(65, NULL, &y), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_four_squares_u64(7, squares), PC_OK);
+    CHECK_EQUAL(squares[0], 2);
+    CHECK_EQUAL(squares[1], 1);
+    CHECK_EQUAL(squares[2], 1);
+    CHECK_EQUAL(squares[3], 1);
+    CHECK_EQUAL(pc_four_squares_u64(7, NULL), PC_INVALID_ARGUMENT);
+
+    CHECK_EQUAL(pc_least_prime_in_progression_u64(1, 10, &result), PC_OK);
+    CHECK_EQUAL(result, 11);
+    CHECK_EQUAL(pc_next_prime_in_progression_u64(100, 1, 4, &result), PC_OK);
+    CHECK_EQUAL(result, 101);
+    CHECK_EQUAL(pc_next_prime_in_progression_u64(UINT64_MAX, 1, 4, &result), PC_NO_RESULT);
+    CHECK_EQUAL(pc_least_prime_in_progression_u64(2, 4, &result), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_least_prime_in_progression_u64(1, 0, &result), PC_INVALID_ARGUMENT);
+
+    CHECK_EQUAL(pc_prime_count_bounds_u64(100, &lower, &upper), PC_OK);
+    CHECK_EQUAL(lower, 25);
+    CHECK_EQUAL(upper, 25);
+    CHECK_EQUAL(pc_prime_count_bounds_u64(UINT64_MAX, &lower, &upper), PC_OK);
+    CHECK(lower <= PC_PRIMES_BELOW_2_TO_64 && PC_PRIMES_BELOW_2_TO_64 <= upper);
+    CHECK_EQUAL(pc_prime_count_bounds_u64(100, NULL, &upper), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_nth_prime_bounds_u64(25, &lower, &upper), PC_OK);
+    CHECK_EQUAL(lower, 97);
+    CHECK_EQUAL(upper, 97);
+    CHECK_EQUAL(pc_nth_prime_bounds_u64(0, &lower, &upper), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_nth_prime_bounds_u64(PC_PRIMES_BELOW_2_TO_64 + 1, &lower, &upper), PC_NUMBER_TOO_LARGE);
+}
+
 int main(void) {
     test_version();
     test_status_values();
@@ -783,6 +919,8 @@ int main(void) {
     test_decimal_errors();
     test_decimal_largest_numbers();
     test_decimal_threads();
+    test_factoring();
+    test_modular_helpers();
 
     if (failure_count != 0) {
         fprintf(stderr, "test-c-interface: %lu of %lu checks failed. Read the messages above to find the first one.\n",
