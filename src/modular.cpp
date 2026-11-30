@@ -495,26 +495,48 @@ std::optional<std::pair<std::uint64_t, std::uint64_t>> two_squares(std::uint64_t
 }
 
 std::array<std::uint64_t, 4> four_squares(std::uint64_t n) {
+    // ### Remove Forced Factors Of 4 ###
+    // A square leaves a remainder of 0, 1, or 4 when divided by 8, so four
+    // squares can add up to a multiple of 8 only when all four are even. Then
+    // the answer for n is twice the answer for n / 4, in the same order.
+    // Without this step, n = 7 * 4^k would make the searches below try about
+    // 2^k candidates for each one that can work.
+    std::uint64_t scale = 1;
+    while (n != 0 && n % 8 == 0) {
+        n /= 4;
+        scale *= 2;
+    }
+
+    // ### Search ###
     // The largest a whose remainder n - a^2 is a sum of three squares, then
     // the largest b whose remainder is a sum of two squares. Lagrange's
     // theorem guarantees an a, and the three-square theorem guarantees a b.
     // Taking the largest at each step also puts the four values in descending
     // order: a larger later value could swap places to give a larger earlier one.
     for (std::uint64_t a = detail::integer_square_root_of(n);; --a) {
-        const std::uint64_t after_a = n - a * a;
+        std::uint64_t after_a = n - a * a;
         if (!detail::is_sum_of_three_squares(after_a)) {
             continue;
+        }
+        // Three squares add up to a multiple of 4 only when all three are
+        // even, so the same reduction applies to what is left after a.
+        std::uint64_t inner_scale = 1;
+        while (after_a != 0 && after_a % 4 == 0) {
+            after_a /= 4;
+            inner_scale *= 2;
         }
         for (std::uint64_t b = detail::integer_square_root_of(after_a);; --b) {
             const std::optional<std::pair<std::uint64_t, std::uint64_t>> rest = two_squares(after_a - b * b);
             if (!rest) {
                 continue;
             }
-            const std::array<std::uint64_t, 4> result{a, b, rest->first, rest->second};
-            if (!(a >= b && b >= rest->first && rest->first >= rest->second)) {
+            const std::array<std::uint64_t, 4> result{a, b * inner_scale, rest->first * inner_scale,
+                                                      rest->second * inner_scale};
+            if (!(result[0] >= result[1] && result[1] >= result[2] && result[2] >= result[3])) {
                 detail::report_modular_defect();
             }
-            return result;
+            return std::array<std::uint64_t, 4>{result[0] * scale, result[1] * scale, result[2] * scale,
+                                                result[3] * scale};
         }
     }
 }

@@ -413,6 +413,27 @@ void check_sums_of_squares() {
     CHECK(power_of_two.has_value() && power_of_two->first == std::uint64_t{1} << 31 &&
           power_of_two->second == std::uint64_t{1} << 31);
     CHECK(!pc::two_squares(UINT64_MAX).has_value()); // 3 divides it once.
+
+    // Multiples of 8 force every root to be even, so the answer for 7 * 4^k
+    // is 2^(k - 1) times the answer {5, 1, 1, 1} for 28, which is not a
+    // multiple of 8. 7 itself gives {2, 1, 1, 1}. The largest k that fits
+    // took days before the library divided out the forced factors of 4.
+    std::uint64_t power_of_four = 1;
+    for (unsigned k = 0; k <= 30; ++k) {
+        const std::uint64_t root_scale = k == 0 ? 1 : std::uint64_t{1} << (k - 1);
+        const std::array<std::uint64_t, 4> expected =
+            k == 0 ? std::array<std::uint64_t, 4>{2, 1, 1, 1}
+                   : std::array<std::uint64_t, 4>{5 * root_scale, root_scale, root_scale, root_scale};
+        CHECK_AT(7 * power_of_four, pc::four_squares(7 * power_of_four) == expected);
+        power_of_four *= 4;
+    }
+    CHECK_AT(std::uint64_t{1} << 63, is_valid_four_squares(std::uint64_t{1} << 63, pc::four_squares(std::uint64_t{1} << 63)));
+    // After a = 2^32 - 1, the rest is 3 * 4^15, whose three squares must all
+    // be multiples of 2^15. The answer is {2^32 - 1, 2^15, 2^15, 2^15}.
+    const std::uint64_t large_root = 4294967295u;
+    const std::uint64_t power_of_four_rest = large_root * large_root + 3 * (std::uint64_t{1} << 30);
+    const std::array<std::uint64_t, 4> expected_rest{large_root, 32768, 32768, 32768};
+    CHECK_AT(power_of_four_rest, pc::four_squares(power_of_four_rest) == expected_rest);
     CHECK_AT(UINT64_MAX, is_valid_four_squares(UINT64_MAX, pc::four_squares(UINT64_MAX)));
 }
 
