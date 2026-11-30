@@ -134,7 +134,7 @@ shows how to call the new functions.
 | `BigInteger` arithmetic: `+`, `-`, `*`, `/`, `%`, `<<`, `>>`, and `divide` | Sums, differences, products, quotients with remainders, and shifts | This plan |
 | `gcd`, `inverse_modulo`, `integer_square_root`, `power_modulo` | The greatest common divisor, an inverse and a power modulo a number, and the integer square root | This plan |
 | `factor_with_bound(n, bound)` and `SmallPrimeProducts` | Every prime factor of n up to the bound, with its exponent, and the cofactor that is left | #12 |
-| `factor(n, options)` for a `BigInteger` | Parts of n, each with an exponent and a status: prime, probable prime, composite, or unknown | This plan |
+| `factor(n, options)` for a `BigInteger` | Parts of n, each with an exponent and a status: prime, composite, or unknown | This plan |
 | `find_factor_p_minus_1`, `find_factor_p_plus_1`, `find_factor_ecm` | One factor of n, or no value | #11 |
 | `factor_from_lambda_multiple(n, m)` | The prime factors of n, given a multiple m of lambda(n) | #11 |
 | `sqrt_mod_prime(a, p)` for a `BigInteger` | The smaller square root of a modulo a large prime p | #11 |
@@ -192,10 +192,12 @@ driver in more detail.
 - **Exact division.** Each prime that the tree finds is divided out with
   exact division, which also gives its exponent. This replaces the step of
   repeated squaring in Bernstein's method for smooth parts, which #12 cites.
-- **Four statuses.** The plan named three: prime, composite, and unknown. The
-  driver adds probable prime for a part that passes the base-2 test but is
-  larger than `maximum_proof_bits`, so the caller can limit the time spent on
-  proofs. Such a part is not proven prime.
+- **Statuses.** The three statuses are the plan's: prime, composite, and
+  unknown. A part that passes the base-2 test but is larger than
+  `maximum_proof_bits` gets the status unknown, so the caller can limit the
+  time spent on proofs without the library ever calling a part "probably
+  prime". Before that, such a part also gets the test to base 3, because
+  every composite Mersenne number 2^p - 1 passes the test to base 2.
 - **Cofactor kinds.** `CofactorKind::prime` exists for a cofactor below the
   square of the bound, but `factor_with_bound` cannot return it. With bounds
   up to 2^24, such a cofactor is below 2^64, so the library factors it

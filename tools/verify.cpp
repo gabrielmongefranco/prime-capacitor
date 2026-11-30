@@ -2551,11 +2551,12 @@ BuiltFactorization build_factoring_input(std::uint64_t seed, std::uint64_t index
 
 /// True when the answer of factor is correct for the parts that n was built
 /// from, and every built prime passes the independent Miller-Rabin test for
-/// bases 2, 3, and 5. A correct answer lists each built prime with its
-/// exponent, either alone with the status prime, or inside a part with the
-/// status composite that is the product of two or more built primes with the
-/// same exponent, because the search did not split it. complete is set to
-/// true when every part is prime.
+/// bases 2, 3, and 5. A correct answer lists each built prime p with its
+/// exponent k either alone, as p^k with the status prime, or inside a part
+/// with the status composite that the search did not split. Such a part,
+/// raised to its exponent e, holds p^k for each built prime it contains, so
+/// e divides k and p appears k / e times in the part. complete is set to true
+/// when every part is prime.
 bool factoring_matches(const BuiltFactorization& built, bool& complete) {
     Digits product{1};
     for (const auto& [prime, exponent] : built.parts) {
@@ -2582,30 +2583,34 @@ bool factoring_matches(const BuiltFactorization& built, bool& complete) {
         complete = complete && part.status == prime_capacitor::PartStatus::prime;
         Digits rest = digits_from_words(part.value.words());
         unsigned primes_inside = 0;
+        unsigned prime_factors_inside = 0;
         for (std::size_t index = 0; index < built.parts.size(); ++index) {
             const Digits prime_digits = digits_from_words(built.parts[index].first.words());
             if (used[index] || !remainder_of(rest, prime_digits).empty()) {
                 continue;
             }
-            if (built.parts[index].second != part.exponent) {
+            if (built.parts[index].second % part.exponent != 0) {
                 return false;
             }
             used[index] = true;
             ++primes_inside;
-            // The library divides, and the schoolbook product confirms the
-            // quotient.
-            const BigInteger library_quotient =
-                BigInteger::from_words(words_from_digits(rest)) / built.parts[index].first;
-            const Digits quotient = digits_from_words(library_quotient.words());
-            if (multiply_digits(quotient, prime_digits) != rest) {
-                return false;
+            for (unsigned copy = 0; copy < built.parts[index].second / part.exponent; ++copy) {
+                // The library divides, and the schoolbook product confirms
+                // the quotient.
+                const BigInteger library_quotient =
+                    BigInteger::from_words(words_from_digits(rest)) / built.parts[index].first;
+                const Digits quotient = digits_from_words(library_quotient.words());
+                if (multiply_digits(quotient, prime_digits) != rest) {
+                    return false;
+                }
+                rest = quotient;
+                ++prime_factors_inside;
             }
-            rest = quotient;
         }
         if (rest != Digits{1} || primes_inside == 0) {
             return false;
         }
-        if ((part.status == prime_capacitor::PartStatus::prime) != (primes_inside == 1)) {
+        if ((part.status == prime_capacitor::PartStatus::prime) != (prime_factors_inside == 1)) {
             return false;
         }
     }
@@ -2801,7 +2806,7 @@ void print_help() {
            "                arithmetic written separately from the library on 20,000 pairs\n"
            "                of up to 4,096 bits, and checks that factor for BigInteger\n"
            "                returns exactly the primes that each of 200 numbers was built\n"
-           "                from. It takes about 10 seconds on four threads.\n"
+           "                from. It takes under 10 seconds on four threads.\n"
            "\n"
            "Options:\n"
            "  --limit N     The limit for exhaustive and bounded, from 1 to 68,719,476,736.\n"

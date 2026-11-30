@@ -55,6 +55,7 @@ static_assert(maximum_search_digits == detail::gmp_ecm_schedule.back().factor_di
               "maximum_search_digits must be the last row of the curve table");
 static_assert(PC_DEFAULT_TRIAL_DIVISION_BOUND >= 2 && PC_DEFAULT_TRIAL_DIVISION_BOUND <= maximum_factor_bound,
               "the default trial division bound must be in range");
+static_assert(maximum_thread_count == 64, "update the thread count in the message of check_options");
 static_assert(PC_DEFAULT_MAXIMUM_PROOF_BITS <= maximum_big_integer_bits,
               "the default proof size must be in range");
 
@@ -88,8 +89,8 @@ void check_options(const FactorOptions& options) {
                                     "131,072 bits.");
     }
     if (options.thread_count > maximum_thread_count) {
-        throw std::invalid_argument("The thread count is above the largest the library accepts. Use a count "
-                                    "from 0 to maximum_thread_count.");
+        throw std::invalid_argument("The thread count is above 64, the largest the library accepts. Use a count "
+                                    "from 0 to 64, where 0 means one thread for each processor.");
     }
 }
 
@@ -201,6 +202,37 @@ void append_small_factors(std::vector<FactorPart>& out, const std::vector<PrimeF
     }
 }
 
+/// The strong probable-prime test of an odd n of at least 5 to one base. A
+/// false answer proves n composite.
+bool passes_strong_test(const BigInteger& n, std::uint64_t base) {
+    const BigInteger n_minus_1 = n - 1;
+    // n - 1 = d * 2^twos with d odd. n - 1 is not zero, so a word is nonzero.
+    std::size_t twos = 0;
+    for (const std::uint64_t word : n_minus_1.words()) {
+        if (word != 0) {
+            for (std::uint64_t rest = word; (rest & 1u) == 0; rest >>= 1) {
+                ++twos;
+            }
+            break;
+        }
+        twos += 64;
+    }
+    BigInteger x = power_modulo(BigInteger(base), n_minus_1.shifted_right(twos), n);
+    if (x == one || x == n_minus_1) {
+        return true;
+    }
+    for (std::size_t step = 1; step < twos; ++step) {
+        x = x * x % n;
+        if (x == n_minus_1) {
+            return true;
+        }
+        if (x == one) {
+            return false;
+        }
+    }
+    return false;
+}
+
 /// Settles one part, or replaces it with smaller parts. Returns the parts
 /// that take its place; a settled part comes back alone with its status.
 std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options) {
@@ -239,11 +271,15 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
     }
     if (detail::passes_strong_test_to_base_2(part.value.words())) {
         if (bits > options.maximum_proof_bits) {
-            part.status = PartStatus::probable_prime;
-            part.settled = true;
-            return {std::move(part)};
-        }
-        if (is_prime(part.value, Mode::standard, options.thread_count)) {
+            // Every composite 2^p - 1 passes the test to base 2, so base 3
+            // gets a chance to show such a part composite before it is left
+            // unproven and unsearched.
+            if (passes_strong_test(part.value, 3)) {
+                part.status = PartStatus::unknown;
+                part.settled = true;
+                return {std::move(part)};
+            }
+        } else if (is_prime(part.value, Mode::standard, options.thread_count)) {
             part.status = PartStatus::prime;
             part.settled = true;
             return {std::move(part)};
@@ -368,6 +404,30 @@ std::vector<FactorPart> factor_from_lambda_multiple(const BigInteger& n, const B
     }
     std::sort(result.begin(), result.end(),
               [](const FactorPart& a, const FactorPart& b) { return a.value < b.value; });
+
+    // Miller's method tests m only on the parts it has to split, so a wrong m
+    // can pass, for example when n is below 2^64 or a power of 2. With the
+    // factorization known, lambda(n) is exact: the least common multiple of
+    // (p - 1) * p^(k - 1) over the odd prime powers p^k, and of 1, 2, or
+    // 2^(k - 2) for 2, 4, or 2^k with k of at least 3.
+    BigInteger lambda = one;
+    for (const FactorPart& part : result) {
+        BigInteger part_lambda;
+        if (part.value == BigInteger(2)) {
+            part_lambda = part.exponent < 3 ? BigInteger(part.exponent == 1 ? 1 : 2)
+                                            : BigInteger::power_of_two(part.exponent - 2);
+        } else {
+            part_lambda = part.value - 1;
+            for (unsigned step = 1; step < part.exponent; ++step) {
+                part_lambda = part_lambda * part.value;
+            }
+        }
+        lambda = lambda / gcd(lambda, part_lambda) * part_lambda;
+    }
+    if (!(m % lambda).is_zero()) {
+        throw std::invalid_argument("m is not a multiple of lambda(n), so it cannot come from this n. Check that m "
+                                    "was computed for the same n, for example as e * d - 1 from one RSA key.");
+    }
     return result;
 }
 

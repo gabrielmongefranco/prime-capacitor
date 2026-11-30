@@ -1425,9 +1425,11 @@ void run_large_factoring_section(bool quick) {
     // ### Describe The Rows ###
 
     std::cout << "\nArithmetic and factoring of large numbers\n";
-    std::cout << "Each row gives the time per call on random odd inputs. Result is the bit length of the\n"
-                 "answer for the arithmetic rows, and the number of parts or of factors found for the\n"
-                 "factoring rows.\n\n";
+    std::cout << "Each row gives the time per call. The arithmetic rows and factor_with_bound use random\n"
+                 "odd inputs, the curve row a product of two random 256-bit primes, and the factor rows\n"
+                 "the numbers named. Result is the bit length of the answer for the arithmetic rows, the\n"
+                 "number of factors or parts found for factor_with_bound and factor, 1 if the curve found\n"
+                 "a factor and 0 if not, and 1 once the SmallPrimeProducts tree is built.\n\n";
     print_count_table_header();
 
     // ### Time The Arithmetic ###

@@ -786,7 +786,10 @@ static int count_range_visits(uint64_t n, const pc_prime_factor *factors, size_t
     return state->stop_after != 0 && state->visited >= state->stop_after;
 }
 
-/* Collects the parts of a large factorization as text such as "3^5 193707721^1". */
+/*
+ * Collects the parts of a large factorization as text such as
+ * "3^5 193707721^1", with c after a composite part and u after an unknown one.
+ */
 struct part_visit_state {
     char text[512];
     size_t parts;
@@ -802,8 +805,8 @@ static int collect_parts(const char *digits, size_t digit_count, uint32_t expone
     ++state->parts;
     state->lengths_match = state->lengths_match && strlen(digits) == digit_count;
     state->statuses_prime = state->statuses_prime && status == PC_PART_PRIME;
-    snprintf(state->text + used, sizeof state->text - used, "%s%s^%" PRIu32, used == 0 ? "" : " ", digits,
-             exponent);
+    snprintf(state->text + used, sizeof state->text - used, "%s%s^%" PRIu32 "%s", used == 0 ? "" : " ", digits,
+             exponent, status == PC_PART_COMPOSITE ? "c" : (status == PC_PART_UNKNOWN ? "u" : ""));
     return state->stop_after != 0 && state->parts >= state->stop_after;
 }
 
@@ -841,8 +844,16 @@ static void test_large_factoring(void) {
     options.search_digits = 0;
     reset_parts(&state, 0);
     CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 128, &options, collect_parts, &state), PC_OK);
-    CHECK_TEXT(state.text, "3^5 147573952589676412927^1");
+    CHECK_TEXT(state.text, "3^5 147573952589676412927^1c");
     CHECK(!state.statuses_prime);
+
+    /* 2^127 - 1 is prime, but above a proof size of 64 bits it is unknown. */
+    pc_factor_options_default(&options);
+    options.maximum_proof_bits = 64;
+    reset_parts(&state, 0);
+    CHECK_EQUAL(pc_factor_decimal("170141183460469231731687303715884105727", 39, 128, &options, collect_parts, &state),
+                PC_OK);
+    CHECK_TEXT(state.text, "170141183460469231731687303715884105727^1u");
 
     reset_parts(&state, 0);
     CHECK_EQUAL(pc_factor_decimal("1", 1, 8, NULL, collect_parts, &state), PC_OK);

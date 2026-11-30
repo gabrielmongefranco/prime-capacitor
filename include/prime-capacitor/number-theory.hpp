@@ -4,10 +4,12 @@ number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
 Last Modified: 2026-11-30
-Summary: C++17 interface for factoring 64-bit integers, for removing the
-         small prime factors of large integers, and for exact helpers
-         modulo a prime: square and k-th roots, primitive roots, sums of
-         squares, primes in a progression, and proven prime count bounds.
+Summary: C++17 interface for factoring 64-bit and large integers, for
+         removing the small prime factors of large integers, for finding one
+         factor with the p - 1, p + 1, and elliptic curve methods, for
+         Miller's method, and for exact helpers modulo a prime: square and
+         k-th roots, primitive roots, sums of squares, primes in a
+         progression, and proven prime count bounds.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -249,16 +251,15 @@ private:
 enum class PartStatus {
     /// The part is proven prime.
     prime = PC_PART_PRIME,
-    /// The part passed the strong probable-prime test to base 2 but is larger
-    /// than FactorOptions::maximum_proof_bits, so it was not proven prime.
-    /// No composite number is known to pass that test and still be reported
-    /// here, but it is not a proof. Pass the part to is_prime for an exact
-    /// answer.
-    probable_prime = PC_PART_PROBABLE_PRIME,
     /// The part is proven composite, but the search did not split it.
     composite = PC_PART_COMPOSITE,
-    /// The part has more than maximum_tested_cofactor_bits bits, so it was
-    /// neither tested nor searched. It can be prime or composite.
+    /// The part was neither proven prime nor proven composite, so it can be
+    /// either. This happens when the part has more than
+    /// maximum_tested_cofactor_bits bits, so it was not tested, or when it
+    /// passed the strong probable-prime tests to bases 2 and 3 but has more
+    /// than FactorOptions::maximum_proof_bits bits, so it was not proven
+    /// prime. Some composite numbers pass both tests. Pass the part to
+    /// is_prime for an exact answer. An unknown part is not searched.
     unknown = PC_PART_UNKNOWN
 };
 
@@ -292,8 +293,8 @@ struct FactorOptions {
     unsigned search_digits = PC_DEFAULT_SEARCH_DIGITS;
 
     /// The largest part, in bits, that is proven prime with is_prime. A part
-    /// that passes the base-2 test and is larger than this is reported as
-    /// PartStatus::probable_prime. From 0 to maximum_big_integer_bits. The
+    /// that passes the base-2 and base-3 tests and is larger than this is
+    /// reported as PartStatus::unknown. From 0 to maximum_big_integer_bits. The
     /// default is 1,024 bits, for which a proof takes about 2 seconds on one
     /// core with the AVX-512 IFMA instructions and about 10 seconds without
     /// them. The proof time grows quickly with the size; see is_prime.
@@ -321,7 +322,9 @@ struct FactorOptions {
 ///    has at most maximum_big_integer_bits bits, then tested. A part below 2^64 is factored completely. A part of at most
 ///    maximum_tested_cofactor_bits bits gets the strong probable-prime test to
 ///    base 2; one that passes and is at most options.maximum_proof_bits is
-///    proven prime or composite with is_prime.
+///    proven prime or composite with is_prime. A larger one that passes also
+///    gets the test to base 3, which every composite Mersenne number 2^p - 1
+///    fails although it passes the test to base 2.
 /// 4. A part proven composite is searched for a factor with Pollard's p - 1
 ///    method, Williams' p + 1 method, and the elliptic curve method (ECM),
 ///    with the bounds and curve counts that the GMP-ECM program advises for
@@ -416,8 +419,9 @@ PRIME_CAPACITOR_API std::optional<BigInteger> find_factor_ecm(const BigInteger& 
 /// 22,000 for a 512-bit part.
 ///
 /// Throws std::invalid_argument when n or m is 0, or when m is not a
-/// multiple of lambda(n), which the method finds when a base a has
-/// a^m != 1 (mod n). Throws std::bad_alloc when memory runs out, and
+/// multiple of lambda(n). The method finds most wrong m values when a base a
+/// has a^m != 1 (mod n), and the library checks every answer by computing
+/// lambda(n) exactly from the factorization. Throws std::bad_alloc when memory runs out, and
 /// InternalError only if the library detects a defect in itself.
 PRIME_CAPACITOR_API std::vector<FactorPart> factor_from_lambda_multiple(const BigInteger& n, const BigInteger& m);
 

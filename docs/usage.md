@@ -153,10 +153,9 @@ int main() {
 | `previous_prime(n)` | The largest prime less than n | When n is 2 or less. |
 
 Every answer is exact. These operations never return "probably prime". The
-factoring of large numbers can label a part as a probable prime when you limit
-the size of its proofs, as the section on
-[factoring large numbers](#full-factoring-with-statuses) explains, and that
-label is never given as a proof.
+factoring of large numbers labels a part it could not prove either way as
+unknown, as the section on
+[factoring large numbers](#full-factoring-with-statuses) explains.
 
 ### Strict mode
 
@@ -565,9 +564,8 @@ const std::vector<FactorPart> parts = prime_capacitor::factor(m67, options);
 | Status | Meaning |
 |---|---|
 | `PartStatus::prime` | The part is proven prime. |
-| `PartStatus::probable_prime` | The part passed the strong probable-prime test to base 2, but it is larger than `maximum_proof_bits`, so it was not proven. Pass it to `is_prime` for an exact answer. |
 | `PartStatus::composite` | The part is proven composite, but the search did not split it. |
-| `PartStatus::unknown` | The part has more than 8,192 bits, so it was neither tested nor searched. It can be prime or composite. |
+| `PartStatus::unknown` | The part was not proven prime or composite, so it can be either. Either it has more than 8,192 bits and was not tested, or it passed the tests to bases 2 and 3 but is larger than `maximum_proof_bits` and was not proven. It is not searched. Pass it to `is_prime` for an exact answer. |
 
 Only the `prime` and `composite` statuses are proven. `FactorOptions` sets how
 much work `factor` does.
@@ -803,8 +801,8 @@ int main(void) {
 ```
 
 The program prints `3^5 prime`, `193707721^1 prime`, and `761838257287^1 prime`.
-The status is one of `PC_PART_PRIME`, `PC_PART_PROBABLE_PRIME`,
-`PC_PART_COMPOSITE`, and `PC_PART_UNKNOWN`, with the meanings in the
+The status is one of `PC_PART_PRIME`, `PC_PART_COMPOSITE`, and
+`PC_PART_UNKNOWN`, with the meanings in the
 [C++ section](#full-factoring-with-statuses). Your function is called only after
 the whole factorization is done, and the digits stay valid only during the
 call.

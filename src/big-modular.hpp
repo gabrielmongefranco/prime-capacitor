@@ -55,7 +55,7 @@ namespace prime_capacitor::detail {
 /// hypothesis holds, that every proper subgroup of the units modulo n misses
 /// a positive whole number below 2 * ln(n)^2. Some prime at or below the
 /// bound is then also outside the subgroup, since the subgroup holds every
-/// product of its members. docs/architecture.md describes the proof of the
+/// product of its members. docs/roadmap.md describes the proof of the
 /// hypothesis that removed the condition.
 ///
 /// The product is split at one billion so that nothing overflows: the result

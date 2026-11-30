@@ -90,8 +90,8 @@ messages, help, and documentation. For example, "participant", not "subject" or
 - **bounded factoring:** finding every prime factor up to a bound with
   `factor_with_bound` or `SmallPrimeProducts`. What is left is the cofactor.
 - **part:** one entry in the answer of `factor` for a large number: a value, its
-  exponent, and its status, which is prime, probable prime, composite, or
-  unknown. Only prime and composite are proven.
+  exponent, and its status, which is prime, composite, or unknown. Only prime
+  and composite are proven.
 - **factor search:** the p - 1, p + 1, and elliptic curve methods that `factor` runs
   on a composite part. It finds factors with high odds, not certainty.
 - **Mersenne number:** a number 2^p - 1. The library proves it prime or composite

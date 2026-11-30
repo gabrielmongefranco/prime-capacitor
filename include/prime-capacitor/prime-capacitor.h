@@ -6,8 +6,9 @@ Created: 2026-11-28
 Last Modified: 2026-11-30
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
-         131,072 bits, the optional larger prime table, prime counts, and
-         factoring and helpers modulo a prime for 64-bit integers.
+         131,072 bits, the optional larger prime table, prime counts,
+         factoring and helpers modulo a prime for 64-bit integers, and
+         factoring of decimal numbers of up to 2,097,152 bits.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -382,10 +383,9 @@ PRIME_CAPACITOR_API pc_status pc_prime_power_u64(uint64_t n, uint64_t *prime, ui
 
 /* What is known about one part of a large factorization. */
 typedef enum pc_part_status {
-    PC_PART_PRIME = 0,          /* Proven prime. */
-    PC_PART_PROBABLE_PRIME = 1, /* Passed the base-2 test, but too large for the proof that was asked for. */
-    PC_PART_COMPOSITE = 2,      /* Proven composite, but not split. */
-    PC_PART_UNKNOWN = 3         /* Too large to test; it can be prime or composite. */
+    PC_PART_PRIME = 0,     /* Proven prime. */
+    PC_PART_COMPOSITE = 1, /* Proven composite, but not split. */
+    PC_PART_UNKNOWN = 2    /* Not proven either way: too large to test or to prove. */
 } pc_part_status;
 
 /* The defaults and limits of pc_factor_options. */

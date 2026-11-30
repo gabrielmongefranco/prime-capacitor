@@ -126,8 +126,7 @@ bool is_valid_answer(const BigInteger& n, const std::vector<FactorPart>& parts) 
 }
 
 /// The answer as text such as "3^5 193707721^1", with a letter after each
-/// part for a status other than prime: p for probable prime, c for
-/// composite, and u for unknown.
+/// part for a status other than prime: c for composite and u for unknown.
 std::string answer_text(const std::vector<FactorPart>& parts) {
     std::string text;
     for (const FactorPart& part : parts) {
@@ -135,9 +134,7 @@ std::string answer_text(const std::vector<FactorPart>& parts) {
             text += ' ';
         }
         text += part.value.to_decimal() + '^' + std::to_string(part.exponent);
-        if (part.status == PartStatus::probable_prime) {
-            text += 'p';
-        } else if (part.status == PartStatus::composite) {
+        if (part.status == PartStatus::composite) {
             text += 'c';
         } else if (part.status == PartStatus::unknown) {
             text += 'u';
@@ -229,15 +226,24 @@ void check_statuses() {
     CHECK_EQUAL(answer_text(prime_capacitor::factor(m67 * 5, no_search)),
                 std::string("5^1 147573952589676412927^1c"));
 
-    // 2^521 - 1 is prime. Above the proof size it is only a probable prime.
+    // 2^521 - 1 is prime. Above the proof size it is unknown.
     const BigInteger m521 = mersenne(521);
     FactorOptions small_proofs;
     small_proofs.maximum_proof_bits = 256;
-    const std::vector<FactorPart> probable = prime_capacitor::factor(m521, small_proofs);
-    CHECK_EQUAL(probable.size(), std::size_t{1});
-    CHECK(probable.size() == 1 && probable[0].value == m521 && probable[0].status == PartStatus::probable_prime);
+    const std::vector<FactorPart> unproven = prime_capacitor::factor(m521, small_proofs);
+    CHECK_EQUAL(unproven.size(), std::size_t{1});
+    CHECK(unproven.size() == 1 && unproven[0].value == m521 && unproven[0].status == PartStatus::unknown);
     const std::vector<FactorPart> proven = prime_capacitor::factor(m521);
     CHECK(proven.size() == 1 && proven[0].status == PartStatus::prime);
+
+    // 2^1277 - 1 is composite with no known factor. It passes the base-2 test,
+    // like every composite 2^p - 1, but the base-3 test shows it composite.
+    FactorOptions no_search_small_proofs = no_search;
+    no_search_small_proofs.maximum_proof_bits = 256;
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(mersenne(1277), no_search_small_proofs)),
+                mersenne(1277).to_decimal() + "^1c");
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(mersenne(1277), no_search)),
+                mersenne(1277).to_decimal() + "^1c");
 
     // 2^9689 - 1 is prime, but it has more than maximum_tested_cofactor_bits
     // bits, so it is neither tested nor searched.
@@ -262,7 +268,9 @@ void check_built_numbers() {
         BigInteger n = random_prime(random, static_cast<std::size_t>(96 + random.next_below(160)));
         const std::size_t small_count = static_cast<std::size_t>(1 + random.next_below(3));
         for (std::size_t index = 0; index < small_count; ++index) {
-            n = n * power(random_prime(random, static_cast<std::size_t>(30 + random.next_below(11))), 1 + static_cast<unsigned>(random.next_below(2)));
+            // Drawn in two statements so every compiler builds the same input.
+            const BigInteger prime = random_prime(random, static_cast<std::size_t>(30 + random.next_below(11)));
+            n = n * power(prime, 1 + static_cast<unsigned>(random.next_below(2)));
         }
         const std::vector<FactorPart> parts = prime_capacitor::factor(n);
         CHECK_AT(n, is_valid_answer(n, parts));
@@ -328,6 +336,30 @@ void check_lambda_multiple() {
         CHECK_EQUAL_AT(n, exception_thrown_by([&n] { prime_capacitor::factor_from_lambda_multiple(n, one); }),
                        std::string("std::invalid_argument"));
     }
+    // 81 * (2^89 - 1): 2^89 - 2 holds 3 once, so 6 * (2^89 - 2) holds 3 only
+    // twice, while lambda(81) = 54 needs it three times. Every base passes on
+    // the large prime, so only the exact check of lambda(n) can see it.
+    const BigInteger m89 = mersenne(89);
+    CHECK_EQUAL(exception_thrown_by([&m89] {
+                    prime_capacitor::factor_from_lambda_multiple(m89 * 81, (m89 - 1) * 6);
+                }),
+                std::string("std::invalid_argument"));
+    CHECK_EQUAL(answer_text(prime_capacitor::factor_from_lambda_multiple(m89 * 81, (m89 - 1) * 54)),
+                "3^4 " + m89.to_decimal() + "^1");
+    // Wrong multiples that Miller's method itself never tests: n below 2^64,
+    // and a power of 2, where lambda(2^100) is 2^98.
+    CHECK_EQUAL(exception_thrown_by([] { prime_capacitor::factor_from_lambda_multiple(BigInteger(15), one); }),
+                std::string("std::invalid_argument"));
+    CHECK_EQUAL(answer_text(prime_capacitor::factor_from_lambda_multiple(BigInteger(15), BigInteger(4))),
+                std::string("3^1 5^1"));
+    CHECK_EQUAL(exception_thrown_by([] {
+                    prime_capacitor::factor_from_lambda_multiple(BigInteger::power_of_two(100),
+                                                                 BigInteger::power_of_two(97));
+                }),
+                std::string("std::invalid_argument"));
+    CHECK_EQUAL(answer_text(prime_capacitor::factor_from_lambda_multiple(BigInteger::power_of_two(100),
+                                                                         BigInteger::power_of_two(98))),
+                std::string("2^100"));
 }
 
 void check_large_prime_helpers() {

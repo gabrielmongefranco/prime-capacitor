@@ -446,7 +446,9 @@ Inside `factor`, three smaller limits keep the time bounded:
   modular squaring per bit, so its time grows with the cube of the length:
   about 0.1 seconds at 8,192 bits and 6 seconds at 32,768 bits.
 - A part above `maximum_proof_bits`, 1,024 by default, that passes the base-2
-  test is not proven, and gets the status probable prime.
+  test is also given the test to base 3, which every composite Mersenne number
+  2^p - 1 fails. One that passes both is not proven, and gets the status
+  unknown.
 
 #### Arithmetic
 
@@ -535,7 +537,9 @@ flowchart TD
     I -- yes --> J[Status unknown]
     I -- no --> K{Passes the base-2 test?}
     K -- yes --> L{At most maximum_proof_bits?}
-    L -- no --> M[Status probable prime]
+    L -- no --> M{Passes the base-3 test?}
+    M -- yes --> J
+    M -- no --> P
     L -- yes --> N{is_prime?}
     N -- yes --> O[Status prime]
     N -- no --> P[Search: p - 1, p + 1, ECM]
@@ -556,8 +560,9 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
    131,072 bits, and its exponent is multiplied.
 4. A part of more than 8,192 bits gets the status unknown.
 5. A part that passes the strong probable-prime test to base 2 and is larger
-   than `maximum_proof_bits` gets the status probable prime. One that is not
-   larger is proven prime or composite with "is prime".
+   than `maximum_proof_bits` is also tested to base 3. If it passes, it gets
+   the status unknown; if it fails, it is composite and goes to step 6. A part
+   that is not larger is proven prime or composite with "is prime".
 6. A composite part is searched, following the GMP-ECM README for factors of
    `search_digits` digits: the p - 1 method once with 10 times B1, the p + 1
    method three times with 5 times B1, and then the curves of each row of
@@ -618,7 +623,7 @@ The library never divides a 128-bit number.
 | Search limit of 1,550 | Both searches below 2^64 | An exhaustive search by others for prime gaps below 2^64 |
 | Prime counts and the n-th prime | All three counting functions | Exact counting and sieving. The proven limit on the error of li(x) affects only where the search for the n-th prime starts. |
 | Factors of large numbers, and parts with the status composite | `factor_with_bound`, `factor` for a `BigInteger`, and the factor-finding methods | Elementary arithmetic. Each factor is checked by division or by multiplying the parts back to n, and a failed base-2 test is a proof that a part is composite. |
-| Parts with the status prime | `factor` for a `BigInteger` | The 64-bit `factor`, or "is prime" with the evidence in the rows above. A part with the status probable prime or unknown has no proof. |
+| Parts with the status prime | `factor` for a `BigInteger` | The 64-bit `factor`, or "is prime" with the evidence in the rows above. A part with the status unknown has no proof. |
 | Prime powers from Miller's method | `factor_from_lambda_multiple` | Bach's theorem and the 2026 proof of the generalized Riemann hypothesis |
 | End of a large-number search | Searches above 2^64 | A prime always exists above any number. The 2019 bound by Carneiro, Milinovich, and Soundararajan, which no longer needs the Riemann hypothesis, says how far away it can be. |
 
