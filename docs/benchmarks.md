@@ -12,8 +12,9 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 This page gives the time the library takes to find and prove primes, by the size
-of the number, to count primes, and to factor 64-bit numbers. It also relates those
-times to the prime sizes used by RSA keys. It is for anyone who wants to know what
+of the number, to count primes, to factor 64-bit numbers, and to do arithmetic on
+and factor large numbers. It also relates those times to the prime sizes used by
+RSA keys. It is for anyone who wants to know what
 the library costs before using it.
 
 All times are per call. They were measured on 2026-11-29 on a shared cloud
@@ -188,19 +189,20 @@ counts up to 10^12: a shorter block means a faster query and a longer list.
 
 RSA keys are built from two secret primes, each half the size of the key. The
 table shows how long this library takes to prove one such prime. The library
-factors only 64-bit numbers, so it cannot factor a key of any of these sizes.
+finds factors of up to about 20 digits by default, while each prime of these
+keys has 155 digits or more, so it cannot factor a key of any of these sizes.
 
 | RSA key size | Size of each prime | Prove one prime | Find the next prime | Factor the key |
 |---|---:|---:|---:|---|
-| 1,024 bits | 512 bits | 98 ms | 100 ms | Not available |
-| 2,048 bits | 1,024 bits | 2.0 s | 1.8 s | Not available |
-| 3,072 bits | 1,536 bits | 12 s ⁶ | 11 s ⁶ | Not available |
-| 4,096 bits | 2,048 bits | 44 s ⁷ | 42 s ⁷ | Not available |
+| 1,024 bits | 512 bits | 98 ms | 100 ms | Not possible |
+| 2,048 bits | 1,024 bits | 2.0 s | 1.8 s | Not possible |
+| 3,072 bits | 1,536 bits | 12 s ⁶ | 11 s ⁶ | Not possible |
+| 4,096 bits | 2,048 bits | 44 s ⁷ | 42 s ⁷ | Not possible |
 
 ⁶ Measured on one core with a separate timing program: the proof of
 2^1536 - 3453, the largest prime below 2^1536, as the best of 3 calls, and one
 search for the next prime from 2^1536. With 4 threads, the proof took 3.1
-seconds. The library accepts numbers of up to 131,072 bits, but `from_decimal`
+seconds. "Is prime" accepts numbers of up to 131,072 bits, but `from_decimal`
 stops at 1,024 bits unless the caller raises the limit.
 
 ⁷ Measured on one core with a separate timing program: the proof of
@@ -208,8 +210,11 @@ stops at 1,024 bits unless the caller raises the limit.
 2^2048. With 4 threads, the proof took 11 seconds. Without IFMA, the proof took
 3.7 minutes on one core and 57 seconds with 4 threads.
 
-- The library factors 64-bit numbers only, far below the size of any RSA key, so
-  it does not make RSA keys easier to break.
+- The search in `factor` for large numbers is set up for factors of about 20
+  digits by default, and of at most 65 digits. A key whose two primes have
+  similar size and more than about 50 digits each needs the general number
+  field sieve, which this library does not have. The library does not make RSA
+  keys that were generated correctly easier to break.
 - Issues [#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) and
   [#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11) found no
   factoring shortcut for a 2,048-bit RSA key. The
@@ -217,7 +222,7 @@ stops at 1,024 bits unless the caller raises the limit.
 - The code does not run in constant time. Do not use it on secret values, such as
   the primes of a real key.
 
-### Factoring
+### Factoring 64-bit numbers
 
 These rows were measured on 2026-11-30 on the same computer, as the best of 3
 passes. Each random input has exactly the number of bits in its column. Each
@@ -234,6 +239,36 @@ method needs about as many steps as the square root of the smaller prime. The
 benchmark program also times `factor` against `factor_range` on the same numbers,
 and the helpers modulo a prime. The [usage page](usage.md#factoring-and-helpers)
 lists those times.
+
+### Arithmetic and factoring of large numbers
+
+These rows come from the benchmark program, measured on 2026-11-30 on the same
+computer with GCC 13.3. The arithmetic rows use random odd inputs and are the
+average of 200 calls. The other rows are the average of 5 or 20 calls, and the
+last two rows time one call.
+
+| Operation | Time per call | Result |
+|---|---:|---|
+| Product, 4,096 by 4,096 bits | 1.7 µs | 8,191 bits |
+| Quotient, 8,192 by 4,096 bits | 5.5 µs | 4,096 bits |
+| `gcd`, 4,096 and 2,048 bits | 31 µs | The greatest common divisor is 1 |
+| `integer_square_root`, 8,192 bits | 23 µs | 4,096 bits |
+| `factor_with_bound`, random 1,024 bits, bound 2^20 | 3.6 ms | 4 distinct primes found |
+| Building a `SmallPrimeProducts` for the bound 2^20 | 13 ms | |
+| `find_factor_ecm`, one curve, B1 11,000 and B2 1,900,000, product of two 256-bit primes | 30 ms | No factor, as expected |
+| `factor`, 2^256 - 1 | 0.37 s | 11 prime parts |
+| `factor`, 2^128 + 1 | 0.34 s | 2 prime parts |
+
+- The ECM row uses the bounds that GMP-ECM gives for factors of 20 digits. A
+  number with no factor that the search can find costs the whole search. On
+  one core, `factor` with the default 20 digits took about 0.5 seconds for
+  such a part of 256 bits, 2 seconds at 512 bits, 3 seconds at 1,024 bits, 24
+  seconds at 2,048 bits, and 40 seconds at 4,096 bits. With 25 digits it took
+  about 10 times as long. These times come from separate runs, not from the
+  benchmark program.
+- 2^128 + 1 is the Fermat number F7, which is 59,649,589,127,497,217 times
+  5,704,689,200,685,129,054,721. 2^256 - 1 is the product of the Fermat
+  numbers F0 to F7.
 
 ### Conclusion
 

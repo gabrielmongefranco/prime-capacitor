@@ -27,13 +27,18 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Primality tests | `src/primality-tests.cpp`, `src/primality-tests.hpp` | The fixed-base test and the bounded-base test |
 | Arithmetic | `src/montgomery.hpp`, `src/bit-operations.hpp` | Multiplication modulo n and the 128-bit product |
 | Small tables | `src/small-tables.hpp` | The primes below 4,096, the trial division constants, and the bitmap layout |
-| Large numbers | `include/prime-capacitor/big-integer.hpp`, `src/big-integer.cpp` | The `BigInteger` class: reading and writing decimal text, and simple arithmetic |
+| Large numbers | `include/prime-capacitor/big-integer.hpp`, `src/big-integer.cpp` | The `BigInteger` class: reading and writing decimal text, and its public arithmetic |
+| Large-number arithmetic | `src/big-number-arithmetic.cpp`, `src/big-number-arithmetic.hpp` | Arithmetic on vectors of words: schoolbook and Karatsuba products, division, greatest common divisors, inverses, roots, and powers modulo a number |
 | Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above, the arithmetic on arrays of words, and the checks of the processor features |
 | IFMA arithmetic | `src/ifma-arithmetic.cpp`, `src/ifma-arithmetic.hpp` | Montgomery arithmetic that uses the AVX-512 IFMA instructions to test 8 bases at once, and the choice between it and the 64-bit arithmetic |
 | Special forms | `src/special-forms.cpp`, `src/special-forms.hpp` | The Lucas-Lehmer test for Mersenne numbers and Proth's theorem for Proth numbers |
 | Prime counts | `src/prime-count.cpp` | The count of primes up to x, the count in a range, the n-th prime, and the proven bounds on both |
-| Factoring | `include/prime-capacitor/number-theory.hpp`, `src/factor.cpp`, `src/factor.hpp` | Factoring of 64-bit numbers, one at a time and over a range, and the test for prime powers |
+| Factoring | `include/prime-capacitor/number-theory.hpp`, `src/factor.cpp`, `src/factor.hpp` | Factoring of 64-bit numbers, one at a time and over a range, and the test for prime powers. The header also declares the functions for large numbers below. |
 | Helpers modulo a prime | `src/modular.cpp`, `src/modular-arithmetic.hpp` | Square and k-th roots, primitive roots, sums of squares, and primes in a progression |
+| Bounded factoring | `src/big-factor.cpp`, `src/big-factor.hpp` | The tree of prime products, trial division of large numbers, and the test of the cofactor |
+| Factor finding | `src/factor-finding.cpp`, `src/factor-finding.hpp` | Pollard's p - 1 method, Williams' p + 1 method, the elliptic curve method, and the table of ECM bounds from GMP-ECM |
+| Helpers for large numbers | `src/big-modular.cpp`, `src/big-modular.hpp` | Perfect powers, square roots modulo a prime, two squares, Miller's method, and Bach's bound |
+| Factoring large numbers | `src/big-number-theory.cpp` | The factoring driver, and the public forms of the methods and helpers for large numbers |
 
 ### Path of an input
 
@@ -161,9 +166,12 @@ primes up to 1,967.
 
 ### Large numbers
 
-Numbers of up to 131,072 bits are stored as arrays of 64-bit words, lowest word
-first. Numbers below 2^64 go to the 64-bit code, so only numbers of 2^64 and
-above use the steps below.
+Large numbers are stored as arrays of 64-bit words, lowest word first. "Is
+prime" and the two searches accept numbers of up to 131,072 bits, while a
+`BigInteger` can hold up to 2,097,152 bits for arithmetic and factoring, as
+the section on [factoring large numbers](#factoring-large-numbers) explains.
+Numbers below 2^64 go to the 64-bit code, so only numbers of 2^64 and above
+use the steps below.
 
 1. An even number is composite.
 2. Trial division by the odd primes below 1,024 rejects many composite numbers.
@@ -400,6 +408,191 @@ Every answer is checked against its definition before the function returns it.
 The [implementation plan](implementation-plan.md#proven-limits-on-the-searches)
 describes the proven limits on the searches.
 
+### Factoring large numbers
+
+The functions for factoring large numbers are built in layers. Each layer uses
+only the ones below it.
+
+1. **Word arithmetic** in `src/big-number-arithmetic.cpp` works on vectors of
+   64-bit words, lowest word first.
+2. **`BigInteger`** in `src/big-integer.cpp` wraps that arithmetic, checks the
+   capacity, and turns it into the public operators and functions.
+3. **Bounded factoring** in `src/big-factor.cpp`, **factor finding** in
+   `src/factor-finding.cpp`, and the **helpers for large numbers** in
+   `src/big-modular.cpp` each use the word arithmetic.
+4. **The driver** in `src/big-number-theory.cpp` combines bounded factoring,
+   the base-2 test, "is prime", and factor finding into `factor`. The same
+   file has the public forms of the factor-finding methods, Miller's method,
+   and the helpers modulo a large prime.
+
+#### Two size limits
+
+A `BigInteger` holds up to 2,097,152 bits (2^21), which is its capacity.
+Arithmetic, `factor_with_bound`, `SmallPrimeProducts`, and `factor` accept any
+`BigInteger`. "Is prime", next prime, previous prime, `is_prime_bounded_base`,
+and the helpers modulo a large prime accept up to 131,072 bits and throw
+`std::length_error` above that, because a proof of primality above about 4,096
+bits takes from many minutes to many hours. The examples in issue #12 have
+about a million bits and only small prime factors, which is why the capacity
+is larger than the limit of the primality functions.
+
+Inside `factor`, three smaller limits keep the time bounded:
+
+- A part of more than 131,072 bits is not checked for perfect powers, because
+  that check took 55 seconds on a number of 2^21 - 1 bits, against 0.27
+  seconds at 131,072 bits.
+- A part of more than 8,192 bits (`maximum_tested_cofactor_bits`) is not
+  tested or searched, and gets the status unknown. The base-2 test takes one
+  modular squaring per bit, so its time grows with the cube of the length:
+  about 0.1 seconds at 8,192 bits and 6 seconds at 32,768 bits.
+- A part above `maximum_proof_bits`, 1,024 by default, that passes the base-2
+  test is not proven, and gets the status probable prime.
+
+#### Arithmetic
+
+- **Products.** The schoolbook method multiplies each row with the MULX, ADCX,
+  and ADOX loop when the processor has it, or with the portable loop. The
+  Karatsuba method splits each factor in half and replaces four half-size
+  products with three. It takes over when the shorter factor has 32 words, or
+  64 words for a square, which does about half of the multiplications of a
+  product. Both thresholds were measured on balanced products of 100 to 618
+  words with each loop, and keep both loops within about 5 percent of their
+  best.
+- **Division.** Division uses Knuth's algorithm D, with a 128-by-64-bit
+  division written in portable code.
+- **Greatest common divisor.** Lehmer's method finds the quotients of many
+  steps of Euclid's algorithm from the leading 60 bits, then applies them to
+  the whole numbers at once.
+- **Roots.** Square roots and k-th roots use Newton's method.
+- **Powers modulo a number.** An odd modulus uses Montgomery multiplication.
+  The library finds the Montgomery constant with one division instead of by
+  repeated doubling, which would cost more than a power with a short exponent
+  near the capacity. An even modulus uses plain products and remainders.
+
+#### Bounded factoring
+
+`factor_with_bound` divides a number of fewer than 96 words (6,080 bits or
+fewer) by each prime up to the bound in turn, with about one multiplication
+per word for each prime. A larger number, and every number of 2^64 or more
+given to `SmallPrimeProducts::factor`, uses a tree of prime products:
+
+1. The bottom of the tree packs as many consecutive primes into each 64-bit
+   word as fit. Each node above holds the product of two nodes below it. The
+   tree stops at nodes of 4,096 words. For the bound 2^24, the whole tree took
+   2.1 seconds and 83 MB to build, against about 0.2 seconds and 65 MB for the
+   shorter tree.
+2. The factors of 2 are removed with a count of trailing zero bits.
+3. The product of the top nodes is formed modulo the odd part of n, and its
+   greatest common divisor with n is the product of the distinct odd primes up
+   to the bound that divide n.
+4. The library walks down the tree with greatest common divisors and skips
+   every branch that holds none of those primes.
+5. Each prime found is divided out with exact division, the method of
+   Jebelean and Montgomery, which also gives its exponent.
+
+A cofactor below 2^64 is factored completely with the 64-bit `factor`. A
+larger cofactor of up to 8,192 bits gets the strong probable-prime test to
+base 2. A failure proves it composite. A pass leaves it unknown. Before
+returning, the library checks that the factors and the cofactor multiply back
+to n.
+
+#### Factor finding
+
+Each method looks for a prime p of n for which a group with about p elements
+has an order made only of small primes. The first stage uses every prime power
+up to B1. The second stage, the standard continuation, writes each prime q from
+B1 to B2 as q = m * D plus or minus j, with D the largest of 2, 6, 30, 210,
+2,310, and 30,030 that suits the bounds, and compares m * D times the starting
+value with j times it. The methods check the greatest common divisor with n
+after every few thousand primes. If a check finds all of n at once, the method
+repeats those primes one at a time so that the primes of n can come out
+separately.
+
+- **Pollard's p - 1 method** starts from 3 and works in the units modulo p,
+  which have p - 1 elements.
+- **Williams' p + 1 method** uses Lucas sequences, with up to 10 starting
+  values. The first two, 2/7 and 6/5, come first because the GMP-ECM README
+  notes that they give a group order divisible by 6 and by 4.
+- **The elliptic curve method (ECM)** uses curves in Montgomery form with only
+  the x coordinate, and the Montgomery ladder in the first stage. Suyama's
+  parametrization gives a curve for each sigma from 6 up, and the order of
+  each such curve is divisible by 12.
+
+#### The driver
+
+```mermaid
+flowchart TD
+    A[Input n] --> B{n below 2^64?}
+    B -- yes --> C[64-bit factor: every part prime]
+    B -- no --> D[Bounded factoring up to trial_division_bound]
+    D --> E[Each part left over]
+    E --> H{Part below 2^64?}
+    H -- yes --> C
+    H -- no --> F{Perfect power, at most 131,072 bits?}
+    F -- yes --> G[Replace the part by its root and multiply the exponent]
+    G --> E
+    F -- no --> I{More than 8,192 bits?}
+    I -- yes --> J[Status unknown]
+    I -- no --> K{Passes the base-2 test?}
+    K -- yes --> L{At most maximum_proof_bits?}
+    L -- no --> M[Status probable prime]
+    L -- yes --> N{is_prime?}
+    N -- yes --> O[Status prime]
+    N -- no --> P[Search: p - 1, p + 1, ECM]
+    K -- no --> P
+    P -- factor found --> Q[Split the part and make the parts coprime]
+    Q --> E
+    P -- nothing found --> R[Status composite]
+```
+
+The diagram shows how `factor` handles a `BigInteger` n. In words:
+
+1. An n below 2^64 is factored with the 64-bit `factor`, and every part is
+   prime.
+2. Otherwise, bounded factoring finds every prime up to
+   `trial_division_bound`, 2^20 by default.
+3. A part left over that is below 2^64 is factored with the 64-bit `factor`.
+   Any other part is replaced by its root when it is a perfect power of at most
+   131,072 bits, and its exponent is multiplied.
+4. A part of more than 8,192 bits gets the status unknown.
+5. A part that passes the strong probable-prime test to base 2 and is larger
+   than `maximum_proof_bits` gets the status probable prime. One that is not
+   larger is proven prime or composite with "is prime".
+6. A composite part is searched, following the GMP-ECM README for factors of
+   `search_digits` digits: the p - 1 method once with 10 times B1, the p + 1
+   method three times with 5 times B1, and then the curves of each row of
+   Table 1 of that README up to that size, smaller rows first. B2 is lowered
+   below `maximum_search_bound` where the table asks for more. The curves use
+   sigma = 6, 7, 8, and so on, so the same n and options always give the same
+   answer.
+7. A factor found splits its part into two. Parts that share a factor are
+   split by greatest common divisors until no two share one, and the new parts
+   go back to step 3. A part in which the search found nothing gets the status
+   composite.
+
+At the end the library checks that the parts, each raised to its exponent,
+multiply back to n, and throws `InternalError` if they do not.
+
+#### Helpers for large numbers
+
+- **Perfect powers.** For each prime exponent k that the size allows, a quick
+  filter checks the remainders of n modulo a few primes q that leave a
+  remainder of 1 when divided by 2k, chosen above the bit length of n. Only
+  when the filter passes does the library take the k-th root.
+- **Square roots modulo a prime.** The library uses the Tonelli-Shanks method.
+  It looks for a non-residue among 2, 3, 4, and so on up to Bach's bound.
+- **Two squares.** Cornacchia's method finds a square root of -1 modulo p,
+  then runs Euclid's algorithm on p and that root until the remainder drops
+  below the square root of p.
+- **Miller's method.** With m = 2^s * t and t odd, each prime base a gives the
+  values a^t, a^(2t), and so on up to a^m modulo a part. A value other than 1
+  and -1 whose square is 1 gives a factor. When a part has two different prime
+  factors, the bases that fail to split it lie in a proper subgroup of the
+  units, so by Bach's theorem a prime base up to 2 * ln(part)^2 splits it. A
+  part counts as a prime power once every base up to that bound has failed.
+  Each base must also give a^m = 1, so a wrong m cannot make a composite part
+  look like a prime power.
+
 ### Three paths for the 128-bit product
 
 Standard C++17 has no 128-bit integer type, and the tests need the full product
@@ -424,6 +617,9 @@ The library never divides a 128-bit number.
 | Lucas-Lehmer test and Proth's theorem | Mersenne numbers and Proth numbers of 2^64 and above | Proven theorems that need no unproven hypothesis |
 | Search limit of 1,550 | Both searches below 2^64 | An exhaustive search by others for prime gaps below 2^64 |
 | Prime counts and the n-th prime | All three counting functions | Exact counting and sieving. The proven limit on the error of li(x) affects only where the search for the n-th prime starts. |
+| Factors of large numbers, and parts with the status composite | `factor_with_bound`, `factor` for a `BigInteger`, and the factor-finding methods | Elementary arithmetic. Each factor is checked by division or by multiplying the parts back to n, and a failed base-2 test is a proof that a part is composite. |
+| Parts with the status prime | `factor` for a `BigInteger` | The 64-bit `factor`, or "is prime" with the evidence in the rows above. A part with the status probable prime or unknown has no proof. |
+| Prime powers from Miller's method | `factor_from_lambda_multiple` | Bach's theorem and the 2026 proof of the generalized Riemann hypothesis |
 | End of a large-number search | Searches above 2^64 | A prime always exists above any number. The 2019 bound by Carneiro, Milinovich, and Soundararajan, which no longer needs the Riemann hypothesis, says how far away it can be. |
 
 The search limit does not affect any answer. It only stops a search that would
@@ -456,9 +652,9 @@ tested. It is not a formal proof of the C++ code. The
 
 ### Conclusion
 
-You now know the parts of the library, the path an input takes, and the
-evidence behind each kind of answer. To call the library, read the
-[usage page](usage.md). For the checks and the measured speed, read the
+You now know the parts of the library, the path an input takes, how large
+numbers are factored, and the evidence behind each kind of answer. To call the
+library, read the [usage page](usage.md). For the checks and the measured speed, read the
 [verification and benchmarks page](verification.md).
 
 ### Additional resources
@@ -478,5 +674,7 @@ evidence behind each kind of answer. To call the library, read the
 - [Tables of pseudoprimes and related data](https://www.cecm.sfu.ca/Pseudoprimes):
   the Feitsma and Galway list of base-2 pseudoprimes below 2^64.
 - [Wikipedia article on Montgomery modular multiplication](https://en.wikipedia.org/wiki/Montgomery_modular_multiplication)
+- [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README):
+  Table 1 gives the ECM bounds and curve counts that `factor` follows.
 
 [Back to project README](../README.md)

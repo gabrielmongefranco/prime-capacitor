@@ -18,7 +18,8 @@ This page summarizes three issues that studied factoring:
 what was tried, what worked, and what the library built from it, so that the same
 experiments are not repeated. It is for maintainers and for anyone who wonders
 whether the 2026 proof of the Riemann hypothesis makes factoring easier. The
-scripts and their full output are in the issues and are not copied here.
+scripts and their full output are in the issues and are not copied here. The
+page also records side research by this project on numbers of the form b^n + c.
 
 > **Note:** the experiments were run outside this repository and are reported in
 > the issues. This page repeats their results and does not check them again,
@@ -77,7 +78,8 @@ it.
 - **The cone calculation, Gaussian splits, repunit greatest common divisors, and
   q-factorials.** These either factor one given expression, split a prime that is
   already known, or compute exponents without building a number. The Gaussian split
-  is the same operation as `two_squares` for a prime. The exponents of q-factorials
+  is the same operation as `two_squares` for a prime, and as
+  `two_squares_of_prime` for a large prime. The exponents of q-factorials
   are planned for phase 3. A later comment in #8 says that the repunit identity
   reduces to a simple greatest common divisor.
 - **Scores from zeros of the zeta function.** With 512 zeros, the score ranked the
@@ -103,6 +105,57 @@ It can, when every prime factor is small.
   is recognized.
 - **The limit of the method.** The experiments give no evidence of fast factoring
   for numbers with large prime factors. The method finds small factors only.
+
+### Divisibility of b^n + c without expanding it
+
+After phase 2, this project studied numbers of the form b^n + c, such as
+2^p - 1, that can be far too large to write out. The question was how much can
+be learned about their factors with arithmetic on small numbers only, and
+whether that could prove such a number prime. This project ran the checks below
+itself. They are not part of the library yet.
+
+- **Divisibility from the order of b.** The order of b modulo a prime p is the
+  smallest d of at least 1 for which b^d leaves a remainder of 1 when divided
+  by p. For a prime p that does not divide b, p divides b^n - 1 exactly when
+  the order of b modulo p divides n. A check against direct computation found
+  0 mismatches for every prime below 2,000. For any c, p divides b^n + c
+  exactly when b^n and -c leave the same remainder modulo p, and arithmetic
+  modulo p finds b^n with one squaring for each bit of n.
+- **The exact exponent.** The lifting-the-exponent lemma gives the exponent of
+  p in b^n - 1 without building the number. For an odd prime p that does not
+  divide b, with d the order of b modulo p and d dividing n, the exponent of p
+  in b^n - 1 is the exponent of p in b^d - 1 plus the exponent of p in n. The
+  prime 2 has its own form of the lemma. A check against direct computation
+  also found 0 mismatches.
+- **Where the factors of Mersenne numbers lie.** For an odd prime p, every
+  prime factor of 2^p - 1 has the form 2kp + 1 and leaves a remainder of 1 or
+  7 when divided by 8. A search can try only those numbers. An experiment found
+  193,707,721 = 2 * 1,445,580 * 67 + 1, a factor of 2^67 - 1, with 64-bit
+  arithmetic only. The Great Internet Mersenne Prime Search (GIMPS) uses this
+  method for its trial factoring.
+- **The limit of the method.** These checks find factors and their exact
+  exponents. They cannot prove that a huge b^n + c is prime, and they cannot
+  show that every factor was found, because they try only the primes below
+  some limit. A proof of primality needs arithmetic modulo the number itself,
+  as the library's Lucas-Lehmer test and its test with Proth's theorem do.
+- **The 2026 proof.** The proof adds little here. It bounds how far some
+  searches must run, as the limits in the section below show, but it says
+  nothing about which primes divide one given number. Artin's conjecture says
+  that a whole number b that is not -1 and not a perfect square is a primitive
+  root modulo infinitely many primes, so its order modulo those primes is p - 1.
+  Hooley proved it in 1967 ("On Artin's conjecture", Journal für die reine und
+  angewandte Mathematik 225), on the condition that the Riemann hypothesis holds
+  for the Dedekind zeta functions of the fields made by adjoining the k-th roots
+  of unity and the k-th root of b to the rational numbers. In general these
+  fields are not abelian extensions of the rational numbers, so their zeta
+  functions are not built from Dirichlet L-functions. The [roadmap](roadmap.md)
+  describes the 2026 proof as covering the generalized Riemann hypothesis for
+  Dirichlet L-functions, so this page treats Hooley's result as still
+  conditional. Even with it, the result describes how often b has a given order
+  across all primes, and not which primes divide one given b^n + c.
+
+These findings are planned as a module in phase 3 of the
+[implementation plan](implementation-plan.md).
 
 ### Effect of the 2026 proof on RSA
 
@@ -140,8 +193,11 @@ The proof makes some older results unconditional, and the library uses them.
 | Square roots, k-th roots, and primitive roots modulo a prime | Built in phase 1 |
 | Sums of two and four squares | Built in phase 1 |
 | Primes in a progression and proven bounds for prime counts | Built in phase 1 |
-| Factoring large numbers up to a bound, and the tree of prime products | Planned for phase 2 |
-| Pollard p - 1, Williams p + 1, and ECM | Planned for phase 2 |
+| Arithmetic on large numbers of up to 2,097,152 bits | Built in phase 2, in review. See the [usage page](usage.md#arithmetic-on-large-numbers). |
+| Factoring large numbers up to a bound, and the tree of prime products | Built in phase 2, in review |
+| Pollard p - 1, Williams p + 1, ECM, and a factoring driver that combines them | Built in phase 2, in review |
+| Miller's method, and square roots and two squares modulo a large prime | Built in phase 2, in review |
+| Divisibility of b^n + c without expanding it | Planned for phase 3 |
 | Recognizing combinatorial numbers, and exponents of q-factorials | Planned for phase 3 |
 | An audit of RSA public keys | Planned for phase 3 |
 
@@ -171,5 +227,8 @@ linked below.
   Daniel J. Bernstein's paper on trees of prime products, cited in #12
 - [Mining your Ps and Qs](https://factorable.net/paper.html): the 2012 study of RSA
   keys that share primes, cited in #11
+- [The mathematics behind GIMPS](https://www.mersenne.org/various/math.php): the
+  page of the Great Internet Mersenne Prime Search that describes its trial
+  factoring
 
 [Back to project README](../README.md)

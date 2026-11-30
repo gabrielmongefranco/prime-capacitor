@@ -13,9 +13,10 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 This page shows how to build the library and call it from C++ and from C. It
 covers the three operations, strict mode, large numbers, the use of several
-threads for large numbers, prime counts, the larger prime table, and the errors
-you can get. It is for developers who want to use the library in
-their own program.
+threads for large numbers, prime counts, the factoring of 64-bit numbers,
+arithmetic on large numbers, the factoring of large numbers, the larger prime
+table, and the errors you can get. It is for developers who want to use the
+library in their own program.
 
 ### Requirements
 
@@ -48,9 +49,12 @@ Run these commands from the repository folder.
    ctest --test-dir build --output-on-failure
    ```
 
-The tests run their quick tier by default, which takes about 13 seconds in an
-optimized build on a computer with 4 cores. To run the long tier, which adds
-the large sweeps, configure with `-DPRIME_CAPACITOR_LONG_TESTS=ON`. The
+The tests run their quick tier by default, which took about 13 seconds in an
+optimized build on a computer with 4 cores before the tests for large-number
+arithmetic and factoring were added. Those tests add several seconds, and the
+new total has not been measured on a computer with no other work. To run the
+long tier, which adds the large sweeps, configure with
+`-DPRIME_CAPACITOR_LONG_TESTS=ON`. The
 [verification page](verification.md#quick-and-long-tiers) describes both tiers.
 
 The library file is `build/libprime-capacitor.a` on Linux and macOS. To build a
@@ -148,7 +152,11 @@ int main() {
 | `next_prime(n)` | The smallest prime greater than n | When n is 18,446,744,073,709,551,557 or more. That is the largest 64-bit prime, and the next prime does not fit in 64 bits. |
 | `previous_prime(n)` | The largest prime less than n | When n is 2 or less. |
 
-Every answer is exact. The library never returns "probably prime".
+Every answer is exact. These operations never return "probably prime". The
+factoring of large numbers can label a part as a probable prime when you limit
+the size of its proofs, as the section on
+[factoring large numbers](#full-factoring-with-statuses) explains, and that
+label is never given as a proof.
 
 ### Strict mode
 
@@ -171,8 +179,12 @@ and for comparing the two tests.
 
 ### Large numbers
 
-The `BigInteger` class holds a non-negative integer of up to 131,072 bits, which
-is up to 39,457 decimal digits. The three operations accept it.
+The `BigInteger` class holds a non-negative integer of up to 2,097,152 bits
+(2^21), which is up to 631,306 decimal digits. The three operations accept
+numbers of up to 131,072 bits, which is up to 39,457 decimal digits, and throw
+`std::length_error` for a larger one. The section on
+[arithmetic on large numbers](#arithmetic-on-large-numbers) shows the rest of
+the class.
 
 ```cpp
 using prime_capacitor::BigInteger;
@@ -190,10 +202,11 @@ std::optional<BigInteger> previous = prime_capacitor::previous_prime(value);
 - `BigInteger::from_decimal` reads digits 0 to 9 only, with no sign, spaces, or
   separators. Other text throws `prime_capacitor::InvalidNumberError`.
 - `from_decimal` accepts at most 1,024 bits unless you pass a different maximum
-  as its second argument, up to 131,072. A larger number throws
+  as its second argument, up to 2,097,152. A larger number throws
   `std::length_error`. Writing the text of a 131,072-bit number took 0.03
-  seconds, and reading it took 0.003 seconds.
-- `power_of_two`, `plus`, and `minus` build inputs such as 2^100 + 7.
+  seconds, and reading it took 0.003 seconds. A number of 2,097,152 bits took
+  about 0.6 seconds to write and 0.05 seconds to read.
+- `power_of_two` and the arithmetic operators build inputs such as 2^100 + 7.
 - Numbers below 2^64 give the same answers as the 64-bit functions, and strict
   mode works the same way for them.
 - "Is prime" checks numbers of 2^64 and above for two special forms first, as
@@ -394,6 +407,286 @@ Near 10^18 the two bounds are about 3.3 * 10^9 apart. Use `count_primes` or
 The [implementation plan](implementation-plan.md) describes the design, and the
 [research page](research-factoring.md) explains where these functions came from.
 
+### Arithmetic on large numbers
+
+`BigInteger` has the arithmetic of the whole numbers from 0 up. It works on
+numbers of up to 2,097,152 bits (2^21), which is up to 631,306 decimal digits.
+Every result is exact.
+
+```cpp
+#include <iostream>
+#include <optional>
+
+#include <prime-capacitor/prime-capacitor.hpp>
+
+using prime_capacitor::BigInteger;
+
+int main() {
+    const BigInteger m127 = BigInteger::power_of_two(127) - 1;  // 2^127 - 1, a prime
+    const BigInteger b = BigInteger::from_decimal("1000000007");
+    const BigInteger product = m127 * b;
+
+    // The quotient and the remainder in one call.
+    const BigInteger::DivisionResult division = product.divide(BigInteger(1000));
+    std::cout << division.remainder.to_decimal() << '\n';  // Prints 89
+
+    std::cout << prime_capacitor::gcd(product, m127 * 3).to_decimal() << '\n';  // 2^127 - 1
+
+    // inverse * b leaves the remainder 1 when divided by 2^127 - 1.
+    const std::optional<BigInteger> inverse = prime_capacitor::inverse_modulo(b, m127);
+    std::cout << (*inverse * b % m127).to_decimal() << '\n';  // Prints 1
+
+    std::cout << prime_capacitor::integer_square_root(BigInteger(1000000)).to_decimal() << '\n';  // Prints 1000
+
+    // 3^(p - 1) leaves the remainder 1 modulo a prime p.
+    std::cout << prime_capacitor::power_modulo(BigInteger(3), m127 - 1, m127).to_decimal() << '\n';  // Prints 1
+
+    std::cout << ((BigInteger(5) << 100) >> 98).to_decimal() << '\n';  // Prints 20
+}
+```
+
+| Operation | Result |
+|---|---|
+| `a + b`, `a - b`, `a * b` | The sum, difference, and product. The right side can also be a 64-bit integer. |
+| `a / b`, `a % b`, `a.divide(b)` | The quotient rounded down, the remainder, or both at once |
+| `a << k`, `a >> k` | a times 2^k, and a divided by 2^k and rounded down |
+| `gcd(a, b)` | The greatest common divisor. `gcd(a, 0)` is a. |
+| `inverse_modulo(a, m)` | The x from 0 to m - 1 with a * x = 1 (mod m), or no value when a and m share a factor |
+| `integer_square_root(a)` | The largest x with x * x at most a |
+| `power_modulo(base, exponent, m)` | base^exponent modulo m |
+| `a.is_zero()`, `a.is_even()`, `a.bit_length()` | Simple facts about a |
+
+- The member functions `plus`, `minus`, `times`, `divided_by`, `modulo`,
+  `shifted_left`, and `shifted_right` do the same as the operators.
+- A result above 2,097,152 bits throws `std::length_error`. A product that is
+  surely too large is refused before any arithmetic.
+- A negative result, such as 3 - 5, throws `std::domain_error`, and so does a
+  division by zero or a modulus of zero.
+- Products whose shorter factor has 32 words (2,048 bits) or more use the
+  Karatsuba method, so the time grows with about the 1.6th power of the size.
+  Measured on one core, a product of two 4,096-bit numbers took 1.7
+  microseconds, and a quotient of 8,192 by 4,096 bits took 5.5 microseconds.
+  The [benchmarks page](benchmarks.md#arithmetic-and-factoring-of-large-numbers)
+  has the other times.
+- Like the rest of the library, the arithmetic does not run in constant time.
+  Do not use it on secret values in cryptography.
+
+### Factoring large numbers
+
+The functions below find the factors of a `BigInteger` of up to 2,097,152 bits.
+They come in three levels, from the cheapest to the most complete.
+
+| Function | What it finds |
+|---|---|
+| `factor_with_bound(n, bound)` | Every prime factor of n up to the bound, and the part left over. Exact. |
+| `factor(n, options)` | The bounded factors, then a search for larger factors, with a status for each part |
+| `find_factor_p_minus_1`, `find_factor_p_plus_1`, `find_factor_ecm` | One factor of n with one method, or no value |
+
+Factoring a number with no small factors is hard. The search finds factors of
+up to about 20 digits by default, and larger ones only by luck. A number above
+about 100 digits made of two large primes of similar size needs the general
+number field sieve, such as the [CADO-NFS](https://gitlab.inria.fr/cado-nfs/cado-nfs)
+program, which this library does not have.
+
+#### Small prime factors
+
+`factor_with_bound` finds every prime up to a bound that divides n, with its
+exponent. The bound can be from 2 to 2^24 (16,777,216). The answer is exact.
+
+```cpp
+using prime_capacitor::BigInteger;
+using prime_capacitor::BoundedFactorization;
+using prime_capacitor::CofactorKind;
+
+// 2^64 * 3 * 1,000,003 * 1,000,033 * (2^61 - 1)
+const BigInteger n =
+    BigInteger::power_of_two(64) * 3 * 1000003 * 1000033 * (BigInteger::power_of_two(61) - 1);
+
+const BoundedFactorization small = prime_capacitor::factor_with_bound(n, 1000);
+// small.factors holds {2, 64} and {3, 1}.
+// small.cofactor is 1,000,003 * 1,000,033 * (2^61 - 1), and
+// small.cofactor_kind is CofactorKind::composite.
+
+// Build the products once to factor many numbers with the same bound.
+const prime_capacitor::SmallPrimeProducts products(std::uint64_t{1} << 20);
+const BoundedFactorization all = products.factor(n);
+// The bound 2^20 finds 2, 3, 1,000,003, and 1,000,033. The rest, 2^61 - 1, is
+// below 2^64, so it is factored completely: all.factors holds 5 primes, the
+// cofactor is 1, and the kind is CofactorKind::one.
+```
+
+The `cofactor_kind` says what is known about the part left over.
+
+| Kind | Meaning |
+|---|---|
+| `CofactorKind::one` | The cofactor is 1, so the factors are the whole factorization. |
+| `CofactorKind::composite` | The cofactor failed the strong probable-prime test to base 2, so it is proven composite. All its prime factors are above the bound. |
+| `CofactorKind::unknown` | The cofactor passed that test, so it is very likely prime but not proven, or it has more than 8,192 bits and was not tested. Pass it to `is_prime` for an exact answer. |
+| `CofactorKind::prime` | A proven prime. With the bounds that the library accepts, such a cofactor is below 2^64 and is factored completely instead, so this kind is not returned. |
+
+- Any n below 2^64 is factored completely with the 64-bit `factor`, whatever
+  the bound.
+- A `SmallPrimeProducts` object takes time and memory to build: about 13
+  milliseconds and 4 MB for the bound 2^20, and about 0.2 seconds and 65 MB
+  for 2^24, on one core. Copies share the same products and can be used by several threads.
+- `factor_with_bound` with the bound 2^20 took about 3.6 milliseconds for a
+  random 1,024-bit number. With the bound 2^24 and a `SmallPrimeProducts`,
+  finding the primes of a random number of 131,072 bits took about 0.6
+  seconds. The base-2 test of a
+  large cofactor adds about 0.1 seconds at 8,192 bits.
+- n of 0 and a bound outside its range throw `std::invalid_argument`.
+
+#### Full factoring with statuses
+
+`factor` for a `BigInteger` returns parts in ascending order. Each part has a
+value, an exponent, and a status, and the values multiplied together, each
+raised to its exponent, give n. No two values share a factor.
+
+```cpp
+using prime_capacitor::BigInteger;
+using prime_capacitor::FactorOptions;
+using prime_capacitor::FactorPart;
+using prime_capacitor::PartStatus;
+
+const BigInteger m67 = BigInteger::power_of_two(67) - 1;
+
+// (2^67 - 1) * 3^5
+for (const FactorPart& part : prime_capacitor::factor(m67 * 243)) {
+    std::cout << part.value.to_decimal() << '^' << part.exponent << '\n';
+}
+// Prints 3^5, 193707721^1, and 761838257287^1. Each has PartStatus::prime.
+
+FactorOptions options;
+options.search_digits = 0;  // Find the small primes only.
+const std::vector<FactorPart> parts = prime_capacitor::factor(m67, options);
+// One part: 147573952589676412927 (2^67 - 1), exponent 1, PartStatus::composite.
+```
+
+| Status | Meaning |
+|---|---|
+| `PartStatus::prime` | The part is proven prime. |
+| `PartStatus::probable_prime` | The part passed the strong probable-prime test to base 2, but it is larger than `maximum_proof_bits`, so it was not proven. Pass it to `is_prime` for an exact answer. |
+| `PartStatus::composite` | The part is proven composite, but the search did not split it. |
+| `PartStatus::unknown` | The part has more than 8,192 bits, so it was neither tested nor searched. It can be prime or composite. |
+
+Only the `prime` and `composite` statuses are proven. `FactorOptions` sets how
+much work `factor` does.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `trial_division_bound` | 2^20 (1,048,576) | The primes up to this bound are found exactly, as by `factor_with_bound`. From 2 to 2^24. |
+| `search_digits` | 20 | The size, in decimal digits, of the factors that the search is set up to find. 0 turns the search off. Other values up to 65 are rounded up to 20, 25, 30, and so on. |
+| `maximum_proof_bits` | 1,024 | The largest part that is proven prime with `is_prime`. From 0 to 131,072. |
+| `thread_count` | 1 | The threads for the proofs, as for `is_prime`. The search runs on the calling thread. |
+
+- The search runs the p - 1 method once, the p + 1 method three times, and
+  then the curves of the elliptic curve method (ECM), with the bounds and
+  curve counts that the GMP-ECM program advises. The same n and options
+  always give the same answer.
+- A part with no factor found costs the whole search. On one core, the search
+  with the default 20 digits took about 0.5 seconds for a 256-bit part, 2
+  seconds at 512 bits, 3 seconds at 1,024 bits, 24 seconds at 2,048 bits, and
+  40 seconds at 4,096 bits. With 25 digits it took about 10 times as long.
+  Parts that are found prime, and parts too large to test, are not searched.
+- A part that is proven prime at 1,024 bits takes about 2 seconds with the
+  AVX-512 IFMA instructions and about 10 seconds without them. Raise
+  `maximum_proof_bits` only when you can wait for larger proofs.
+- n of 0 and an option outside its range throw `std::invalid_argument`. If the
+  parts do not multiply back to n, the library throws `InternalError`.
+
+#### Finding one factor
+
+Each of these functions runs one method on n and returns a factor d with
+1 < d < n, or no value. No value proves nothing about n. A factor is not always
+prime: when two primes of n are found in the same step, d is their product.
+
+```cpp
+const BigInteger m67 = BigInteger::power_of_two(67) - 1;
+
+// 193707721 - 1 = 2^3 * 3^3 * 5 * 67 * 2677, which has no prime power above 3,000.
+std::optional<BigInteger> d = prime_capacitor::find_factor_p_minus_1(m67, 3000, 0);  // 193707721
+
+// B1 = 70,000, B2 = 1,500,000, and 3 starting values.
+d = prime_capacitor::find_factor_p_plus_1(m67, 70000, 1500000, 3);  // 193707721
+
+// B1 = 11,000, B2 = 1,900,000, and 74 curves from sigma = 6: the GMP-ECM row for 20 digits.
+d = prime_capacitor::find_factor_ecm(m67, 11000, 1900000, 74, 6);  // 193707721
+```
+
+| Function | Finds a prime p of n when |
+|---|---|
+| `find_factor_p_minus_1(n, b1, b2)` | p - 1 is made of the prime powers up to b1 and at most one prime up to b2 |
+| `find_factor_p_plus_1(n, b1, b2, seeds)` | p + 1 or p - 1, depending on the starting value, has that form. `seeds` is the number of starting values, from 1 to 10. |
+| `find_factor_ecm(n, b1, b2, curve_count, first_sigma)` | The number of points of one of the curves modulo p has that form. Each new curve is a new chance. |
+
+- n must be odd and at least 3. Remove small factors and perfect powers first,
+  for example with `factor_with_bound`.
+- b1 must be at least 2, and b1 and b2 below 1,099,540,988,100
+  (`maximum_search_bound`). The second stage runs only when b2 is above b1.
+  `first_sigma` must be at least 6.
+- An argument outside these rules throws `std::invalid_argument`. The time
+  grows with b1, b2, and the square of the length of n. One ECM curve with
+  b1 = 11,000 and b2 = 1,900,000 took about 30 milliseconds on a 512-bit
+  number.
+
+#### Factoring from a multiple of lambda(n)
+
+`factor_from_lambda_multiple(n, m)` factors n completely when m is a multiple
+of lambda(n), the smallest e with a^e = 1 (mod n) for every a that shares no
+factor with n. For an RSA key with public exponent e and private exponent d,
+e * d - 1 is such a multiple, so a leaked private exponent reveals the primes.
+This is Miller's method.
+
+```cpp
+// A test key. Never pass a real private key to the library, because it does not run in constant time.
+const BigInteger p = BigInteger::power_of_two(61) - 1;
+const BigInteger q = BigInteger::power_of_two(89) - 1;
+const BigInteger e(65537);
+const BigInteger private_exponent = *prime_capacitor::inverse_modulo(e, (p - 1) * (q - 1));
+
+for (const FactorPart& part : prime_capacitor::factor_from_lambda_multiple(p * q, e * private_exponent - 1)) {
+    std::cout << part.value.to_decimal() << '\n';
+}
+// Prints 2305843009213693951 (2^61 - 1), then 618970019642690137449562111 (2^89 - 1).
+```
+
+- Every part has `PartStatus::prime`. A large part counts as a prime power once
+  every prime base up to Bach's bound, 2 * ln(part)^2, has failed to split it.
+  That proof rests on the generalized Riemann hypothesis, which the 2026 proof
+  made unconditional, as the [architecture page](architecture.md) explains.
+- A part that is prime takes one power modulo the part for each prime base up
+  to that bound, about 22,000 for a 512-bit part, so parts of thousands of
+  bits take a long time.
+- n or m of 0 throws `std::invalid_argument`, and so does an m that is not a
+  multiple of lambda(n), when a base shows it.
+
+#### Helpers modulo a large prime
+
+`sqrt_mod_prime` and `two_squares_of_prime` take a `BigInteger` prime of up to
+131,072 bits.
+
+```cpp
+const BigInteger m127 = BigInteger::power_of_two(127) - 1;
+
+// 2^64 squared is 2^128, which leaves the remainder 2 modulo 2^127 - 1.
+std::optional<BigInteger> root = prime_capacitor::sqrt_mod_prime(BigInteger(2), m127);  // 2^64
+
+// 1,000,000,009 = 31400^2 + 3747^2
+auto squares = prime_capacitor::two_squares_of_prime(BigInteger(1000000009));  // {31400, 3747}
+```
+
+| Function | Result |
+|---|---|
+| `sqrt_mod_prime(a, p)` | The smaller x of the two with x^2 = a (mod p), or no value when a is not a square modulo p |
+| `two_squares_of_prime(p)` | x and y with x^2 + y^2 = p and x > y > 0, or no value when p leaves a remainder of 3 when divided by 4. For p = 2 the answer is {1, 1}. |
+
+- Each function first proves that p is prime with `is_prime`, which takes most
+  of the time for a large p: about 2 seconds for a 1,024-bit prime on one core
+  with the AVX-512 IFMA instructions.
+- A p that is not prime throws `std::invalid_argument`, and a p of more than
+  131,072 bits throws `std::length_error`.
+- Each answer is checked before it is returned.
+
 ### Larger prime table
 
 The built-in prime table covers inputs below 1,048,590. It is built in memory
@@ -472,6 +765,50 @@ char next[PC_DECIMAL_BUFFER_SIZE];
 status = pc_next_prime_decimal(digits, strlen(digits), 256, next, sizeof(next));
 ```
 
+To factor a large number from C, call `pc_factor_decimal`. It factors the
+number as the C++ `factor` does, then calls your function once for each part,
+in ascending order, with the digits, the exponent, and the status. Fill a
+`pc_factor_options` with `pc_factor_options_default` to change the options, or
+pass `NULL` for the defaults. The largest number of bits you can accept is
+`PC_BIG_INTEGER_CAPACITY_BITS` (2,097,152), and a buffer of
+`PC_CAPACITY_DECIMAL_BUFFER_SIZE` characters holds any such number in decimal.
+
+```c
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <prime-capacitor/prime-capacitor.h>
+
+static int print_part(const char *digits, size_t digit_count, uint32_t exponent, pc_part_status status,
+                      void *user_data) {
+    (void)digit_count;
+    (void)user_data;
+    printf("%s^%" PRIu32 " %s\n", digits, exponent, status == PC_PART_PRIME ? "prime" : "not proven prime");
+    return 0; /* 0 asks for the next part, and any other value stops the run. */
+}
+
+int main(void) {
+    const char *digits = "35860470479291368341261"; /* 3^5 * (2^67 - 1) */
+    pc_factor_options options;
+    pc_factor_options_default(&options);
+    options.search_digits = 25;
+
+    pc_status status = pc_factor_decimal(digits, strlen(digits), 1024, &options, print_part, NULL);
+    if (status != PC_OK) {
+        printf("%s\n", pc_status_message(status));
+    }
+    return 0;
+}
+```
+
+The program prints `3^5 prime`, `193707721^1 prime`, and `761838257287^1 prime`.
+The status is one of `PC_PART_PRIME`, `PC_PART_PROBABLE_PRIME`,
+`PC_PART_COMPOSITE`, and `PC_PART_UNKNOWN`, with the meanings in the
+[C++ section](#full-factoring-with-statuses). Your function is called only after
+the whole factorization is done, and the digits stay valid only during the
+call.
+
 Link a C program with the C++ runtime as well, because the library is written
 in C++. With GCC, link with `g++` or add `-lstdc++`.
 
@@ -495,6 +832,7 @@ thread library for you.
 | `pc_threads_supported` | Whether the library was built with thread support |
 | `pc_count_primes_u64`, `pc_count_primes_between_u64`, `pc_nth_prime_u64` | Prime counts and the n-th prime |
 | `pc_factor_u64`, `pc_factor_range_u64`, `pc_prime_power_u64` | Factoring, with results in `pc_prime_factor` entries |
+| `pc_factor_decimal`, `pc_factor_options_default` | Factoring of a large number given as decimal text, with options in a `pc_factor_options` |
 | `pc_smallest_nonresidue_u64`, `pc_sqrt_mod_prime_u64`, `pc_kth_root_mod_prime_u64`, `pc_primitive_root_u64` | The helpers modulo a prime |
 | `pc_two_squares_u64`, `pc_four_squares_u64` | Sums of two and four squares |
 | `pc_least_prime_in_progression_u64`, `pc_next_prime_in_progression_u64` | Primes in a progression |
@@ -581,8 +919,10 @@ the full table, and the times without IFMA.
 
 ### Limits
 
-- Inputs are unsigned 64-bit integers or large numbers of up to 131,072 bits.
-  Negative numbers are not accepted as large numbers.
+- Inputs are unsigned 64-bit integers or large numbers. The three operations
+  and the helpers modulo a large prime accept up to 131,072 bits. Arithmetic
+  and factoring accept up to 2,097,152 bits. Negative numbers are not accepted
+  as large numbers.
 - The code does not run in constant time. Do not use it on numbers that must
   stay secret, such as cryptographic keys. This includes the factoring
   functions and the helpers modulo a prime.
@@ -590,8 +930,9 @@ the full table, and the times without IFMA.
 
 ### Conclusion
 
-You can now build the library, call the three operations from C++ or C, and
-choose between standard and strict mode. To learn how the answers are computed
+You can now build the library, call the three operations from C++ or C,
+choose between standard and strict mode, and do arithmetic on and factor large
+numbers. To learn how the answers are computed
 and what their correctness rests on, read the
 [architecture page](architecture.md). For measured speed and the checks behind
 the library, read the [verification and benchmarks page](verification.md).

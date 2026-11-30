@@ -20,7 +20,8 @@ exact proofs that the earlier plan left unfinished. The work comes from issues
 maintainers and contributors who want to know what is built, what comes next, and
 why some ideas from those issues were left out.
 
-> **Status:** phase 1 is built. Phases 2 to 4 are planned. The
+> **Status:** phase 1 is built. Phase 2 is built and in review. Phases 3 and 4
+> are planned. The
 > [status table](#status) at the end of the plan is updated with each phase.
 
 ### Background
@@ -123,33 +124,96 @@ per number over the same numbers.
 ### Phase 2: arithmetic and factor finding for large numbers
 
 Phase 2 brings factoring to large numbers, which the library holds in the
-`BigInteger` class.
+`BigInteger` class. A `BigInteger` now holds up to 2,097,152 bits (2^21) for
+arithmetic and factoring. "Is prime", next prime, and previous prime still
+accept up to 131,072 bits. The [usage page](usage.md#arithmetic-on-large-numbers)
+shows how to call the new functions.
 
-- **Arithmetic.** Add full multiplication, with the Karatsuba method above a
-  measured size, division with remainder, the greatest common divisor, the modular
-  inverse, and the integer square root. These stay inside the library at first.
-- **Factoring up to a bound.** Add `factor_with_bound(n, bound)`, from #12. It
-  returns every prime factor of n up to the bound, and the part of n that is left.
-  It reports that part as 1, as a prime when it is below the square of the bound,
-  as fully factored when it fits in 64 bits, or as unknown. A reusable table of
-  products of small primes, the product tree that #12 describes, finds the factors
-  with a few greatest common divisors.
-- **Factor finding.** Add Pollard's p - 1 method, Williams' p + 1 method, and the
-  elliptic curve method (ECM), each with a second stage, from #11. The curves are
-  chosen in a fixed order, so the results can be repeated.
-- **A driver.** Add `factor` for large numbers. It runs the methods in order
-  within limits that the caller sets, and marks each part of the answer as proven
-  prime, composite, or unknown. The documentation will say that numbers above about
-  100 digits with no small factor need the general number field sieve, and will
-  point to [CADO-NFS](https://gitlab.inria.fr/cado-nfs/cado-nfs).
-- **Helpers for large numbers.** Add square roots modulo a large prime, the split
-  of a large prime into two squares (the Gaussian split from #8), and Miller's
-  method to factor n from a known multiple of lambda(n), from #11.
+| Operation | What it returns | Source |
+|---|---|---|
+| `BigInteger` arithmetic: `+`, `-`, `*`, `/`, `%`, `<<`, `>>`, and `divide` | Sums, differences, products, quotients with remainders, and shifts | This plan |
+| `gcd`, `inverse_modulo`, `integer_square_root`, `power_modulo` | The greatest common divisor, an inverse and a power modulo a number, and the integer square root | This plan |
+| `factor_with_bound(n, bound)` and `SmallPrimeProducts` | Every prime factor of n up to the bound, with its exponent, and the cofactor that is left | #12 |
+| `factor(n, options)` for a `BigInteger` | Parts of n, each with an exponent and a status: prime, probable prime, composite, or unknown | This plan |
+| `find_factor_p_minus_1`, `find_factor_p_plus_1`, `find_factor_ecm` | One factor of n, or no value | #11 |
+| `factor_from_lambda_multiple(n, m)` | The prime factors of n, given a multiple m of lambda(n) | #11 |
+| `sqrt_mod_prime(a, p)` for a `BigInteger` | The smaller square root of a modulo a large prime p | #11 |
+| `two_squares_of_prime(p)` | x and y with x^2 + y^2 = p for a large prime p | #8 |
+| `pc_factor_decimal` | The parts of a large number given as decimal text, for C | This plan |
 
-**Done when** the new arithmetic matches separate reference arithmetic in the
-tests, `factor_with_bound` matches `factor` below 2^64, and each factor-finding
-method finds a prime that was built so that only that method's group order is
-smooth, which is the test that #11 suggests.
+#### Design
+
+- **Arithmetic.** `src/big-number-arithmetic.cpp` multiplies with the
+  schoolbook method and switches to the Karatsuba method at 32 words for
+  products and 64 words for squares. Both thresholds were measured with the
+  MULX, ADCX, and ADOX loop and with the portable loop, and they keep both
+  loops within about 5 percent of their best. Division uses Knuth's algorithm
+  D, the greatest common divisor uses Lehmer's method, roots use Newton's
+  method, and powers modulo an odd number use Montgomery multiplication.
+- **Factoring up to a bound.** A number of fewer than 96 words is divided by
+  each prime in turn. A larger number uses a tree of products of the primes up
+  to the bound. The greatest common divisor of the number and the product of
+  all those primes holds every prime that divides it, and a walk down the tree
+  finds them. A cofactor of 2^64 to 8,192 bits gets the strong probable-prime
+  test to base 2.
+- **Factor finding.** The p - 1, p + 1, and elliptic curve methods each have a
+  second stage, the standard continuation. ECM uses Montgomery curves chosen
+  with Suyama's parametrization, with sigma = 6, 7, 8, and so on, so every run
+  gives the same answer.
+- **The driver.** `factor` removes the primes up to
+  `trial_division_bound`, which is 2^20 by default. It writes each part that
+  is left as a perfect power when it is one, tests it, and proves it prime
+  with "is prime" when it is at most `maximum_proof_bits`, which is 1,024 by
+  default. A part proven composite is searched with p - 1 once, p + 1 three
+  times, and then the ECM curves of each row of Table 1 in the
+  [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README)
+  up to `search_digits`, which is 20 by default. These are the counts that
+  the README advises. Each factor found splits its part, and the new parts go
+  through the same steps.
+- **Helpers.** Square roots use the Tonelli-Shanks method, two squares use
+  Cornacchia's algorithm, and Miller's method tries prime bases up to Bach's
+  bound, which the 2026 proof made unconditional.
+
+The [architecture page](architecture.md#factoring-large-numbers) describes the
+driver in more detail.
+
+#### Changes from the plan
+
+- **Size limit.** The plan proposed the 2^21-bit limit for
+  `factor_with_bound` and the recognizer only. The limit now covers all
+  `BigInteger` arithmetic as well, as decision 1 below records.
+- **Public arithmetic.** The plan proposed keeping the arithmetic inside the
+  library. It is public, as decision 2 below records.
+- **A shorter product tree.** The tree stops at nodes of 4,096 words, and the
+  library combines those top nodes modulo n. For the bound 2^24, the whole
+  tree took 2.1 seconds to build and 83 MB of memory, against 0.22 seconds and
+  65 MB for the shorter tree. The product of every prime is only needed modulo
+  n, which the top nodes give directly.
+- **Exact division.** Each prime that the tree finds is divided out with
+  exact division, which also gives its exponent. This replaces the step of
+  repeated squaring in Bernstein's method for smooth parts, which #12 cites.
+- **Four statuses.** The plan named three: prime, composite, and unknown. The
+  driver adds probable prime for a part that passes the base-2 test but is
+  larger than `maximum_proof_bits`, so the caller can limit the time spent on
+  proofs. Such a part is not proven prime.
+- **Cofactor kinds.** `CofactorKind::prime` exists for a cofactor below the
+  square of the bound, but `factor_with_bound` cannot return it. With bounds
+  up to 2^24, such a cofactor is below 2^64, so the library factors it
+  completely and returns `CofactorKind::one`.
+
+#### Done when
+
+- [x] The new arithmetic matches separate reference arithmetic in the tests:
+  `test-big-arithmetic`, `test-big-integer`, and the `big-factor` check of the
+  verification tool.
+- [x] `factor_with_bound` matches `factor` below 2^64, in `test-big-factor`.
+- [x] Each factor-finding method finds a prime that was built so that only
+  that method's group order is smooth, which is the test that #11 suggests.
+  `test-factor-finding` builds primes whose p - 1 or p + 1 has only small
+  prime factors, and curves whose point orders it confirms with its own
+  arithmetic.
+- [x] The verification tool has a `big-factor` check, and the benchmark has a
+  section for the arithmetic and factoring of large numbers.
 
 ### Phase 3: structured numbers and the RSA key audit
 
@@ -174,10 +238,38 @@ smooth, which is the test that #11 suggests.
 
   The tool will read only public values. The library does not run in constant
   time, so it must never be given private keys.
+- **Divisibility of numbers of the form b^n + c without expanding them.** From
+  the side research that the [research page](research-factoring.md#divisibility-of-bn--c-without-expanding-it)
+  records, add a module that works on b^n + c without building the number, so
+  n can be far larger than the capacity of a `BigInteger`.
+  - Test whether a 64-bit prime p divides b^n + c, with arithmetic modulo p.
+  - Give the exact exponent of a prime p in b^n - 1 with the
+    lifting-the-exponent lemma.
+  - Search for small factors of b^n + 1 and b^n - 1 only in the residue classes
+    that their prime factors must lie in. For example, every prime factor of
+    2^p - 1, with p an odd prime, has the form 2kp + 1 and leaves a remainder of
+    1 or 7 when divided by 8.
+
+  These checks find factors and exponents. They cannot prove that b^n + c is
+  prime, or that all its factors were found.
+- **Work left from phase 2.** These parts of phase 2 work but have known limits.
+  - ECM has no Brent-Suyama extension and no fast second stage based on
+    polynomial arithmetic (the FFT stage 2 of GMP-ECM). Its second stage costs
+    about one multiplication for each prime up to B2, so it takes longer than
+    the first stage with the B2 values of the GMP-ECM table. The B2 values of
+    the rows for 60 and 65 digits are above the limit of the prime sieve, so
+    the driver lowers them.
+  - The internal k-th root, `inverse_modulo`, and `power_modulo` with an even
+    modulus have no fast paths for numbers near the capacity of 2,097,152 bits.
+    The driver skips the check for perfect powers above 131,072 bits, because
+    that check, which takes k-th roots, took 55 seconds on a number of
+    2^21 - 1 bits.
 
 **Done when** the recognizer agrees with enumerated values for indices 1 to 128
 and rejects their neighbors, the exponents match expanded products for small
-inputs, and each audit check finds the weak keys in a set generated by the tests.
+inputs, the divisibility checks agree with the expanded numbers wherever those
+fit in a `BigInteger`, and each audit check finds the weak keys in a set
+generated by the tests.
 
 ### Phase 4: exact proofs carried over from the earlier plan
 
@@ -240,40 +332,48 @@ Each idea below was left out for a reason other than the amount of work. The
   to 4,423, and the verification tool covers them up to 19,937. See the
   [verification page](verification.md).
 
-### Open decisions
+### Decisions
 
-Each item gives a recommendation. The project owner makes the final choice.
+The project owner made the first three decisions during phase 2. The fourth is
+still open, and its recommendation stands.
 
-1. **Size limit for factoring large numbers.** The examples in #12 have about a
-   million bits, and `BigInteger` accepts up to 131,072 bits. Recommendation: a
-   separate limit of 2^21 bits for `factor_with_bound` and the recognizer only,
-   since neither runs a primality test on the input.
-2. **Public arithmetic on `BigInteger`.** Recommendation: keep the general
-   arithmetic inside the library, and make public only what the factoring results
-   need.
-3. **Faster multiplication.** Recommendation: the Karatsuba method in this
-   repository. Look at Toom-3, FFT multiplication, or GMP as an optional backend
-   only if measurements show the need. This follows open decision 4 of the
-   [plan for the exact library](exact-library-plan.md).
-4. **Input format for the key audit.** Recommendation: moduli in decimal or
-   hexadecimal, one per line. The documentation will show how to extract a
-   modulus from a PEM file with `openssl`, so the tool needs no parser for that
-   format.
+1. **Size limit for factoring large numbers.** Decided. The examples in #12
+   have about a million bits, while the primality functions accept up to
+   131,072 bits. A `BigInteger` now has a separate capacity of 2^21 bits
+   (2,097,152) for arithmetic, for bounded factoring, and for the recognizer in
+   phase 3. "Is prime", next prime, previous prime, and
+   `is_prime_bounded_base` stay at 131,072 bits and throw `std::length_error`
+   above it. The plan had proposed the larger limit for `factor_with_bound`
+   and the recognizer only.
+2. **Public arithmetic on `BigInteger`.** Decided. The arithmetic is public:
+   the operators, `divide`, `gcd`, `inverse_modulo`, `integer_square_root`,
+   and `power_modulo`. The plan had recommended keeping it inside the library,
+   and the project owner chose to make it public.
+3. **Faster multiplication.** Decided. The Karatsuba method is written in this
+   repository, with thresholds of 32 words for products and 64 words for
+   squares, both measured. Toom-3, FFT multiplication, or GMP as an optional
+   backend stay out unless measurements show the need. This follows open
+   decision 4 of the [plan for the exact library](exact-library-plan.md).
+4. **Input format for the key audit.** Open, for phase 3. Recommendation:
+   moduli in decimal or hexadecimal, one per line. The documentation will show
+   how to extract a modulus from a PEM file with `openssl`, so the tool needs
+   no parser for that format.
 
 ### Status
 
 | Phase | Status |
 |---|---|
 | 1. Factoring and helpers for 64-bit numbers | Done. See the [usage page](usage.md#factoring-and-helpers). |
-| 2. Arithmetic and factor finding for large numbers | Not started |
+| 2. Arithmetic and factor finding for large numbers | Built and in review. See the [usage page](usage.md#arithmetic-on-large-numbers). |
 | 3. Structured numbers and the RSA key audit | Not started |
 | 4. Exact proofs carried over from the earlier plan | Not started |
 
 ### Conclusion
 
 Phase 1 gives the library exact factoring and a set of exact helpers for 64-bit
-numbers. Phases 2 and 3 extend factoring to large numbers and add the structured
-tools from #12 and the key audit from #11. Phase 4 finishes the exact proofs that
+numbers. Phase 2 extends arithmetic and factoring to large numbers of up to
+2,097,152 bits. Phase 3 adds the structured tools from #12, the divisibility
+checks for b^n + c, and the key audit from #11. Phase 4 finishes the exact proofs that
 the earlier plan left open. To follow the work, read the [roadmap](roadmap.md) and
 the issues linked below.
 
@@ -293,5 +393,7 @@ the issues linked below.
   the paper by Lamzouri, Li, and Soundararajan, version 3
 - [CADO-NFS](https://gitlab.inria.fr/cado-nfs/cado-nfs): an implementation of the
   general number field sieve
+- [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README): the
+  source of the ECM bounds and curve counts that `factor` follows
 
 [Back to project README](../README.md)
