@@ -119,6 +119,7 @@ endif()
 ### Library ###
 
 add_library(prime-capacitor
+    src/batch-gcd.cpp
     src/big-factor.cpp
     src/big-integer.cpp
     src/big-modular.cpp
@@ -129,6 +130,7 @@ add_library(prime-capacitor
     src/factor-finding.cpp
     src/factor.cpp
     src/ifma-arithmetic.cpp
+    src/key-audit.cpp
     src/modular.cpp
     src/power-forms.cpp
     src/primality-tests.cpp

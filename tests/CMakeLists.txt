@@ -144,3 +144,4 @@ prime_capacitor_add_test(test-big-modular test-big-modular.cpp HAS_LONG_TIER USE
 prime_capacitor_add_test(test-structured-numbers test-structured-numbers.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-valuations test-valuations.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-power-forms test-power-forms.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-key-audit test-key-audit.cpp HAS_LONG_TIER USES_INTERNAL_CODE)

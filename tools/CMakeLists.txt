@@ -5,7 +5,8 @@
 # Last Modified: 2026-11-30
 # Summary: Builds the full verification tool, which runs the long checks of the
 #          library, and registers a short run of it as a test, and a longer
-#          run when PRIME_CAPACITOR_LONG_TESTS is ON.
+#          run when PRIME_CAPACITOR_LONG_TESTS is ON. Also builds the key
+#          audit tool and registers two short runs of it as tests.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -47,6 +48,31 @@ add_executable(prime-capacitor-storage ${PRIME_CAPACITOR_STORAGE_SOURCES})
 target_link_libraries(prime-capacitor-storage PRIVATE prime-capacitor-build-settings prime-capacitor-source-settings)
 target_include_directories(prime-capacitor-storage PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(prime-capacitor-storage PROPERTIES CXX_EXTENSIONS OFF)
+
+### Key Audit Tool ###
+
+# The command-line tool for the RSA key audit. It uses only the public
+# interface of the library. The example run reads synthetic moduli that have
+# weak keys, so the tool exits with code 1; PASS_REGULAR_EXPRESSION makes
+# CTest check the summary line instead of the exit code. The run on invalid
+# input checks that the first bad line is reported with its line number.
+add_executable(prime-capacitor-audit-keys audit-keys.cpp)
+target_link_libraries(prime-capacitor-audit-keys PRIVATE prime-capacitor prime-capacitor-build-settings)
+set_target_properties(prime-capacitor-audit-keys PROPERTIES CXX_EXTENSIONS OFF)
+if(CMAKE_TESTING_ENABLED)
+    add_test(NAME prime-capacitor-audit-keys-example
+        COMMAND prime-capacitor-audit-keys "${CMAKE_CURRENT_SOURCE_DIR}/audit-keys-example.txt")
+    set_tests_properties(prime-capacitor-audit-keys-example PROPERTIES
+        PASS_REGULAR_EXPRESSION "summary moduli=8 weak=4 findings=6"
+        TIMEOUT 300
+        LABELS "audit")
+    add_test(NAME prime-capacitor-audit-keys-invalid
+        COMMAND prime-capacitor-audit-keys "${PROJECT_SOURCE_DIR}/tests/audit-keys-invalid-input.txt")
+    set_tests_properties(prime-capacitor-audit-keys-invalid PROPERTIES
+        PASS_REGULAR_EXPRESSION "Error: line 29: Byte 1 of the line has the value 0x2D,"
+        TIMEOUT 300
+        LABELS "audit")
+endif()
 
 ### Smoke Test ###
 
