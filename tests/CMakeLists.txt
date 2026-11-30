@@ -73,10 +73,28 @@ endif()
 # Builds one test program from one source file and registers it with CTest.
 # HAS_LONG_TIER marks a program that accepts --long; it gets that argument and
 # the label "long" when PRIME_CAPACITOR_LONG_TESTS is ON.
+# A test marked USES_INTERNAL_CODE calls only internal functions, which a
+# shared library does not export. With a shared library, such a test compiles
+# its own copy of every library source instead of linking the library, as the
+# storage tool in tools/ does. A partial copy is not enough on Windows, where
+# a copied source that defines an exported function would clash with the
+# import marking that the library's headers give that function.
+get_target_property(PRIME_CAPACITOR_TEST_LIBRARY_SOURCES prime-capacitor SOURCES)
+set(PRIME_CAPACITOR_TEST_LIBRARY_COPY "")
+foreach(LIBRARY_SOURCE IN LISTS PRIME_CAPACITOR_TEST_LIBRARY_SOURCES)
+    list(APPEND PRIME_CAPACITOR_TEST_LIBRARY_COPY "${PROJECT_SOURCE_DIR}/${LIBRARY_SOURCE}")
+endforeach()
+
 function(prime_capacitor_add_test TEST_NAME SOURCE_FILE)
-    cmake_parse_arguments(PARSE_ARGV 2 TEST_OPTION "HAS_LONG_TIER" "" "")
-    add_executable(${TEST_NAME} ${SOURCE_FILE})
-    target_link_libraries(${TEST_NAME} PRIVATE prime-capacitor prime-capacitor-build-settings)
+    cmake_parse_arguments(PARSE_ARGV 2 TEST_OPTION "HAS_LONG_TIER;USES_INTERNAL_CODE" "" "")
+    if(TEST_OPTION_USES_INTERNAL_CODE AND PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
+        add_executable(${TEST_NAME} ${SOURCE_FILE} ${PRIME_CAPACITOR_TEST_LIBRARY_COPY})
+        target_link_libraries(${TEST_NAME} PRIVATE prime-capacitor-build-settings prime-capacitor-source-settings)
+        target_include_directories(${TEST_NAME} PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    else()
+        add_executable(${TEST_NAME} ${SOURCE_FILE})
+        target_link_libraries(${TEST_NAME} PRIVATE prime-capacitor prime-capacitor-build-settings)
+    endif()
     # The tests of internal code include the headers in src/.
     target_include_directories(${TEST_NAME} PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_definitions(${TEST_NAME} PRIVATE
@@ -118,32 +136,8 @@ prime_capacitor_add_test(test-ifma-arithmetic test-ifma-arithmetic.cpp HAS_LONG_
 prime_capacitor_add_test(test-size-limits test-size-limits.cpp)
 prime_capacitor_add_test(test-factor test-factor.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-modular test-modular.cpp HAS_LONG_TIER)
-prime_capacitor_add_test(test-big-arithmetic test-big-arithmetic.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-big-arithmetic test-big-arithmetic.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-big-factor test-big-factor.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-big-number-theory test-big-number-theory.cpp HAS_LONG_TIER)
-if(PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
-    # The test checks internal functions only, which a shared library does
-    # not export, so it builds its own copy of the arithmetic it checks.
-    target_sources(test-big-arithmetic PRIVATE "${PROJECT_SOURCE_DIR}/src/big-number-arithmetic.cpp")
-endif()
-prime_capacitor_add_test(test-factor-finding test-factor-finding.cpp HAS_LONG_TIER)
-if(PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
-    # The test checks internal functions only, which a shared library does
-    # not export, so it builds its own copy of the code it checks and of the
-    # internal code that code uses: the prime sieve in prime-table.cpp, and
-    # the searches and tests that prime-table.cpp calls.
-    target_sources(test-factor-finding PRIVATE
-        "${PROJECT_SOURCE_DIR}/src/factor-finding.cpp"
-        "${PROJECT_SOURCE_DIR}/src/big-number-arithmetic.cpp"
-        "${PROJECT_SOURCE_DIR}/src/prime-table.cpp"
-        "${PROJECT_SOURCE_DIR}/src/search.cpp"
-        "${PROJECT_SOURCE_DIR}/src/primality-tests.cpp")
-endif()
-prime_capacitor_add_test(test-big-modular test-big-modular.cpp HAS_LONG_TIER)
-if(PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
-    # As above: the helpers checked here are internal, so the test builds its
-    # own copy of them and of the arithmetic that they call.
-    target_sources(test-big-modular PRIVATE
-        "${PROJECT_SOURCE_DIR}/src/big-modular.cpp"
-        "${PROJECT_SOURCE_DIR}/src/big-number-arithmetic.cpp")
-endif()
+prime_capacitor_add_test(test-factor-finding test-factor-finding.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-big-modular test-big-modular.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
