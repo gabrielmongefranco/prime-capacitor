@@ -80,8 +80,9 @@ const TierValue<std::vector<std::size_t>> large_prime_bits{{65, 96, 128, 160, 19
                                                             {65, 96, 128, 192, 256, 384, 521, 768}};
 
 /// The sizes in bits of the primes in the RSA moduli given to Miller's
-/// method. Every prime part needs about 0.096 * bits^2 bases, so larger
-/// primes cost much more.
+/// method. Every prime part needs every prime base up to Bach's bound
+/// B = 0.96 * bits^2, a little more than B / ln(B) bases, so larger primes
+/// cost much more.
 const TierValue<std::vector<std::size_t>> rsa_prime_bits{{66, 80, 128}, {66, 80, 128, 192, 256}};
 
 // ### Checks and Text ###
@@ -269,6 +270,14 @@ void check_bach_bound() {
     CHECK(std::fabs(static_cast<long double>(at_largest) / expected_at_largest - 1.0L) < 1e-8L);
     CHECK(at_largest > detail::bach_bound_for_bit_length(largest_exact - 1));
     CHECK_EQUAL(detail::bach_bound_for_bit_length(largest_exact + 1), std::numeric_limits<std::uint64_t>::max());
+
+    // The header of split_with_lambda_multiple gives the number of prime
+    // bases up to the bound, which is the work for a part that stays large.
+    const std::pair<std::uint64_t, std::ptrdiff_t> base_counts[] = {{128, 1836}, {1024, 79060}};
+    for (const auto& [bits, expected_count] : base_counts) {
+        const std::vector<bool> is_prime = test_support::sieve_below(detail::bach_bound_for_bit_length(bits) + 1);
+        CHECK_EQUAL_AT(bits, std::count(is_prime.begin(), is_prime.end(), true), expected_count);
+    }
 }
 
 // ### Perfect Powers ###
@@ -278,6 +287,83 @@ void check_one_perfect_power(const Words& n, const Words& expected_root, unsigne
     const detail::PerfectPower power = detail::perfect_power(n);
     CHECK_WORDS(label, power.root, expected_root);
     CHECK_EQUAL_AT(label, power.exponent, expected_exponent);
+}
+
+/// The product of the primes from first to last.
+Words product_of_primes(Word first, Word last) {
+    const std::vector<bool> is_prime = test_support::sieve_below(last + 1);
+    Words product{1};
+    for (Word p = first; p <= last; ++p) {
+        if (is_prime[static_cast<std::size_t>(p)]) {
+            product = reference_product(product, Words{p});
+        }
+    }
+    return product;
+}
+
+/// The number of primes k below the bit length of n for which
+/// may_be_kth_power gives true.
+std::size_t exponents_passing_filter(const Words& n) {
+    const std::size_t bits = detail::bit_length_of_words(n.data(), n.size());
+    const std::vector<bool> is_prime = test_support::sieve_below(bits);
+    std::size_t passing = 0;
+    for (std::size_t k = 2; k < bits; ++k) {
+        if (is_prime[k] && detail::may_be_kth_power(n, static_cast<unsigned>(k))) {
+            ++passing;
+        }
+    }
+    return passing;
+}
+
+void check_kth_power_filter() {
+    // Every k-th power passes, including those with a factor q among the
+    // primes that the filter checks, which leave a remainder of 0.
+    const unsigned small_exponents[] = {2, 3, 4, 5, 6, 7, 11, 13, 17, 31, 37, 61};
+    for (const unsigned k : small_exponents) {
+        for (Word root = 2; root < 3000; ++root) {
+            Words power{1};
+            for (unsigned step = 0; step < k; ++step) {
+                power = reference_product(power, Words{root});
+            }
+            CHECK_AT(std::to_string(root) + "^" + std::to_string(k), detail::may_be_kth_power(power, k));
+        }
+    }
+    CHECK(detail::may_be_kth_power(Words{7}, 1));
+    CHECK(detail::may_be_kth_power(Words{7}, 0));
+
+    // Numbers built from all the small primes leave 0, 1 or -1 modulo each
+    // of them, which passes for every k. The filter must still rule out
+    // nearly every k, so that perfect_power seldom takes a k-th root.
+    Words factorial{1};
+    for (Word factor = 2; factor <= 3000; ++factor) {
+        factorial = reference_product(factorial, Words{factor});
+    }
+    const Words primorial = product_of_primes(2, 20000);
+    const std::pair<Words, std::string> structured[] = {
+        {primorial, "the product of the primes up to 20000"},
+        {detail::add(primorial, Words{1}), "the product of the primes up to 20000, plus 1"},
+        {minus_one(primorial), "the product of the primes up to 20000, minus 1"},
+        {factorial, "3000!"},
+        {detail::add(factorial, Words{1}), "3000! plus 1"},
+        {minus_one(factorial), "3000! minus 1"},
+    };
+    for (const auto& [n, label] : structured) {
+        CHECK_AT(label, exponents_passing_filter(n) <= 1);
+        check_one_perfect_power(n, n, 1, label);
+    }
+
+    // Every prime from 20000 to 40000 divides this number exactly once, and
+    // it has 28,803 bits, so each prime q that the filter checks
+    // for k = 2 and 3 divides it. Only the test for q^2 can rule it out.
+    const Words squarefree = product_of_primes(20000, 40000);
+    CHECK(!detail::may_be_kth_power(squarefree, 2));
+    CHECK(!detail::may_be_kth_power(squarefree, 3));
+    CHECK_EQUAL(exponents_passing_filter(squarefree), std::size_t{0});
+    check_one_perfect_power(squarefree, squarefree, 1, "the product of the primes from 20000 to 40000");
+    check_one_perfect_power(reference_product(squarefree, squarefree), squarefree, 2,
+                            "the square of the product of the primes from 20000 to 40000");
+    check_one_perfect_power(reference_product(primorial, reference_product(primorial, primorial)), primorial, 3,
+                            "the cube of the product of the primes up to 20000");
 }
 
 void check_perfect_powers() {
@@ -601,6 +687,18 @@ void check_two_squares(const std::vector<std::pair<Words, std::string>>& large_p
         CHECK_EQUAL_AT(decimal_text(n), exception_thrown_by([&] { detail::two_squares_of_prime(n); }),
                        std::string("std::invalid_argument"));
     }
+    // 0 and 1 are below 2, and the message says so instead of naming the
+    // remainder modulo 4, which is 1 for the number 1.
+    for (const Words& n : {Words(), Words{1}, Words{1, 0}}) {
+        std::string message = "no exception";
+        try {
+            detail::two_squares_of_prime(n);
+        } catch (const std::invalid_argument& error) {
+            message = error.what();
+        }
+        CHECK_AT(decimal_text(n) + ": " + message, message.find("below 2") != std::string::npos);
+    }
+
     // A composite number that leaves a remainder of 1 either throws or gives
     // a correct sum.
     for (Word n = 9; n < 3000; n += 4) {
@@ -771,6 +869,7 @@ void check_miller_carmichael() {
 void run_tests() {
     check_bach_bound();
     check_perfect_powers();
+    check_kth_power_filter();
     check_square_roots_of_small_primes();
     check_square_roots_of_64_bit_primes();
     const std::vector<std::pair<Words, std::string>> large_primes = large_test_primes();

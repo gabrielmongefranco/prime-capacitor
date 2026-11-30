@@ -86,12 +86,30 @@ struct PerfectPower {
 /// so do 0 and 1.
 ///
 /// Tries every prime exponent k that the size of n allows, and keeps taking
-/// k-th roots with integer_root while they are exact. Before each root, the
-/// remainders of n modulo a few primes q = 1 (mod k) rule out most numbers
-/// that are not k-th powers. Measured on 2026-11-30 on an Intel Xeon
-/// processor with GCC 13.3 at -O2, a random number of 131,072 bits took
-/// 0.27 seconds, and one of 2^21 - 1 bits took 55 seconds.
+/// k-th roots with integer_root while they are exact. Before each root,
+/// may_be_kth_power rules out most numbers that are not k-th powers, so
+/// nearly every k costs a few remainders of n rather than a root.
+/// Measured on 2026-11-30 on an Intel Xeon processor with GCC 13.3 at -O2,
+/// a random number of 131,072 bits took 0.27 seconds, and one of 2^21 - 1
+/// bits took 55 seconds. The product of the primes up to 100,000, which has
+/// 143,816 bits, and that product plus or minus 1 each took 0.33 seconds,
+/// the same as a random number of that size.
 PerfectPower perfect_power(const Words& n);
+
+/// False when n is certainly not a k-th power, for a k of 2 or more; true
+/// when it may be one. Every k-th power gives true. k below 2 gives true.
+///
+/// Checks the remainders of n modulo a few primes q = 1 (mod 2k) above the
+/// bit length of n: a remainder that is not a k-th power modulo q rules n
+/// out, and so does a q that divides n while q^2 does not. A number that is
+/// not a k-th power passes each q with a chance of about 1/k, and about
+/// 20 / log2(k) primes q are checked, so about one in a million passes.
+///
+/// Starting above the bit length matters for numbers built from all the
+/// small primes, such as primorials, factorials, and these plus or minus 1.
+/// They leave 0, 1 or -1 modulo every small prime, which passes for every
+/// k, so small primes q would rule out none of them.
+bool may_be_kth_power(const Words& n, unsigned k);
 
 // ### Square Roots Modulo a Prime ###
 
@@ -122,9 +140,9 @@ std::optional<Words> square_root_modulo_prime(const Words& a, const Words& p);
 /// gives the Gaussian prime x + y * i that divides p.
 ///
 /// p must be prime; the caller checks. Throws std::invalid_argument when p is
-/// not 2 and does not leave a remainder of 1 when divided by 4, and also when
-/// the arithmetic shows that p is not prime. Any answer returned is checked,
-/// so x^2 + y^2 = p always holds.
+/// below 2, when p is not 2 and does not leave a remainder of 1 when divided
+/// by 4, and also when the arithmetic shows that p is not prime. Any answer
+/// returned is checked, so x^2 + y^2 = p always holds.
 std::pair<Words, Words> two_squares_of_prime(const Words& p);
 
 // ### Miller's Method ###
@@ -149,9 +167,10 @@ std::pair<Words, Words> two_squares_of_prime(const Words& p);
 /// Bach's theorem some prime base up to Bach's bound for r splits it. A part
 /// counts as a prime power once every prime base up to its bound has failed.
 ///
-/// A part that stays above 2^64 needs every prime base up to Bach's bound,
-/// about 0.96 * bits^2 of them, each with a power modulo the part, so parts
-/// of thousands of bits take a long time.
+/// A part that stays above 2^64 needs every prime base up to Bach's bound
+/// B = 0.96 * bits^2, each with a power modulo the part. There are a little
+/// more than B / ln(B) such primes: 1,836 for 128 bits and 79,060 for 1024
+/// bits. So parts of thousands of bits take a long time.
 ///
 /// Every base must give a^m = 1 modulo every part, and a part counts as a
 /// prime power only after all the bases up to its bound did. Since those

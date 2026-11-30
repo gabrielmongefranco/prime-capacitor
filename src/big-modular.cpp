@@ -113,34 +113,6 @@ Word power_modulo_small(Word base, Word exponent, Word modulus) noexcept {
     return result;
 }
 
-/// False when n is certainly not a k-th power, for a prime k: for some prime
-/// q = 1 (mod k), n mod q is neither 0 nor a k-th power modulo q, which
-/// Euler's criterion shows as (n mod q)^((q - 1) / k) != 1. True otherwise.
-///
-/// A number that is not a k-th power passes each prime q with a chance of
-/// about 1/k, so after 20 / log2(k) of them about one in a million passes.
-/// Each check reads n once, which costs far less than a k-th root.
-bool may_be_kth_power(const Words& n, unsigned k) {
-    unsigned log2_of_k = 0;
-    while ((k >> (log2_of_k + 1)) != 0) {
-        ++log2_of_k;
-    }
-    const unsigned check_count = (20 + log2_of_k - 1) / log2_of_k;
-    const Word step = 2 * Word{k};
-    unsigned checks = 0;
-    for (Word q = step + 1; checks < check_count && q <= 0xFFFFFFFFu; q += step) {
-        if (!prime_capacitor::is_prime(q)) {
-            continue;
-        }
-        ++checks;
-        const Word residue = remainder_of_words(n.data(), n.size(), static_cast<std::uint32_t>(q));
-        if (residue != 0 && power_modulo_small(residue, (q - 1) / k, q) != 1) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /// The primes up to limit, by the sieve of Eratosthenes.
 std::vector<unsigned> primes_up_to(std::size_t limit) {
     std::vector<bool> composite(limit + 1, false);
@@ -358,6 +330,42 @@ private:
 
 // ### Perfect Powers ###
 
+bool may_be_kth_power(const Words& n, unsigned k) {
+    if (k < 2) {
+        return true;
+    }
+    unsigned log2_of_k = 0;
+    while ((k >> (log2_of_k + 1)) != 0) {
+        ++log2_of_k;
+    }
+    const unsigned check_count = (20 + log2_of_k - 1) / log2_of_k;
+    const Word step = 2 * Word{k};
+    // Above 2^30 bits the primes start at 2^30, so that every q stays below
+    // 2^32 and every product modulo q fits in a word.
+    const Word start = std::min<Word>(bit_length_of(n), Word{1} << 30);
+    unsigned checks = 0;
+    for (Word q = start - start % step + 1; checks < check_count && q <= 0xFFFFFFFFu; q += step) {
+        if (q <= start || !prime_capacitor::is_prime(q)) {
+            continue;
+        }
+        ++checks;
+        const Word residue = remainder_of_words(n.data(), n.size(), static_cast<std::uint32_t>(q));
+        if (residue != 0) {
+            if (power_modulo_small(residue, (q - 1) / k, q) != 1) {
+                return false;
+            }
+            continue;
+        }
+        // q is below 2^32, so q^2 fits in a word. Every k-th power that q
+        // divides has q^k, and so q^2, as a factor.
+        Words quotient = n;
+        if (divide_by_word(quotient, q * q) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 PerfectPower perfect_power(const Words& n) {
     PerfectPower result{normalized_copy(n), 1};
     // A k-th power of 2 or more has at least k + 1 bits.
@@ -472,7 +480,11 @@ std::pair<Words, Words> two_squares_of_prime(const Words& p) {
     if (compare(modulus, Words{2}) == 0) {
         return {Words{1}, Words{1}};
     }
-    if (modulus.empty() || (modulus[0] & 3u) != 1 || is_one(modulus)) {
+    if (bit_length_of(modulus) < 2) {
+        throw std::invalid_argument("The number is below 2, so it is not prime. Use 2 or a prime that leaves a "
+                                    "remainder of 1 when divided by 4.");
+    }
+    if ((modulus[0] & 3u) != 1) {
         throw std::invalid_argument("The number is not 2 and does not leave a remainder of 1 when divided by 4, so "
                                     "it is not a prime that is a sum of two squares.");
     }
