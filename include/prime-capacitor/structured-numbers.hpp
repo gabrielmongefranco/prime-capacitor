@@ -157,12 +157,17 @@ PRIME_CAPACITOR_API BigInteger combinatorial_value(CombinatorialFamily family, s
 /// and factor_combinatorial_number would still factor that member
 /// completely.
 ///
-/// A member costs one sieve and one product, so the time grows a little
-/// faster than its length. A number that is not a member is nearly always
-/// rejected by the screen, usually by its power of 2 alone, and then costs
-/// only microseconds; one that passes the screen costs as much as a member
-/// of its size. Medians on one core of a 2026 Intel Xeon processor (GCC
-/// 13.3, Release build):
+/// Each candidate that passes the screen costs one sieve and one product,
+/// so the time grows a little faster than the length of value. The search
+/// stops in a family when it finds a match, but it still screens the other
+/// families. Candidates in different families, or neighbors in one family,
+/// can share the exponents of all six screen primes, so up to three
+/// candidates can be built for one value, whether it is a member or not.
+/// The worst case is then about three times the cost of one candidate.
+/// Most members need one candidate. A number that is not a member is nearly
+/// always rejected by the screen, usually by its power of 2 alone, and then
+/// costs only microseconds. Medians on one core of a 2026 Intel Xeon
+/// processor (GCC 13.3, Release build):
 ///
 ///   value                                                bits      time
 ///   ternary Fuss-Catalan, index 4,096                  11,264   0.07 ms
@@ -172,6 +177,12 @@ PRIME_CAPACITOR_API BigInteger combinatorial_value(CombinatorialFamily family, s
 ///   any family at its largest index                 2,097,152     53 ms
 ///   ternary index 400,000 plus 30,030^21 (passes
 ///   the screen, not a member)                       1,101,926     20 ms
+///   central binomial, index 950,913 (a Catalan
+///   candidate also passes the screen)               1,901,816     83 ms
+///   central binomial, index 950,914 (two other
+///   candidates also pass the screen)                1,901,818    125 ms
+///   not a member, built to have the screen
+///   exponents of three candidates                   1,901,816    124 ms
 ///   random number, not a member                     1,000,000  0.003 ms
 ///
 /// Throws std::invalid_argument when value is 0, std::bad_alloc when memory

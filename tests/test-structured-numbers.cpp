@@ -508,7 +508,7 @@ void test_boundary_values(const Reference& reference) {
 void test_sophie_germain() {
     // Every y from 2 to 4,096. A Python script confirmed that none of the
     // neighbors value - 2, value - 1, value + 1, value + 2 has the form
-    // 4y^4 + 1 for these y. The parts are below 2^25, so their status is
+    // 4y^4 + 1 for these y. The parts are below 2^26, so their status is
     // checked against trial division.
     for (std::uint64_t y = 2; y <= largest_small_y; ++y) {
         const BigInteger y_value(y);
@@ -650,6 +650,62 @@ void test_largest_indices() {
     }
 }
 
+void test_shared_screen_exponents() {
+    // B(950913), B(950914), and C(950923) all have the exponents 7, 5, 3, 2,
+    // 5, and 3 for the primes 2, 3, 5, 7, 11, and 13. A copy of the
+    // recognizer that printed each candidate it built showed that it builds
+    // all three for the value crafted below, B(950913) and C(950923) for
+    // B(950913), and all three for B(950914). So these values test the case
+    // where more than one candidate passes the screen.
+    struct Candidate {
+        CombinatorialFamily family;
+        std::uint64_t index;
+    };
+    constexpr Candidate candidates[] = {{CombinatorialFamily::central_binomial, 950913},
+                                        {CombinatorialFamily::central_binomial, 950914},
+                                        {CombinatorialFamily::catalan, 950923}};
+    const std::vector<PrimeFactor> screen_powers = {{2, 7}, {3, 5}, {5, 3}, {7, 2}, {11, 5}, {13, 3}};
+    for (const Candidate& candidate : candidates) {
+        const std::vector<PrimeFactor> factors =
+            prime_capacitor::combinatorial_factors(candidate.family, candidate.index);
+        CHECK_AT(candidate.index, factors.size() >= screen_powers.size());
+        if (factors.size() >= screen_powers.size()) {
+            const auto screen_end = factors.begin() + static_cast<std::ptrdiff_t>(screen_powers.size());
+            CHECK_AT(candidate.index, std::vector<PrimeFactor>(factors.begin(), screen_end) == screen_powers);
+        }
+    }
+
+    // value = k * modulus + residue, where modulus is the product of p^(e + 1)
+    // and residue the product of p^e over the six screen primes, so value has
+    // the same exponents as the three candidates. k is the smallest that
+    // gives 1,901,816 bits.
+    constexpr std::size_t bits = 1901816;
+    BigInteger modulus(1);
+    BigInteger residue(1);
+    for (const PrimeFactor& power : screen_powers) {
+        for (unsigned step = 0; step < power.exponent; ++step) {
+            modulus = modulus.times(power.prime);
+            residue = residue.times(power.prime);
+        }
+        modulus = modulus.times(power.prime);
+    }
+    const BigInteger crafted =
+        BigInteger::power_of_two(bits - 1).divide(modulus).quotient.plus(1).times(modulus).plus(residue);
+    CHECK_EQUAL(crafted.bit_length(), bits);
+    CHECK(prime_capacitor::recognize_combinatorial_number(crafted).empty());
+
+    // The crafted value differs from each candidate, and each central
+    // binomial member is found once, in its own family.
+    for (const Candidate& candidate : candidates) {
+        const BigInteger value = prime_capacitor::combinatorial_value(candidate.family, candidate.index);
+        CHECK_AT(candidate.index, !(value == crafted));
+        if (candidate.family == CombinatorialFamily::central_binomial) {
+            const std::vector<CombinatorialMatch> matches = prime_capacitor::recognize_combinatorial_number(value);
+            CHECK_AT(candidate.index, members_of(matches) == (MemberList{{candidate.family, candidate.index}}));
+        }
+    }
+}
+
 // ### Long Tier ###
 
 void test_million_bit_example() {
@@ -717,6 +773,7 @@ int main(int argument_count, char** arguments) {
         test_sophie_germain();
         test_errors();
         test_largest_indices();
+        test_shared_screen_exponents();
         if (test_support::long_tier()) {
             test_million_bit_example();
             test_half_capacity_members();
