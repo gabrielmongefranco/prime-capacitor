@@ -8,8 +8,8 @@ Summary: Tests of the prime exponents in n!, C(n, k), q-factorials, and
          q-binomial coefficients, and of the multiplicative order modulo a
          prime. Small inputs are compared with brute force and with the
          numbers built in full as BigInteger values; large inputs are
-         compared with values computed separately in Python and with the
-         figures of GitHub issue #8.
+         compared with values from tools/check-valuation-values.py and with
+         the figures of GitHub issue #8.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -47,11 +47,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 //   section 2, which gives the trillion-term table, the (2, 64, 32) example,
 //   and the counts of 6,897 and 117,249 direct checks:
 //   https://github.com/gabrielmongefranco/prime-capacitor/issues/8#issuecomment-7250565839
-// - "Python" means a separate script that uses only Python's own integers. It
-//   computes each value in two ways: by the formulas of issue #8, and by
-//   counting the j <= n for which p^i divides R_j(q), using the order of q
-//   modulo p^i (q - 1). Values small enough to build were also found by
-//   dividing the full number by p.
+// - "check script" means tools/check-valuation-values.py. It uses only
+//   Python's own integers and finds each value in at least two ways: by the
+//   formulas of issue #8, by counting the j <= n for which p^i divides R_j(q),
+//   and, for numbers small enough to build, by dividing the full number by p.
+//   Run python3 tools/check-valuation-values.py; it exits with 1 and prints
+//   the case when any way gives a value other than the one in this file.
 // - "brute force" and "built in full" mean values computed by this file.
 
 namespace {
@@ -219,7 +220,7 @@ void check_factorial_exponent() {
             CHECK_EQUAL_AT(n, factorial_exponent(n, p), running_sum);
         }
     }
-    // Python.
+    // Check script.
     CHECK_EQUAL(factorial_exponent(100, 5), 24u);
     CHECK_EQUAL(factorial_exponent(1000, 3), 498u);
     // n minus its number of one bits, and (n minus its base-3 digit sum) / 2.
@@ -262,7 +263,7 @@ void check_binomial_exponent() {
         }
     }
 
-    // Python.
+    // Check script.
     CHECK_EQUAL(binomial_exponent(10, 5, 2), 2u);
     CHECK_EQUAL(binomial_exponent(100, 50, 2), 3u);
     CHECK_EQUAL(binomial_exponent(100, 50, 3), 4u);
@@ -304,7 +305,7 @@ void check_order_brute_force() {
 }
 
 void check_order_examples() {
-    // Python. 1093 and 3511 are the two known Wieferich primes.
+    // Check script. 1093 and 3511 are the two known Wieferich primes.
     CHECK_EQUAL(multiplicative_order_modulo_prime(2, 1093), 364u);
     CHECK_EQUAL(multiplicative_order_modulo_prime(2, 3511), 1755u);
     CHECK_EQUAL(multiplicative_order_modulo_prime(2, mersenne_61), 61u);
@@ -392,8 +393,8 @@ void check_q_exponents_built_in_full() {
 
 /// 1093 is a Wieferich prime: 2^364 - 1 is divisible by 1093^2, so each block
 /// of the q-factorial adds 2 instead of 1. With r = 364 and m = 3 the
-/// exponent in [1092]_2! is 3 * 2 + v(3!) = 6 (Python). The long tier
-/// builds the 596,777-bit number (Python) and divides.
+/// exponent in [1092]_2! is 3 * 2 + v(3!) = 6 (check script). The long tier
+/// builds the 596,777-bit number (check script) and divides.
 void check_wieferich() {
     CHECK_EQUAL(q_factorial_exponent(2, 1092, 1093), 6u);
     CHECK_EQUAL(q_factorial_exponent(2, 363, 1093), 0u);
@@ -414,7 +415,7 @@ void check_wieferich() {
 // ### Large Inputs ###
 
 void check_issue_8_table() {
-    // Issue #8, also reproduced in Python.
+    // Issue #8, also confirmed by the check script.
     const std::uint64_t trillion = 1000000000000u;
     CHECK_EQUAL(q_factorial_exponent(3, trillion, 2), 1499999999987u);
     CHECK_EQUAL(q_factorial_exponent(3, trillion, 5), 312499999997u);
@@ -439,7 +440,8 @@ void check_gaussian_example() {
     CHECK_EQUAL(exponent_by_division(division.quotient, mersenne_61), 1u);
 }
 
-/// Values at the ends of the 64-bit range (Python).
+/// Values at the ends of the 64-bit range. The check script confirms every
+/// value here except the zeros whose reason is stated next to them.
 void check_large_values() {
     // The order of 2 modulo 2^61 - 1 is 61, and m = floor((2^64 - 1) / 61) is
     // below 2^61 - 1, so the answer is m.
@@ -454,7 +456,7 @@ void check_large_values() {
     // v_2(q + 1) = 64 for q = 2^64 - 1: v_2(1000!) + 500 * 63 = 994 + 31,500.
     CHECK_EQUAL(q_factorial_exponent(all_ones, 1000, 2), 32494u);
     // [n choose 1]_q = R_n(q), which is odd for odd n and has exponent
-    // v_2(q + 1) + v_2(1000) - 1 = 66 at 2 for n = 1000 (Python, from R_n built in full).
+    // v_2(q + 1) + v_2(1000) - 1 = 66 at 2 for n = 1000 (check script).
     CHECK_EQUAL(q_binomial_exponent(all_ones, 1001, 1, 2), 0u);
     CHECK_EQUAL(q_binomial_exponent(all_ones, 1000, 1, 2), 66u);
     // 2^64 - 1 is divisible by 3 and 5.
@@ -476,7 +478,7 @@ void check_large_values() {
 }
 
 void check_q_errors() {
-    // 27,670,116,110,564,327,358 (Python) does not fit in 64 bits.
+    // 27,670,116,110,564,327,358 (check script) does not fit in 64 bits.
     CHECK_EQUAL(exception_thrown_by([] { q_factorial_exponent(3, all_ones, 2); }), "std::overflow_error");
     CHECK_EQUAL(exception_thrown_by([] { q_factorial_exponent(all_ones, all_ones, 2); }), "std::overflow_error");
     CHECK_EQUAL(exception_thrown_by([] { q_factorial_exponent(5, all_ones, 2); }), "no exception");

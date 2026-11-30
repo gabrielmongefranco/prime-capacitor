@@ -253,8 +253,11 @@ std::uint64_t q_binomial_exponent(std::uint64_t q, std::uint64_t n, std::uint64_
     const std::uint64_t blocks_in_n = n / blocks.block_length;
     const std::uint64_t blocks_in_k = k / blocks.block_length;
     const std::uint64_t blocks_in_rest = (n - k) / blocks.block_length;
-    // floor(x + y) - floor(x) - floor(y) is 0 or 1 for x, y >= 0, and
-    // [n choose k]_q is an integer, so the factorial exponents cannot go below 0.
+    // floor(x + y) - floor(x) - floor(y) is 0 or 1 for x, y >= 0, so extra_block
+    // is 0 or 1. Write a, b, c for the three block counts. Since a >= b + c, the
+    // exponent of p in a! is at least the exponent in (b + c)!, which is at least
+    // the exponents in b! and c! added together, because C(b + c, b) is an
+    // integer. So in_n - in_k - in_rest cannot go below 0.
     const std::uint64_t extra_block = blocks_in_n - blocks_in_k - blocks_in_rest;
     const std::uint64_t in_n = detail::factorial_exponent_of_prime(blocks_in_n, p);
     const std::uint64_t in_k = detail::factorial_exponent_of_prime(blocks_in_k, p);
