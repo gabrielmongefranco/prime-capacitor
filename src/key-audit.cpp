@@ -63,7 +63,7 @@ constexpr std::size_t hex_digits_per_word = 16;
 /// Practical Factorization of Widely Used RSA Moduli", ACM CCS 2017
 /// (https://crocs.fi.muni.cz/_media/public/papers/nemec_roca_ccs17_preprint.pdf),
 /// which section 3.1 uses to fingerprint keys of every length. The same list
-/// is in class DlogFprint, line 511 of roca/detect.py of the authors'
+/// is self.primes in DlogFprint.__init__ in roca/detect.py of the authors'
 /// detection tool, https://github.com/crocs-muni/roca at commit
 /// df6071d502f68701427f8b1d409cab22055ad1b7.
 constexpr std::array<std::uint32_t, 39> roca_primes = {2,  3,  5,  7,  11, 13, 17, 19, 23, 29, 31, 37, 41,
@@ -377,8 +377,31 @@ std::optional<BigInteger> factor_from_sum(const BigInteger& n, const BigInteger&
     return d;
 }
 
-/// One stored power of 2 for the exponent window: the low word of 2^j in
-/// Montgomery form, and j.
+/// A fingerprint of all k words of a value, which the exponent window uses
+/// to look up stored powers. Each word, offset by a multiple of its
+/// position, passes through the mixing function of SplitMix64 (Steele, Lea,
+/// and Flood, "Fast Splittable Pseudorandom Number Generators", OOPSLA 2014),
+/// and the results are added, so values that differ in any word almost
+/// always get different fingerprints. The words are mixed independently of
+/// each other, which lets the processor work on several at once. A low word
+/// alone would not do: for n near a power of 2, such as 2^4097 - 1, most
+/// powers of 2 modulo n have a low word of 0.
+Word value_fingerprint(const Word* words, std::size_t count) noexcept {
+    constexpr std::uint64_t golden_gamma = 0x9E3779B97F4A7C15u;
+    std::uint64_t fingerprint = 0;
+    std::uint64_t position_offset = golden_gamma;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::uint64_t z = words[i] + position_offset;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBu;
+        fingerprint += z ^ (z >> 31);
+        position_offset += golden_gamma;
+    }
+    return fingerprint;
+}
+
+/// One stored power of 2 for the exponent window: the fingerprint of 2^j in
+/// Montgomery form, and j. It takes 16 bytes.
 struct BabyStep {
     Word key;
     std::uint32_t exponent;
@@ -386,7 +409,11 @@ struct BabyStep {
 
 /// The exponent window: baby steps and giant steps for s = p + q with
 /// 2^(n + 1 - s) = 1 (mod n), from isqrt(4n) up to isqrt(4n) + m^2.
-std::optional<BigInteger> exponent_window_search(const BigInteger& n, unsigned window_bits) {
+/// candidate_checks counts the values of s passed to factor_from_sum, which
+/// is at most m.
+std::optional<BigInteger> exponent_window_search(const BigInteger& n, unsigned window_bits,
+                                                 std::uint64_t& candidate_checks) {
+    candidate_checks = 0;
     const Words& modulus_words = n.words();
     const std::size_t k = modulus_words.size();
     const detail::BigMontgomery montgomery(modulus_words.data(), k);
@@ -404,7 +431,7 @@ std::optional<BigInteger> exponent_window_search(const BigInteger& n, unsigned w
             // m / j stored powers, and the matches would not tell p + q apart.
             return std::nullopt;
         }
-        baby_steps.push_back(BabyStep{power[0], j});
+        baby_steps.push_back(BabyStep{value_fingerprint(power.data(), k), j});
         detail::add_modulo(montgomery, power.data(), power.data(), power.data());
     }
     std::sort(baby_steps.begin(), baby_steps.end(), [](const BabyStep& a, const BabyStep& b) {
@@ -423,15 +450,26 @@ std::optional<BigInteger> exponent_window_search(const BigInteger& n, unsigned w
         report_defect("a power of 2 has no inverse modulo an odd number.");
     }
     const Words inverse_step = detail::to_montgomery(montgomery, *plain_inverse);
+    const BigInteger two{2};
     for (std::uint32_t i = 0; i < step_count; ++i) {
-        const BabyStep probe{current[0], 0};
+        const BabyStep probe{value_fingerprint(current.data(), k), 0};
         const auto range = std::equal_range(baby_steps.begin(), baby_steps.end(), probe,
                                             [](const BabyStep& a, const BabyStep& b) { return a.key < b.key; });
         for (auto match = range.first; match != range.second; ++match) {
+            // A fingerprint can match by chance, so 2^j is rebuilt and
+            // compared in full. The stored powers all differ, so at most one
+            // of them equals the giant step, and the search checks at most m
+            // candidates in all.
+            const BigInteger plain_stored = power_modulo(two, BigInteger(match->exponent), n);
+            if (detail::to_montgomery(montgomery, plain_stored.words()) != current) {
+                continue;
+            }
+            ++candidate_checks;
             const std::uint64_t offset = std::uint64_t{i} * step_count + match->exponent;
             if (std::optional<BigInteger> d = factor_from_sum(n, four_n, low + offset)) {
                 return d;
             }
+            break;
         }
         montgomery.multiply(current.data(), inverse_step.data(), current.data());
     }
@@ -941,6 +979,21 @@ void find_shared_primes(std::vector<DistinctModulus>& moduli, const KeyAuditOpti
 
 } // namespace
 
+namespace detail {
+
+/// The exponent window alone, for the tests, which also read the number of
+/// candidate sums it checked. It is declared again in tests/test-key-audit.cpp
+/// instead of in a header, since nothing else calls it; it is not exported.
+std::optional<BigInteger> exponent_window_search_counted(const BigInteger& n, unsigned window_bits,
+                                                         std::uint64_t& candidate_checks);
+
+std::optional<BigInteger> exponent_window_search_counted(const BigInteger& n, unsigned window_bits,
+                                                         std::uint64_t& candidate_checks) {
+    return exponent_window_search(n, window_bits, candidate_checks);
+}
+
+} // namespace detail
+
 // ### Reading Moduli ###
 
 BigInteger parse_modulus(std::string_view text) {
@@ -1130,7 +1183,8 @@ std::optional<BigInteger> find_close_prime_factor(const BigInteger& n, std::uint
         factor = fermat_search(n, root, fermat_steps);
     }
     if (!factor && exponent_window_bits != 0) {
-        factor = exponent_window_search(n, exponent_window_bits);
+        std::uint64_t candidate_checks = 0;
+        factor = exponent_window_search(n, exponent_window_bits, candidate_checks);
     }
     if (factor && (*factor <= big_one || *factor >= n || !(n % *factor).is_zero())) {
         report_defect("the search for close primes gave a number that does not properly divide n.");

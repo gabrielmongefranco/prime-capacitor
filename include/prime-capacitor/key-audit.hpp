@@ -135,7 +135,9 @@ struct ModulusLine {
 };
 
 /// One line that could not be read. message starts with "line N: ", where N
-/// is line_number, and never holds any part of the line.
+/// is line_number. It never holds the bytes of the line themselves, but it
+/// may give the position and the hexadecimal value of one byte that is not
+/// allowed.
 struct ModulusInputError {
     std::size_t line_number = 0;
     std::string message;
@@ -305,9 +307,11 @@ inline constexpr unsigned maximum_exponent_window_bits = 40;
 /// once and leaves the search to Fermat's method. That happens, for
 /// example, for n = 2^61 - 1 or for a product of factors of 2^k - 1 with a
 /// small k. Otherwise the stored powers all differ, so each giant step
-/// equals at most one of them. The powers are looked up by their low 64
-/// bits, which different powers can share by chance; each such match costs
-/// one more candidate check.
+/// equals at most one of them. The powers are looked up by a 64-bit
+/// fingerprint of all their words, and a power whose fingerprint matches is
+/// rebuilt and compared in full before its candidate is checked. The search
+/// therefore checks at most m candidates, also for n near a power of 2, such
+/// as 2^4097 - 1, where most powers of 2 share their low 64 bits.
 ///
 /// The idea of the exponent window comes from experiment 8 of issue #11 of
 /// this project. Fermat's method found RSA keys with close primes in the

@@ -31,15 +31,16 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <exception>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "prime-capacitor/prime-capacitor.hpp"
@@ -188,7 +189,9 @@ void print_help() {
            "  --fermat-steps S          Steps of Fermat's method, from 0 (off) to\n"
            "                            4,294,967,296. Default 1,048,576.\n"
            "  --exponent-window-bits W  Size of the exponent window, from 0 (off) to 40.\n"
-           "                            Default 24. It takes 2^(W/2 + 4) bytes of memory.\n"
+           "                            Default 24. It stores 2^H powers of 16 bytes\n"
+           "                            each, where H is W/2 rounded up, so it takes\n"
+           "                            2^(H + 4) bytes: 64 KiB at 24 and 16 MiB at 40.\n"
            "  --p-minus-1 B1[,B2]       Run Pollard's p - 1 method with these bounds.\n"
            "  --p-plus-1 B1[,B2[,SEEDS]]\n"
            "                            Run Williams' p + 1 method with these bounds and\n"
@@ -425,21 +428,61 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
 
 // ### Input ###
 
+/// The system's description of an errno value, or a plain note when the
+/// value is 0 because the system gave no reason.
+std::string system_error_text(int error_code) {
+    if (error_code == 0) {
+        return "the system gave no reason";
+    }
+    return std::generic_category().message(error_code);
+}
+
+/// Closes a file opened by open_binary_file.
+struct FileCloser {
+    void operator()(std::FILE* file) const noexcept { std::fclose(file); }
+};
+
+/// Opens path for reading in binary mode, or returns null and leaves the
+/// reason in errno. The C library is used instead of std::ifstream because
+/// some standard libraries report a read error on a stream as the end of the
+/// input, and std::ferror tells the two apart on every platform. MSVC marks
+/// std::fopen as deprecated, so fopen_s is used there.
+std::unique_ptr<std::FILE, FileCloser> open_binary_file(const std::string& path) {
+#if defined(_MSC_VER)
+    std::FILE* file = nullptr;
+    const errno_t result = fopen_s(&file, path.c_str(), "rb");
+    if (result != 0) {
+        errno = result;
+        return nullptr;
+    }
+    return std::unique_ptr<std::FILE, FileCloser>(file);
+#else
+    return std::unique_ptr<std::FILE, FileCloser>(std::fopen(path.c_str(), "rb"));
+#endif
+}
+
 /// Reads the whole input into text. Returns an exit code and prints the
-/// reason when the input cannot be read or is too large.
+/// reason when the input cannot be read or is too large. A file is read in
+/// binary mode; standard input is read in the mode the system gives it.
 std::optional<int> read_input(const Options& options, std::string& text) {
     const bool from_standard_input = options.path == "-";
     const std::string shown_name = from_standard_input        ? std::string("standard input")
                                    : is_safe_to_show(options.path) ? "the file \"" + options.path + "\""
                                                                     : std::string("the input file");
-    std::FILE* file = from_standard_input ? stdin : std::fopen(options.path.c_str(), "rb");
-    if (file == nullptr) {
-        std::cerr << "Error: " << shown_name << " could not be opened: " << std::strerror(errno)
-                  << ". Check the path and the permissions, then run the tool again." << std::endl;
-        return exit_input_error;
+    std::unique_ptr<std::FILE, FileCloser> opened_file;
+    if (!from_standard_input) {
+        errno = 0;
+        opened_file = open_binary_file(options.path);
+        if (!opened_file) {
+            std::cerr << "Error: " << shown_name << " could not be opened: " << system_error_text(errno)
+                      << ". Check the path and the permissions, then run the tool again." << std::endl;
+            return exit_input_error;
+        }
     }
+    std::FILE* const file = from_standard_input ? stdin : opened_file.get();
     std::vector<char> buffer(read_chunk_bytes);
     bool too_large = false;
+    errno = 0;
     for (;;) {
         const std::size_t count = std::fread(buffer.data(), 1, buffer.size(), file);
         if (count > maximum_input_bytes - text.size()) {
@@ -451,13 +494,9 @@ std::optional<int> read_input(const Options& options, std::string& text) {
             break;
         }
     }
-    const bool failed = std::ferror(file) != 0;
     const int read_error = errno;
-    if (!from_standard_input) {
-        std::fclose(file);
-    }
-    if (failed) {
-        std::cerr << "Error: " << shown_name << " could not be read: " << std::strerror(read_error)
+    if (std::ferror(file) != 0) {
+        std::cerr << "Error: " << shown_name << " could not be read: " << system_error_text(read_error)
                   << ". Check the path and the permissions, then run the tool again." << std::endl;
         return exit_input_error;
     }

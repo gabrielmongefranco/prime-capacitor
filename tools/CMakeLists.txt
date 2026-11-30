@@ -56,26 +56,34 @@ set_target_properties(prime-capacitor-storage PROPERTIES CXX_EXTENSIONS OFF)
 # weak keys, so the tool exits with code 1; PASS_REGULAR_EXPRESSION makes
 # CTest check the summary line instead of the exit code. The run on invalid
 # input checks that the first bad line is reported with its line number.
+# PASS_REGULAR_EXPRESSION alone would let a run pass even when a sanitizer
+# reports an error, so FAIL_REGULAR_EXPRESSION fails each run that prints a
+# sanitizer report.
 add_executable(prime-capacitor-audit-keys audit-keys.cpp)
 target_link_libraries(prime-capacitor-audit-keys PRIVATE prime-capacitor prime-capacitor-build-settings)
 set_target_properties(prime-capacitor-audit-keys PROPERTIES CXX_EXTENSIONS OFF)
 if(CMAKE_TESTING_ENABLED)
+    set(PRIME_CAPACITOR_SANITIZER_REPORT
+        "AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|ThreadSanitizer|runtime error")
     add_test(NAME prime-capacitor-audit-keys-example
         COMMAND prime-capacitor-audit-keys "${CMAKE_CURRENT_SOURCE_DIR}/audit-keys-example.txt")
     set_tests_properties(prime-capacitor-audit-keys-example PROPERTIES
         PASS_REGULAR_EXPRESSION "summary moduli=8 weak=4 findings=6"
+        FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
         TIMEOUT 300
         LABELS "audit")
     add_test(NAME prime-capacitor-audit-keys-invalid
         COMMAND prime-capacitor-audit-keys "${PROJECT_SOURCE_DIR}/tests/audit-keys-invalid-input.txt")
     set_tests_properties(prime-capacitor-audit-keys-invalid PROPERTIES
         PASS_REGULAR_EXPRESSION "Error: line 29: Byte 1 of the line has the value 0x2D,"
+        FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
         TIMEOUT 300
         LABELS "audit")
     add_test(NAME prime-capacitor-audit-keys-repeated
         COMMAND prime-capacitor-audit-keys "${PROJECT_SOURCE_DIR}/tests/audit-keys-repeated-input.txt")
     set_tests_properties(prime-capacitor-audit-keys-repeated PROPERTIES
         PASS_REGULAR_EXPRESSION "finding line=38 check=duplicate_modulus related_lines=27,28,29,30,31,32,33,34,35,36 more_related_lines=yes"
+        FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
         TIMEOUT 300
         LABELS "audit")
 endif()

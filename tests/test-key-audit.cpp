@@ -47,6 +47,16 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "big-number-arithmetic.hpp"
 #include "test-support.hpp"
 
+namespace prime_capacitor::detail {
+
+/// The exponent window of find_close_prime_factor alone, defined in
+/// src/key-audit.cpp. candidate_checks receives the number of candidate sums
+/// it checked.
+std::optional<BigInteger> exponent_window_search_counted(const BigInteger& n, unsigned window_bits,
+                                                         std::uint64_t& candidate_checks);
+
+} // namespace prime_capacitor::detail
+
 namespace {
 
 using prime_capacitor::BigInteger;
@@ -670,9 +680,9 @@ void test_batch_gcd_large() {
 
 /// The masks of RocaFingerprinter.prints in roca/detect.py of the ROCA
 /// authors (https://github.com/crocs-muni/roca, commit
-/// df6071d502f68701427f8b1d409cab22055ad1b7, starting at line 788), one for
-/// each prime from 3 to 167: bit r is set when the detection tool accepts a
-/// modulus that leaves remainder r. Copied as text from that file.
+/// df6071d502f68701427f8b1d409cab22055ad1b7), one for each prime from 3 to
+/// 167: bit r is set when the detection tool accepts a modulus that leaves
+/// remainder r. Copied as text from that file.
 const char* const published_roca_masks[38] = {
     "6",
     "30",
@@ -953,6 +963,54 @@ void test_close_primes(std::vector<BigInteger>& prime_pool, RandomGenerator& ran
     CHECK(throws<std::length_error>([] {
         find_close_prime_factor(BigInteger::power_of_two(16384) + 1, 1, 0);
     }));
+}
+
+/// The exponent window checks at most m = 2^ceil(W / 2) candidate sums. For
+/// n near a power of 2, most powers of 2 modulo n have the same low 64 bits,
+/// so a lookup by those bits alone would give about m^2 candidates: about 16
+/// million at 24 bits for 2^4097 - 1, which take about 110 seconds in a
+/// Release build.
+void test_exponent_window_candidates(const std::vector<BigInteger>& prime_pool, RandomGenerator& random) {
+    using prime_capacitor::detail::exponent_window_search_counted;
+    constexpr unsigned window_bits = 24;
+    constexpr std::uint64_t step_count = std::uint64_t{1} << ((window_bits + 1) / 2);
+
+    // 2 has order 4,097 modulo 2^4097 - 1, 8,192 modulo 2^4096 + 1, and
+    // 4,099 modulo 2^4099 - 1, all above the 4,096 stored powers, so the
+    // window runs in full.
+    const std::vector<std::pair<const char*, BigInteger>> near_powers = {
+        {"2^4097 - 1", BigInteger::power_of_two(4097) - 1},
+        {"2^4096 + 1", BigInteger::power_of_two(4096) + 1},
+        {"2^4099 - 1", BigInteger::power_of_two(4099) - 1},
+    };
+    for (const auto& [name, n] : near_powers) {
+        std::uint64_t candidate_checks = 0;
+        const auto start = std::chrono::steady_clock::now();
+        const std::optional<BigInteger> factor = exponent_window_search_counted(n, window_bits, candidate_checks);
+        std::cout << "  exponent window of 24 bits on " << name << ": " << candidate_checks << " candidates, "
+                  << seconds_since(start) << " seconds.\n";
+        CHECK_AT(name, !factor);
+        CHECK_AT(name, candidate_checks <= step_count);
+        CHECK_AT(name, candidate_checks > 0);
+        CHECK_AT(name, factor == prime_capacitor::find_close_prime_factor(n, 0, window_bits));
+    }
+
+    // A modulus whose primes the window finds: q - p near 2^139 for 256-bit
+    // primes, as in test_close_primes.
+    const BigInteger p = random_prime_256(random);
+    const BigInteger n = p * prime_capacitor::next_prime(p + BigInteger::power_of_two(139));
+    std::uint64_t found_checks = 0;
+    CHECK_EQUAL(exponent_window_search_counted(n, window_bits, found_checks), std::optional<BigInteger>(p));
+    CHECK(found_checks >= 1 && found_checks <= step_count);
+
+    // Random primes far apart: 2 has a large order, so a candidate is
+    // checked only when the giant step equals a stored power, which almost
+    // never happens.
+    for (std::size_t i = 0; i + 1 < prime_pool.size() && i < 6; i += 2) {
+        std::uint64_t random_checks = 0;
+        CHECK_AT(i, !exponent_window_search_counted(prime_pool[i] * prime_pool[i + 1], 16, random_checks));
+        CHECK_AT(i, random_checks == 0);
+    }
 }
 
 // ### Whole Audit ###
@@ -1474,6 +1532,7 @@ void run_tests() {
     test_batch_gcd(prime_pool, random);
     test_roca(prime_pool, random);
     test_close_primes(prime_pool, random);
+    test_exponent_window_candidates(prime_pool, random);
     test_audit(prime_pool, random);
     test_related_limits(prime_pool, random);
     test_shared_prime_chain(random);
