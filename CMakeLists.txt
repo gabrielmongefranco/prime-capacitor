@@ -120,6 +120,7 @@ endif()
 
 add_library(prime-capacitor
     src/big-integer.cpp
+    src/big-number-arithmetic.cpp
     src/big-primality.cpp
     src/c-interface.cpp
     src/factor.cpp
