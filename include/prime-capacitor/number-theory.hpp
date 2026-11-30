@@ -91,8 +91,8 @@ using FactorVisitor = std::function<bool(std::uint64_t n, const std::vector<Prim
 ///
 /// Throws std::invalid_argument when first is 0 or above last or when visit
 /// is empty, std::bad_alloc when memory runs out, InternalError only if the
-/// library detects a defect in itself, and any exception that visit throws. Safe to use from several
-/// threads at once.
+/// library detects a defect in itself, and any exception that visit throws.
+/// Safe to use from several threads at once.
 PRIME_CAPACITOR_API void factor_range(std::uint64_t first, std::uint64_t last, const FactorVisitor& visit);
 
 /// Prime power. Returns the prime p and the exponent e when n is p^e with e
