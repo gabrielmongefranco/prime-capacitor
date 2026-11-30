@@ -47,6 +47,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
 #include "big-factor.hpp"
+#include "big-primality.hpp"
 #endif
 
 namespace {
@@ -71,7 +72,7 @@ constexpr TierValue<int> random_number_count{30, 200};
 
 /// The largest number of words of the random numbers. Most of the time goes
 /// to the strong probable-prime test of each cofactor, which grows with the
-/// cube of its size.
+/// cube of its size up to maximum_tested_cofactor_bits.
 constexpr TierValue<std::size_t> largest_random_words{100, 160};
 
 /// The index of the ternary Fuss-Catalan number that is factored completely.
@@ -535,6 +536,31 @@ void check_random_numbers() {
     }
 }
 
+/// A cofactor of up to maximum_tested_cofactor_bits bits gets the strong
+/// probable-prime test to base 2; a longer one is returned untested as
+/// unknown. Each 2^e - 1 below is composite, because e is not prime, and
+/// fails that test, so the kind shows whether the test ran. 2^65536 - 1
+/// would take tens of seconds to test, so a slow run here also points to a
+/// test that should have been skipped.
+void check_untested_cofactors() {
+    CHECK_EQUAL(prime_capacitor::maximum_tested_cofactor_bits, std::size_t{8192});
+    struct Case {
+        unsigned exponent;
+        CofactorKind kind;
+    };
+    for (const Case& test : {Case{4096, CofactorKind::composite}, Case{8192, CofactorKind::composite},
+                             Case{8193, CofactorKind::unknown}, Case{65536, CofactorKind::unknown}}) {
+        const BigInteger n = to_big(mersenne_number(test.exponent));
+        // The bound 2 removes no prime from an odd n, so the cofactor is n.
+        for (const BoundedFactorization& answer :
+             {prime_capacitor::factor_with_bound(n, 2), SmallPrimeProducts(2).factor(n)}) {
+            CHECK_EQUAL_AT(test.exponent, factors_text(answer.factors), std::string("no factors"));
+            CHECK_EQUAL_AT(test.exponent, answer.cofactor, n);
+            CHECK_EQUAL_AT(test.exponent, answer.cofactor_kind, test.kind);
+        }
+    }
+}
+
 /// The largest bound holds every prime up to 2^24, including 16,777,213,
 /// the largest.
 void check_largest_bound() {
@@ -738,6 +764,43 @@ void check_tree_shape() {
     }
 }
 
+/// The strong probable-prime test to base 2 that classifies cofactors, on
+/// numbers whose answers are known: the primes 3 and 2^127 - 1 pass, and so
+/// do the composite numbers 2,047 = 23 * 89, 2^67 - 1, and 2^128 + 1, which
+/// are strong pseudoprimes to base 2. 9, (2^61 - 1) * (2^31 - 1), and
+/// 2^8192 - 1 fail.
+void check_strong_test_to_base_2() {
+    const ReferenceWords two_to_128_plus_1{1, 0, 1};
+    struct Case {
+        std::string name;
+        ReferenceWords n;
+        bool passes;
+    };
+    const Case cases[] = {
+        {"3", reference_from(3), true},
+        {"2047", reference_from(2047), true},
+        {"9", reference_from(9), false},
+        {"2^67 - 1", mersenne_number(67), true},
+        {"2^127 - 1", mersenne_number(127), true},
+        {"2^128 + 1", two_to_128_plus_1, true},
+        {"(2^61 - 1) * (2^31 - 1)", test_support::multiply_words(mersenne_number(61), reference_from(2147483647)),
+         false},
+        {"2^8192 - 1", mersenne_number(8192), false},
+    };
+    for (const Case& test : cases) {
+        CHECK_EQUAL_AT(test.name, detail::passes_strong_test_to_base_2(test.n), test.passes);
+    }
+}
+
+/// factor_with_bound uses trial division for n of fewer than 96 words, which
+/// is n of at most 6,080 bits, as its documentation says, for every bound.
+void check_trial_division_threshold() {
+    for (const std::uint64_t bound : test_bounds) {
+        CHECK_AT(bound, detail::trial_division_is_faster(bound, 95));
+        CHECK_AT(bound, !detail::trial_division_is_faster(bound, 96));
+    }
+}
+
 /// A defect check: factors that do not multiply back to n are reported.
 void check_defect_detection() {
     const Words n = test_support::multiply_words(mersenne_number(127), reference_from(9));
@@ -761,6 +824,7 @@ int main(int argc, char** argv) {
         check_fuss_catalan();
         check_built_numbers();
         check_random_numbers();
+        check_untested_cofactors();
         check_largest_bound();
 #if PRIME_CAPACITOR_TEST_THREADS_SUPPORTED
         check_threads();
@@ -771,6 +835,8 @@ int main(int argc, char** argv) {
         check_reduction();
         check_tree_against_trial_division();
         check_tree_shape();
+        check_strong_test_to_base_2();
+        check_trial_division_threshold();
         check_defect_detection();
 #endif
     });

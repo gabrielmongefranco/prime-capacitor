@@ -189,14 +189,12 @@ bool trial_division_is_faster(std::uint64_t bound, std::size_t word_count) noexc
 
 // ### Finishing ###
 
-/// Returns true when the odd n of at least 3 passes the strong probable-prime
-/// test to base 2. A false answer proves n composite.
-bool passes_strong_test_to_base_2(const Words& n);
-
 /// Builds the answer from the primes found and the cofactor left: factors
 /// a cofactor below 2^64 completely, classifies a larger one, and checks
 /// that the factors and the cofactor multiply back to n. Throws
-/// InternalError when that check fails.
+/// InternalError when that check fails. Only a cofactor of at most
+/// maximum_tested_cofactor_bits bits gets the strong probable-prime test to
+/// base 2, as the documentation of that constant explains.
 BoundedFactorization finish_bounded_factorization(const Words& n, std::vector<PrimeFactor> factors, Words cofactor,
                                                   std::uint64_t bound);
 

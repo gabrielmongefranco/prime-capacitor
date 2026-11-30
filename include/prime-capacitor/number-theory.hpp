@@ -110,6 +110,18 @@ PRIME_CAPACITOR_API std::optional<PrimeFactor> prime_power(std::uint64_t n) noex
 /// 2^24, which is 16,777,216. There are 1,077,871 primes up to it.
 inline constexpr std::uint64_t maximum_factor_bound = std::uint64_t{1} << 24;
 
+/// The largest cofactor, in bits, that factor_with_bound and
+/// SmallPrimeProducts give the strong probable-prime test to base 2: 8,192.
+///
+/// The test takes one modular squaring per bit of the cofactor, so its time
+/// grows with the cube of the cofactor's length, while the time to find the
+/// small primes grows much more slowly. On one core of a 2026 Intel Xeon
+/// processor the test took about 0.1 seconds at 8,192 bits, 0.7 seconds at
+/// 16,384 bits, and 6 seconds at 32,768 bits, against a few milliseconds to
+/// find the primes up to 2^16 at those sizes. A larger cofactor is returned
+/// untested, as CofactorKind::unknown.
+inline constexpr std::size_t maximum_tested_cofactor_bits = 8192;
+
 /// What is known about the cofactor of a BoundedFactorization: the part of n
 /// that has no prime factor up to the bound.
 enum class CofactorKind {
@@ -124,9 +136,10 @@ enum class CofactorKind {
     /// The cofactor is proven composite: it failed the strong probable-prime
     /// test to base 2. Its prime factors are all above the bound.
     composite,
-    /// The cofactor is at least 2^64 and passed the strong probable-prime
-    /// test to base 2, so it is very likely prime but not proven. Pass it to
-    /// is_prime for an exact answer.
+    /// The cofactor is at least 2^64 and either passed the strong
+    /// probable-prime test to base 2, so it is very likely prime but not
+    /// proven, or has more than maximum_tested_cofactor_bits bits and was not
+    /// tested. Pass it to is_prime for an exact answer.
     unknown
 };
 
@@ -155,13 +168,20 @@ struct BoundedFactorization {
 /// bound must be from 2 to maximum_factor_bound, and n at least 1. An n below
 /// 2^64 is factored completely with factor(), whatever the bound.
 ///
-/// For n of fewer than 6,144 bits the primes are tried one at a time, each
-/// with about one multiplication per 64-bit word of n, which measured faster
-/// than building the tree for one number. Larger n build a
-/// SmallPrimeProducts for the bound and use it once; keep a
-/// SmallPrimeProducts instead when factoring many numbers with one bound.
-/// Before returning, the library checks that the factors and the cofactor
-/// multiply back to n.
+/// For n of at most 6,080 bits (fewer than 96 words of 64 bits) the primes
+/// are tried one at a time, each with about one multiplication per word of
+/// n. Larger n build a SmallPrimeProducts for the bound and use it once; keep
+/// a SmallPrimeProducts instead when factoring many numbers with one bound.
+/// Near 96 words the two methods took about the same time for most bounds
+/// measured; with some bounds, such as 2^16, the tree was faster from 48
+/// words on, by less than a millisecond.
+///
+/// A cofactor of 2^64 or more and up to maximum_tested_cofactor_bits bits is
+/// given the strong probable-prime test to base 2, which for such sizes
+/// usually takes longer than finding the primes: about 0.1 seconds at 8,192
+/// bits on the processor described at maximum_tested_cofactor_bits. A larger
+/// cofactor is not tested. Before returning, the library checks that the
+/// factors and the cofactor multiply back to n.
 ///
 /// Throws std::invalid_argument when n is 0 or bound is outside its range,
 /// std::bad_alloc when memory runs out, and InternalError only if the
@@ -186,9 +206,11 @@ class PrimeProductTree;
 /// The tree takes memory and time to build, both growing with the bound. On
 /// one core of a 2026 Intel Xeon processor, the bound 2^20 takes about 0.015
 /// seconds and 4 MB, and the largest bound, 2^24, about 0.2 seconds and
-/// 65 MB. With the bound 2^24, factor takes about 5 milliseconds for a
-/// random number of 1,024 bits and about 0.6 seconds for one of 131,072
-/// bits, against about 0.05 and 5 seconds for trying each prime in turn.
+/// 65 MB. With the bound 2^24, finding the primes takes about 5
+/// milliseconds for a random number of 1,024 bits and about 0.6 seconds for
+/// one of 131,072 bits, against about 0.05 and 5 seconds for trying each
+/// prime in turn. The strong probable-prime test of the cofactor adds to
+/// that, as described at maximum_tested_cofactor_bits.
 /// A number made of thousands of distinct primes near the bound takes
 /// longer, about 2 seconds at 128,000 bits, because the tree is searched
 /// along thousands of paths.

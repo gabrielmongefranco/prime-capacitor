@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-primality.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: Is prime, next prime, and previous prime for numbers of up to
          131,072 bits. Numbers of 2^64 and above are proven prime with the
          tests for Mersenne and Proth numbers when they have one of those
@@ -535,6 +535,11 @@ bool passes_bounded_base_test(const std::vector<Word>& n, unsigned thread_count,
     }
     const std::uint64_t bound = bounded_base_limit_for_bit_length(bit_length_of_words(n.data(), n.size()));
     return setup.passes_odd_prime_bases(bound, thread_count, chunk_size);
+}
+
+bool passes_strong_test_to_base_2(const std::vector<Word>& n) {
+    MillerRabinSetup setup(n);
+    return setup.passes_base_2();
 }
 
 namespace {

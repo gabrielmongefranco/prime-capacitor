@@ -37,6 +37,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "prime-capacitor/prime-capacitor.hpp"
 
+#include "big-primality.hpp"
 #include "bit-operations.hpp"
 #include "montgomery.hpp"
 #include "prime-table.hpp"
@@ -165,8 +166,12 @@ bool product_matches(const Words& n, const std::vector<PrimeFactor>& factors, co
 ///   bound 2^20:   1.59  1.19  0.97  0.83  0.72  0.64
 ///   bound 2^24:   1.89  1.42  1.16  0.98  0.86  0.76
 ///
-/// The two cost about the same near 96 words for most bounds, so one size
-/// serves every bound.
+/// A ratio below 1 means the tree was faster. The two cost about the same
+/// near 96 words for most bounds, so one size serves every bound. With the
+/// bound 2^16 the tree is faster from 48 words on, but trial division there
+/// takes under 1.3 milliseconds at 80 words, so the tree saves less than a
+/// millisecond, and the strong probable-prime test of the cofactor, which
+/// follows either way, takes about 20 milliseconds at that size.
 constexpr std::size_t tree_minimum_words = 96;
 
 } // namespace
@@ -473,27 +478,6 @@ bool trial_division_is_faster(std::uint64_t bound, std::size_t word_count) noexc
 
 // ### Finishing ###
 
-bool passes_strong_test_to_base_2(const Words& n) {
-    const Words minus_one = subtract(n, Words{1});
-    const std::size_t twos = trailing_zero_bits(minus_one);
-    const Words value = power_modulo(Words{2}, shift_right(minus_one, twos), n);
-    if (is_one(value) || value == minus_one) {
-        return true;
-    }
-    const BigMontgomery modulus(n.data(), n.size());
-    Words form = to_montgomery(modulus, value);
-    for (std::size_t round = 1; round < twos; ++round) {
-        modulus.square(form.data(), form.data());
-        if (form == modulus.minus_one()) {
-            return true;
-        }
-        if (form == modulus.one()) {
-            return false; // Every later square is 1 too, never -1.
-        }
-    }
-    return false;
-}
-
 BoundedFactorization finish_bounded_factorization(const Words& n, std::vector<PrimeFactor> factors, Words cofactor,
                                                   std::uint64_t bound) {
     remove_top_zero_words(cofactor);
@@ -511,10 +495,13 @@ BoundedFactorization finish_bounded_factorization(const Words& n, std::vector<Pr
         report_bounded_factor_defect(); // 2 is always within the bound.
     } else if (compare(cofactor, square(Words{bound + 1})) < 0) {
         kind = CofactorKind::prime;
-    } else if (passes_strong_test_to_base_2(cofactor)) {
-        kind = CofactorKind::unknown;
-    } else {
+    } else if (bit_length_of_words(cofactor.data(), cofactor.size()) <= maximum_tested_cofactor_bits &&
+               !passes_strong_test_to_base_2(cofactor)) {
         kind = CofactorKind::composite;
+    } else {
+        // Larger cofactors are left untested, because the test's time grows
+        // with the cube of their length and soon far exceeds the factoring.
+        kind = CofactorKind::unknown;
     }
     if (!product_matches(n, factors, cofactor)) {
         report_bounded_factor_defect();
