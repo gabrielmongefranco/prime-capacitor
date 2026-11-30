@@ -89,9 +89,9 @@ using FactorVisitor = std::function<bool(std::uint64_t n, const std::vector<Prim
 /// 2^64 most of the time goes to the parts left over, and the gain is small.
 /// The memory stays near 10 megabytes however long the range is.
 ///
-/// Throws std::invalid_argument when first is 0 or above last, std::bad_alloc
-/// when memory runs out, InternalError only if the library detects a defect in
-/// itself, and any exception that visit throws. Safe to use from several
+/// Throws std::invalid_argument when first is 0 or above last or when visit
+/// is empty, std::bad_alloc when memory runs out, InternalError only if the
+/// library detects a defect in itself, and any exception that visit throws. Safe to use from several
 /// threads at once.
 PRIME_CAPACITOR_API void factor_range(std::uint64_t first, std::uint64_t last, const FactorVisitor& visit);
 
@@ -125,8 +125,9 @@ PRIME_CAPACITOR_API std::uint64_t smallest_nonresidue(std::uint64_t p);
 
 /// Square root modulo a prime. Returns the smaller x of the two with
 /// x^2 = a (mod p), with x from 0 to (p - 1) / 2, or no value when a is not a
-/// square modulo p. Any a is accepted and reduced modulo p first. Uses the
-/// Tonelli-Shanks method.
+/// square modulo p. Modulo 2 every number is its own only square root, so the
+/// answer for p = 2 is a mod 2. Any a is accepted and reduced modulo p first.
+/// Uses the Tonelli-Shanks method.
 ///
 /// Throws std::invalid_argument when p is not prime.
 PRIME_CAPACITOR_API std::optional<std::uint64_t> sqrt_mod_prime(std::uint64_t a, std::uint64_t p);

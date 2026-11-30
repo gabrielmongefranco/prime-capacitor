@@ -374,7 +374,8 @@ PRIME_CAPACITOR_API pc_status pc_prime_power_u64(uint64_t n, uint64_t *prime, ui
  *
  * - pc_smallest_nonresidue_u64: the smallest quadratic non-residue modulo an
  *   odd prime p. A p of 2 gives PC_INVALID_ARGUMENT.
- * - pc_sqrt_mod_prime_u64: the smaller square root of a modulo p.
+ * - pc_sqrt_mod_prime_u64: the smaller square root of a modulo p, which is
+ *   a mod 2 when p is 2.
  * - pc_kth_root_mod_prime_u64: a k-th root of a modulo p. A k of 0 gives
  *   PC_INVALID_ARGUMENT.
  * - pc_primitive_root_u64: the smallest primitive root modulo p.
