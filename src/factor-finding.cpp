@@ -46,21 +46,26 @@ namespace {
 // ### Configuration ###
 
 /// The number of primes of the first stage between two checks of the
-/// greatest common divisor. A check costs about as much as a few
-/// multiplications modulo n, and these primes cost tens of thousands, so the
-/// checks take a small share of the time. A check that returns n repeats at
-/// most this many primes one at a time.
+/// greatest common divisor. A check costs about as much as 40 to 140
+/// multiplications modulo n, depending on the size of n, and these primes
+/// cost tens of thousands, so the checks take well under 1 percent of the
+/// time. A check that returns n repeats at most this many primes one at a
+/// time.
 constexpr std::size_t stage_one_primes_per_check = 4096;
 
 /// The fewest and most primes of the second stage between two checks. The
 /// count is 2 D within these limits, so that a chunk of primes spans a
 /// bounded number of giant steps, which are kept in memory for the chunk.
+/// Each prime costs about one multiplication, so at the fewest primes, used
+/// when D is 30 or less, the checks take a noticeable share of the second
+/// stage.
 constexpr std::size_t stage_two_fewest_primes_per_check = 256;
 constexpr std::size_t stage_two_most_primes_per_check = 8192;
 
 /// The candidates for the step D of the second stage, largest first. Each is
 /// a product of the first primes, so that few numbers below D / 2 are
-/// prime to it and the baby steps are few.
+/// prime to it and the baby steps are few. Each prime factor of a candidate
+/// is at most half of it, which stage_two_step relies on.
 constexpr std::uint64_t stage_two_step_candidates[] = {30030, 2310, 210, 30, 6};
 
 /// The starting values of the p + 1 method as fractions, numerator first.
@@ -843,7 +848,7 @@ std::uint64_t stage_two_step(std::uint64_t b1, std::uint64_t b2) noexcept {
     }
     const std::uint64_t range = b2 - b1;
     for (const std::uint64_t candidate : stage_two_step_candidates) {
-        if (candidate <= b1 && candidate * candidate <= 10 * range) {
+        if (candidate / 2 <= b1 && candidate * candidate <= 10 * range) {
             return candidate;
         }
     }

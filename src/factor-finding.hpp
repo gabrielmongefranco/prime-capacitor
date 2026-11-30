@@ -35,6 +35,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <optional>
 
 #include "big-number-arithmetic.hpp"
+#include "prime-table.hpp" // odd_prime_generator_limit, which the rules below name.
 
 namespace prime_capacitor::detail {
 
@@ -114,15 +115,16 @@ std::optional<Words> ecm(const Words& n, std::uint64_t b1, std::uint64_t b2, uns
                          std::uint64_t first_sigma);
 
 /// The step D of the standard continuation for these bounds: the largest of
-/// 2, 6, 30, 210, 2310, and 30030 that is at most b1 and whose square is at
-/// most 10 (b2 - b1). Each prime q of the second stage is handled as
+/// 2, 6, 30, 210, 2310, and 30030 whose half is at most b1 and whose square
+/// is at most 10 (b2 - b1). Each prime q of the second stage is handled as
 /// q = m D +- j with j at most D / 2, and one comparison covers both m D - j
 /// and m D + j. The baby steps cost about D / 10 operations and the giant
 /// steps (b2 - b1) / D, so a D near the square root of 10 (b2 - b1) keeps
-/// both small next to the one multiplication for each prime. A D of
-/// at most b1 keeps m at 1 or more, and every prime factor of D at most b1.
-/// The tests use this to predict exactly which numbers the second stage
-/// catches.
+/// both small next to the one multiplication for each prime. Every prime q
+/// of the second stage is above b1, so a D of at most 2 b1 keeps m at 1 or
+/// more. Each prime factor of these D is at most D / 2, and so at most b1,
+/// which makes q, and with it j, prime to D. The tests use this to predict
+/// exactly which numbers the second stage catches.
 std::uint64_t stage_two_step(std::uint64_t b1, std::uint64_t b2) noexcept;
 
 // ### Recommended Bounds ###

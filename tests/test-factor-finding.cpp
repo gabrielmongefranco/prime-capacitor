@@ -9,8 +9,8 @@ Summary: Tests of the p - 1 method, the p + 1 method, and the elliptic curve
          arithmetic whether each method must find the prime, and checks the
          answer both ways. Larger primes are built so that p - 1 or p + 1 has
          only small prime factors, and the elliptic curve cases use curves
-         whose point orders were found with separate exact arithmetic. Every
-         factor returned is checked by division.
+         whose point orders the test confirms with its own curve arithmetic.
+         Every factor returned is checked by division.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -28,9 +28,11 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -42,8 +44,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #endif
 
 #include "prime-capacitor/big-integer.hpp"
+// factor-finding.hpp alone must provide odd_prime_generator_limit, which its
+// rules name, so prime-table.hpp is not included here.
 #include "factor-finding.hpp"
-#include "prime-table.hpp"
 #include "test-support.hpp"
 
 namespace {
@@ -74,6 +77,24 @@ constexpr TierValue<int> built_prime_count{3, 20};
 /// mix of found and missed primes in both stages.
 constexpr std::uint64_t sweep_b1 = 1000;
 constexpr std::uint64_t sweep_b2 = 60000;
+
+/// The bounds of the sweeps with a small B1, and the step D of the second
+/// stage that each must give. Each B1 is half of its D, the smallest B1 that
+/// allows that D, so the second stage starts with giant step m = 1 and uses
+/// baby steps j up to B1. Each B2 is large enough for its D.
+struct SmallBoundCase {
+    std::uint64_t b1;
+    std::uint64_t b2;
+    std::uint64_t step;
+};
+constexpr SmallBoundCase small_bound_cases[] = {
+    {3, 60000, 6}, {15, 60000, 30}, {105, 60000, 210}, {1155, 600000, 2310}};
+
+/// The number of random primes of 18 to 24 bits in the sweeps with a small B1.
+constexpr TierValue<int> small_bound_sweep_count{12, 200};
+
+/// The largest second-stage bound of the test.
+constexpr std::uint64_t largest_sweep_b2 = 600000;
 
 /// A prime of 160 bits whose neighbors have prime factors too large for any
 /// bound used here: q - 1 is a multiple of 2^61 - 1 and q + 1 is a multiple of
@@ -198,7 +219,7 @@ Word order_left_after_stage_one(Word order, std::uint64_t b1) {
 /// The primes up to the largest second-stage bound of the test.
 const std::vector<Word>& primes_for_stage_two() {
     static const std::vector<Word> primes = [] {
-        const std::vector<bool> is_prime = test_support::sieve_below(2 * sweep_b2 + 2);
+        const std::vector<bool> is_prime = test_support::sieve_below(largest_sweep_b2 + 1);
         std::vector<Word> list;
         for (std::size_t n = 0; n < is_prime.size(); ++n) {
             if (is_prime[n]) {
@@ -279,15 +300,205 @@ std::optional<bool> predict_p_plus_1(Word p, std::uint64_t b1, std::uint64_t b2,
     return found;
 }
 
-/// A random prime of 26 to 34 bits, with each size equally likely.
-Word random_sweep_prime(RandomGenerator& random) {
-    const unsigned bits = 26 + static_cast<unsigned>(random.next_below(9));
+// ### Reference Curve Arithmetic ###
+
+/// Arithmetic modulo a prime below 2^32, where the product of two values
+/// fits in one word.
+struct SmallPrimeField {
+    using Value = Word;
+    Word p;
+
+    Value from(Word value) const { return value % p; }
+    Value add(Value a, Value b) const { return (a + b) % p; }
+    Value subtract(Value a, Value b) const { return (a + p - b) % p; }
+    Value multiply(Value a, Value b) const { return a * b % p; }
+    Value inverse(Value a) const { return test_support::power_modulo(a, p - 2, p); } // Fermat's little theorem.
+    bool is_zero(Value a) const { return a == 0; }
+};
+
+/// Arithmetic modulo a prime of any size, with the library's tested general
+/// arithmetic: products, division, and inverses, but none of the code of the
+/// factor-finding methods.
+struct BigPrimeField {
+    using Value = Words;
+    Words p;
+
+    Value reduce(const Words& value) const { return detail::divide(value, p).remainder; }
+    Value from(Word value) const { return reduce({value}); }
+    Value add(const Value& a, const Value& b) const { return reduce(detail::add(a, b)); }
+    Value subtract(const Value& a, const Value& b) const { return reduce(detail::subtract(detail::add(a, p), b)); }
+    Value multiply(const Value& a, const Value& b) const { return reduce(detail::multiply(a, b)); }
+    Value inverse(const Value& a) const { return *detail::inverse_modulo(a, p); }
+    bool is_zero(const Value& a) const {
+        return std::all_of(a.begin(), a.end(), [](Word word) { return word == 0; });
+    }
+};
+
+/// The curve b y^2 = x^3 + A x^2 + x of Suyama's parametrization for sigma,
+/// modulo a prime, with its starting point (u^3 : v^3), where u = sigma^2 - 5
+/// and v = 4 sigma, and (A + 2) / 4 = (v - u)^3 (3u + v) / (16 u^3 v). Points
+/// are held as (X : Z) without y, and Z = 0 is the zero of the group.
+template <typename Field>
+class ReferenceCurve {
+public:
+    using Value = typename Field::Value;
+
+    ReferenceCurve(const Field& field, Word sigma) : field_(field) {
+        const Value s = field.from(sigma);
+        const Value u = field.subtract(field.multiply(s, s), field.from(5));
+        const Value v = field.multiply(field.from(4), s);
+        const Value u_cubed = field.multiply(field.multiply(u, u), u);
+        start_ = {u_cubed, field.multiply(field.multiply(v, v), v)};
+        const Value v_minus_u = field.subtract(v, u);
+        const Value numerator = field.multiply(field.multiply(field.multiply(v_minus_u, v_minus_u), v_minus_u),
+                                               field.add(field.multiply(field.from(3), u), v));
+        const Value denominator = field.multiply(field.multiply(field.from(16), u_cubed), v);
+        if (field.is_zero(denominator)) {
+            return;
+        }
+        a24_ = field.multiply(numerator, field.inverse(denominator));
+        // A = -2 and A = 2 give (A + 2) / 4 = 0 and 1, where the cubic has a
+        // repeated root and the curve is not an elliptic curve.
+        usable_ = !field.is_zero(a24_) && !field.is_zero(field.subtract(a24_, field.from(1)));
+    }
+
+    /// False when 16 u^3 v is 0 modulo the prime or the curve is singular.
+    bool usable() const { return usable_; }
+
+    /// True when k times the starting point is the zero, for k of 1 or more,
+    /// by the Montgomery ladder.
+    bool times_is_zero(const Words& k) const {
+        Point low = start_;
+        Point high = twice(start_);
+        for (std::size_t bit = test_support::bit_length_of_words(k) - 1; bit-- > 0;) {
+            if (((k[bit / 64] >> (bit % 64)) & 1u) != 0) {
+                low = sum(high, low, start_);
+                high = twice(high);
+            } else {
+                high = sum(high, low, start_);
+                low = twice(low);
+            }
+        }
+        return field_.is_zero(low.z);
+    }
+
+private:
+    struct Point {
+        Value x;
+        Value z;
+    };
+
+    /// 2 P: X = (X + Z)^2 (X - Z)^2 and Z = 4XZ ((X - Z)^2 + a24 4XZ), where
+    /// 4XZ = (X + Z)^2 - (X - Z)^2.
+    Point twice(const Point& point) const {
+        const Value plus = field_.add(point.x, point.z);
+        const Value minus = field_.subtract(point.x, point.z);
+        const Value plus_squared = field_.multiply(plus, plus);
+        const Value minus_squared = field_.multiply(minus, minus);
+        const Value four_xz = field_.subtract(plus_squared, minus_squared);
+        return {field_.multiply(plus_squared, minus_squared),
+                field_.multiply(four_xz, field_.add(minus_squared, field_.multiply(a24_, four_xz)))};
+    }
+
+    /// P + Q from P, Q, and P - Q: with s = (Xp - Zp)(Xq + Zq) and
+    /// t = (Xp + Zp)(Xq - Zq), X = Z_(P-Q) (s + t)^2 and Z = X_(P-Q) (s - t)^2.
+    Point sum(const Point& p, const Point& q, const Point& difference) const {
+        const Value s = field_.multiply(field_.subtract(p.x, p.z), field_.add(q.x, q.z));
+        const Value t = field_.multiply(field_.add(p.x, p.z), field_.subtract(q.x, q.z));
+        const Value s_plus_t = field_.add(s, t);
+        const Value s_minus_t = field_.subtract(s, t);
+        return {field_.multiply(difference.z, field_.multiply(s_plus_t, s_plus_t)),
+                field_.multiply(difference.x, field_.multiply(s_minus_t, s_minus_t))};
+    }
+
+    const Field& field_;
+    Point start_;
+    Value a24_{};
+    bool usable_ = false;
+};
+
+/// The order of the starting point of the curve for sigma modulo a prime p
+/// below 2^32, or 0 when the curve is not usable modulo p. The point lies on
+/// the curve or on its twist, and either group has from p + 1 - 2 sqrt(p) to
+/// p + 1 + 2 sqrt(p) elements, so the first multiple of the point in that
+/// range that is the zero is a multiple of its order.
+Word reference_point_order(Word p, Word sigma) {
+    const SmallPrimeField field{p};
+    const ReferenceCurve<SmallPrimeField> curve(field, sigma);
+    if (!curve.usable()) {
+        return 0;
+    }
+    Word root = 0;
+    while ((root + 1) * (root + 1) <= p) {
+        ++root;
+    }
+    const auto is_zero = [&](Word k) { return curve.times_is_zero(Words{k}); };
+    for (Word size = p + 1 - 2 * (root + 1); size <= p + 1 + 2 * (root + 1); ++size) {
+        if (is_zero(size)) {
+            return element_order(size, is_zero);
+        }
+    }
+    return 0;
+}
+
+/// For the elliptic curve method with one curve, true when the method must
+/// find a prime from a starting point of this order, and no value when the
+/// answer depends on more than the order. The formulas for x alone break
+/// down when the difference of the two points added is the zero or a point
+/// of order 2, and can then give a wrong point, so the method may find the
+/// prime where exact arithmetic would not, or miss it. With Q the point left
+/// by the first stage, the differences are: points of the first stage, which
+/// are the zero or of order 2 only when Q is; k Q for k up to D / 2 in
+/// the baby steps; and m D Q in the giant steps. When none of them can be
+/// the zero or of order 2, no baby or giant step is the zero either, and the
+/// pairing of stages_catch decides.
+std::optional<bool> predict_ecm(Word order, std::uint64_t b1, std::uint64_t b2) {
+    const Word left = order_left_after_stage_one(order, b1);
+    if (left == 1) {
+        return true;
+    }
+    if (left == 2) {
+        return std::nullopt;
+    }
+    if (b2 <= b1) {
+        return false;
+    }
+    const Word step = detail::stage_two_step(b1, b2);
+    for (Word k = 1; k <= step / 2; ++k) {
+        if (2 * k % left == 0) {
+            return std::nullopt;
+        }
+    }
+    Word last_prime = 0;
+    for (const Word q : primes_for_stage_two()) {
+        if (q > b2) {
+            break;
+        }
+        last_prime = q;
+    }
+    for (Word m = 1; m <= (last_prime + step / 2) / step + 1; ++m) {
+        if (2 * m * step % left == 0) {
+            return std::nullopt;
+        }
+    }
+    return stages_catch(left, b1, b2);
+}
+
+/// A random prime of fewest_bits to most_bits bits, with each size equally
+/// likely.
+Word random_prime_with_bits(RandomGenerator& random, unsigned fewest_bits, unsigned most_bits) {
+    const unsigned bits = fewest_bits + static_cast<unsigned>(random.next_below(most_bits - fewest_bits + 1));
     while (true) {
         const Word candidate = random.next_with_bits(bits) | 1u;
         if (test_support::is_prime_by_reference_test(candidate)) {
             return candidate;
         }
     }
+}
+
+/// A random prime of 26 to 34 bits, with each size equally likely.
+Word random_sweep_prime(RandomGenerator& random) {
+    return random_prime_with_bits(random, 26, 34);
 }
 
 /// Checks that a method's answer is the expected prime, or no factor when
@@ -379,16 +590,24 @@ void check_argument_rules() {
 void check_stage_two_step() {
     CHECK_EQUAL(detail::stage_two_step(1000, 1000), std::uint64_t{2});
     CHECK_EQUAL(detail::stage_two_step(1000, 10), std::uint64_t{2});
+    // Each D needs B1 of at least D / 2: 3 for 6, 15 for 30, 105 for 210,
+    // 1155 for 2310, and 15015 for 30030.
     CHECK_EQUAL(detail::stage_two_step(2, 1000000), std::uint64_t{2});
-    CHECK_EQUAL(detail::stage_two_step(5, 1000000), std::uint64_t{2});
-    CHECK_EQUAL(detail::stage_two_step(6, 1000000), std::uint64_t{6});
+    CHECK_EQUAL(detail::stage_two_step(3, 1000000), std::uint64_t{6});
+    CHECK_EQUAL(detail::stage_two_step(14, 1000000), std::uint64_t{6});
+    CHECK_EQUAL(detail::stage_two_step(15, 1000000), std::uint64_t{30});
+    CHECK_EQUAL(detail::stage_two_step(104, 1000000), std::uint64_t{30});
+    CHECK_EQUAL(detail::stage_two_step(105, 1000000), std::uint64_t{210});
+    CHECK_EQUAL(detail::stage_two_step(1154, 1000000), std::uint64_t{210});
+    CHECK_EQUAL(detail::stage_two_step(1155, 1000000), std::uint64_t{2310});
+    CHECK_EQUAL(detail::stage_two_step(15014, 1000000000), std::uint64_t{2310});
+    CHECK_EQUAL(detail::stage_two_step(15015, 1000000000), std::uint64_t{30030});
     CHECK_EQUAL(detail::stage_two_step(1000, 1003), std::uint64_t{2});
     CHECK_EQUAL(detail::stage_two_step(1000, 1004), std::uint64_t{6});
     CHECK_EQUAL(detail::stage_two_step(1000, 60000), std::uint64_t{210});
     CHECK_EQUAL(detail::stage_two_step(1000, 100000), std::uint64_t{210});
     CHECK_EQUAL(detail::stage_two_step(10000, 1000000), std::uint64_t{2310});
     CHECK_EQUAL(detail::stage_two_step(1000000, 1000000000), std::uint64_t{30030});
-    CHECK_EQUAL(detail::stage_two_step(30029, 1000000000), std::uint64_t{2310});
     // 2310^2 = 5,336,100 is at most 10 (b2 - b1) from b2 - b1 = 533,610 on.
     CHECK_EQUAL(detail::stage_two_step(10000, 10000 + 533609), std::uint64_t{210});
     CHECK_EQUAL(detail::stage_two_step(10000, 10000 + 533610), std::uint64_t{2310});
@@ -463,6 +682,71 @@ void check_exact_sweeps() {
             CHECK_AT(method * 2 + stage_two, counts[method][stage_two][1] >= 5);
         }
         CHECK_AT(method, counts[method][1][1] > counts[method][0][1]);
+    }
+}
+
+/// Sweeps with a small B1, where the step D of the second stage is up to
+/// 2 B1. For random primes p of 18 to 24 bits, works out whether each method
+/// must find p and checks the answer, as check_exact_sweeps does. The
+/// elliptic curve method uses one curve with a random sigma, and the test
+/// finds the order of its starting point with its own curve arithmetic.
+void check_small_bound_sweeps() {
+    for (const SmallBoundCase& bounds : small_bound_cases) {
+        CHECK_EQUAL_AT(bounds.b1, detail::stage_two_step(bounds.b1, bounds.b2), bounds.step);
+    }
+    RandomGenerator random(0x5EED0007u);
+    constexpr unsigned seeds = 3;
+    const auto expected = [](bool found, Word p) { return found ? std::optional<Words>(Words{p}) : std::nullopt; };
+
+    int counts[3][2] = {};        // [method][found]
+    int stage_two_finds[3] = {}; // Primes that the first stage alone misses.
+    for (int index = 0; index < small_bound_sweep_count.value(); ++index) {
+        Word p = 0;
+        Word sigma = 0;
+        Word order = 0;
+        while (order == 0) {
+            p = random_prime_with_bits(random, 18, 24);
+            sigma = 6 + random.next_below(1000000);
+            order = reference_point_order(p, sigma);
+        }
+        const Words n = reference_product({p}, large_prime);
+        for (const SmallBoundCase& bounds : small_bound_cases) {
+            const std::string label = std::to_string(p) + " with B1 " + std::to_string(bounds.b1);
+
+            const bool minus_expected = predict_p_minus_1(p, bounds.b1, bounds.b2);
+            check_answer(label + " p - 1", n, detail::pollard_p_minus_1(n, bounds.b1, bounds.b2),
+                         expected(minus_expected, p));
+            ++counts[0][minus_expected ? 1 : 0];
+            stage_two_finds[0] += minus_expected && !predict_p_minus_1(p, bounds.b1, bounds.b1) ? 1 : 0;
+
+            const std::optional<bool> plus_expected = predict_p_plus_1(p, bounds.b1, bounds.b2, seeds);
+            if (plus_expected) {
+                check_answer(label + " p + 1", n, detail::williams_p_plus_1(n, bounds.b1, bounds.b2, seeds),
+                             expected(*plus_expected, p));
+                ++counts[1][*plus_expected ? 1 : 0];
+                stage_two_finds[1] += *plus_expected && !*predict_p_plus_1(p, bounds.b1, bounds.b1, seeds) ? 1 : 0;
+            }
+
+            // When the answer depends on more than the order, p and no factor
+            // are both right answers.
+            const std::string curve_label = label + " ECM sigma " + std::to_string(sigma);
+            const std::optional<Words> curve_answer = detail::ecm(n, bounds.b1, bounds.b2, 1, sigma);
+            const std::optional<bool> curve_expected = predict_ecm(order, bounds.b1, bounds.b2);
+            if (!curve_expected) {
+                check_answer(curve_label, n, curve_answer, curve_answer ? std::optional<Words>(Words{p}) : std::nullopt);
+                continue;
+            }
+            check_answer(curve_label, n, curve_answer, expected(*curve_expected, p));
+            ++counts[2][*curve_expected ? 1 : 0];
+            stage_two_finds[2] += *curve_expected && predict_ecm(order, bounds.b1, bounds.b1) == false ? 1 : 0;
+        }
+    }
+    // As in check_exact_sweeps, the sweep proves little unless both answers
+    // occur and the second stage finds primes that the first one misses.
+    for (int method = 0; method < 3; ++method) {
+        CHECK_AT(method, counts[method][0] >= 5);
+        CHECK_AT(method, counts[method][1] >= 5);
+        CHECK_AT(method, stage_two_finds[method] >= 5);
     }
 }
 
@@ -646,34 +930,95 @@ void check_found_at_once() {
 
 // ### Elliptic Curves ###
 
-/// A prime p and a curve that finds it. The order of the curve's starting
-/// point modulo p was computed with exact arithmetic in a separate program,
-/// and is listed with its factorization. It is the only multiple of itself
-/// from p + 1 - 2 sqrt(p) to p + 1 + 2 sqrt(p), so it also fixes the number
-/// of points on the curve.
+/// A prime p and a curve that finds it, with the order of the curve's
+/// starting point modulo p and the factorization of that order.
+/// check_curve_orders confirms each order with the test's own curve
+/// arithmetic, and that exactly one multiple of it lies from
+/// p + 1 - 2 sqrt(p) to p + 1 + 2 sqrt(p), so that multiple is the number
+/// of points of the group that holds the starting point.
 struct CurveCase {
     const char* prime;
     std::uint64_t sigma;
+    const char* point_order;
+    std::vector<PrimePower> order_factors;
     std::uint64_t b1;
     std::uint64_t b2;
     bool needs_stage_two;
 };
 
 const CurveCase curve_cases[] = {
-    // 26 digits. The order of the starting point is
-    // 990324708599514847231393 = 7 * 19 * 419 * 617 * 1009 * 5021 * 6997 * 812519,
-    // and 812519 is above B1, so the second stage must find it.
-    {"23767793006380953108298723", 82, 10000, 1000000, true},
-    // 30 digits. The order of the starting point is
-    // 81935383566610118132492321716 = 2^2 * 13 * 17 * 103 * 353 * 1303 * 3313 * 3733 * 3907 * 5003 * 8093,
-    // so the first stage finds it with B1 = 10,000.
-    {"983224602799320754066286345597", 35, 10000, 10000, false},
-    // 35 digits. The order of the starting point is
-    // 1982075275510190048275699053200172
-    //   = 2^2 * 3 * 1801 * 2837 * 5099 * 7607 * 9371 * 9413 * 11423 * 827129,
-    // so B1 = 12,000 leaves 827129 for the second stage.
-    {"63426408816326081561108421963865637", 68, 12000, 1000000, true},
+    // 26 digits. 812519 is above B1, so the second stage must find p.
+    {"23767793006380953108298723", 82, "990324708599514847231393",
+     {{7, 1}, {19, 1}, {419, 1}, {617, 1}, {1009, 1}, {5021, 1}, {6997, 1}, {812519, 1}},
+     10000, 1000000, true},
+    // 30 digits. Every prime power is below B1 = 10,000, so the first stage finds p.
+    {"983224602799320754066286345597", 35, "81935383566610118132492321716",
+     {{2, 2}, {13, 1}, {17, 1}, {103, 1}, {353, 1}, {1303, 1}, {3313, 1}, {3733, 1}, {3907, 1}, {5003, 1}, {8093, 1}},
+     10000, 10000, false},
+    // 35 digits. B1 = 12,000 leaves 827129 for the second stage.
+    {"63426408816326081561108421963865637", 68, "1982075275510190048275699053200172",
+     {{2, 2}, {3, 1}, {1801, 1}, {2837, 1}, {5099, 1}, {7607, 1}, {9371, 1}, {9413, 1}, {11423, 1}, {827129, 1}},
+     12000, 1000000, true},
 };
+
+/// Checks the facts that each curve case states about its order, with the
+/// test's own curve arithmetic on the library's general arithmetic: the
+/// listed primes multiply to the order, the order times the starting point
+/// is the zero modulo p, and the order divided by any of its primes is not,
+/// so the order is exact. The order is above 4 sqrt(p), the width of the
+/// range from p + 1 - 2 sqrt(p) to p + 1 + 2 sqrt(p), so a multiple k times
+/// the order in that range has k next to (p + 1) / order, and exactly one
+/// of the two such k gives a multiple there. Last, the prime powers above
+/// B1 are none when the first stage must find p, and exactly one prime from
+/// B1 to B2 when the second stage must.
+void check_curve_orders() {
+    for (const CurveCase& test_case : curve_cases) {
+        const std::string label = test_case.prime;
+        const Words p = test_support::reference_words_from_decimal(test_case.prime);
+        const Words order = test_support::reference_words_from_decimal(test_case.point_order);
+
+        Words product = {1};
+        unsigned powers_above_b1 = 0;
+        for (const PrimePower& power : test_case.order_factors) {
+            CHECK_AT(label, test_support::is_prime_by_reference_test(power.prime));
+            Word prime_power = 1;
+            for (unsigned step = 0; step < power.exponent; ++step) {
+                prime_power *= power.prime;
+            }
+            product = reference_product(product, {prime_power});
+            if (prime_power > test_case.b1) {
+                ++powers_above_b1;
+                CHECK_AT(label, test_case.needs_stage_two && power.exponent == 1 && power.prime <= test_case.b2);
+            }
+        }
+        CHECK_AT(label, product == order);
+        CHECK_EQUAL_AT(label, powers_above_b1, test_case.needs_stage_two ? 1u : 0u);
+
+        const BigPrimeField field{p};
+        const ReferenceCurve<BigPrimeField> curve(field, test_case.sigma);
+        CHECK_AT(label, curve.usable());
+        CHECK_AT(label, curve.times_is_zero(order));
+        for (const PrimePower& power : test_case.order_factors) {
+            CHECK_AT(label + " without " + std::to_string(power.prime),
+                     !curve.times_is_zero(detail::divide(order, {power.prime}).quotient));
+        }
+
+        CHECK_AT(label, detail::compare(reference_product(order, order), reference_product({16}, p)) > 0);
+        const Words p_plus_1 = detail::add(p, {1});
+        const Words below = detail::divide(p_plus_1, order).quotient;
+        unsigned multiples_in_range = 0;
+        for (const Words& k : {below, detail::add(below, {1})}) {
+            const Words multiple = reference_product(k, order);
+            const Words distance = detail::compare(multiple, p_plus_1) < 0 ? detail::subtract(p_plus_1, multiple)
+                                                                            : detail::subtract(multiple, p_plus_1);
+            // |multiple - (p + 1)| <= 2 sqrt(p) exactly when its square is at most 4 p.
+            if (!k.empty() && detail::compare(reference_product(distance, distance), reference_product({4}, p)) <= 0) {
+                ++multiples_in_range;
+            }
+        }
+        CHECK_EQUAL_AT(label, multiples_in_range, 1u);
+    }
+}
 
 /// Runs the curves of curve_cases: the right sigma finds p, the stage that
 /// the order needs is the one that finds it, and a run that starts two curves
@@ -807,9 +1152,11 @@ void run_tests() {
     check_stage_two_step();
     check_schedule();
     check_exact_sweeps();
+    check_small_bound_sweeps();
     check_built_p_minus_1();
     check_built_p_plus_1();
     check_found_at_once();
+    check_curve_orders();
     check_curve_cases();
     check_curve_sweep();
     check_failed_inverses();
