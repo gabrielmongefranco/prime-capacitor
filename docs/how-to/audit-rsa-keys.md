@@ -279,9 +279,11 @@ differ.
   7.5 times as long as the same number of moduli that share nothing.
 - The moduli of one run may have at most 2^28 bits in all, such as 131,072
   moduli of 2,048 bits. That keeps the batch greatest common divisors under
-  about an hour and 2 GB of memory on such a computer. For a larger set, the
-  tool asks you to split the input into smaller files, audit each one, and then
-  audit a file that holds the weak moduli of all of them.
+  about an hour and 2 GB of memory on such a computer. For a larger set, split
+  the moduli into files of at most half that limit each, and audit every pair of
+  files together as one input. Auditing each file alone is not enough: two
+  moduli in different files that share a prime look normal on their own, so
+  neither file reports them.
 - That limit does not bound the checks of single moduli. At the limit, with the
   default options, they add about 1 hour for 131,072 moduli of 2,048 bits, about
   3 hours for 32,768 moduli of 8,192 bits, and about 6 hours for 16,384 moduli of

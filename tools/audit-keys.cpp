@@ -635,8 +635,9 @@ int run_audit(const Options& options) {
     if (total_bits > prime_capacitor::maximum_audit_total_bits) {
         std::cerr << "Error: the moduli have " << with_commas(total_bits) << " bits in all, more than the limit of "
                   << with_commas(prime_capacitor::maximum_audit_total_bits)
-                  << ". Split the input into smaller files and audit each one, then audit a file that holds the "
-                     "weak moduli of all of them."
+                  << ". Split the moduli into files of at most half the limit each, then audit every pair of "
+                     "files together as one input. Auditing each file alone misses a prime that two moduli in "
+                     "different files share."
                   << std::endl;
         return exit_input_error;
     }
