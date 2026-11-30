@@ -134,7 +134,8 @@ add_library(prime-capacitor
     src/prime-count.cpp
     src/prime-table.cpp
     src/search.cpp
-    src/special-forms.cpp)
+    src/special-forms.cpp
+    src/structured-numbers.cpp)
 add_library(PrimeCapacitor::prime-capacitor ALIAS prime-capacitor)
 
 target_include_directories(prime-capacitor
