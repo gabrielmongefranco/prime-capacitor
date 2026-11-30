@@ -123,6 +123,7 @@ add_library(prime-capacitor
     src/big-integer.cpp
     src/big-modular.cpp
     src/big-number-arithmetic.cpp
+    src/big-number-theory.cpp
     src/big-primality.cpp
     src/c-interface.cpp
     src/factor-finding.cpp

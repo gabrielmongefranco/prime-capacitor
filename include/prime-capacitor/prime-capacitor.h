@@ -380,6 +380,77 @@ PRIME_CAPACITOR_API pc_status pc_factor_range_u64(uint64_t first, uint64_t last,
                                                   void *user_data);
 PRIME_CAPACITOR_API pc_status pc_prime_power_u64(uint64_t n, uint64_t *prime, uint32_t *exponent);
 
+/* What is known about one part of a large factorization. */
+typedef enum pc_part_status {
+    PC_PART_PRIME = 0,          /* Proven prime. */
+    PC_PART_PROBABLE_PRIME = 1, /* Passed the base-2 test, but too large for the proof that was asked for. */
+    PC_PART_COMPOSITE = 2,      /* Proven composite, but not split. */
+    PC_PART_UNKNOWN = 3         /* Too large to test; it can be prime or composite. */
+} pc_part_status;
+
+/* The defaults and limits of pc_factor_options. */
+#define PC_DEFAULT_TRIAL_DIVISION_BOUND 1048576u /* 2^20 */
+#define PC_MAXIMUM_TRIAL_DIVISION_BOUND 16777216u /* 2^24 */
+#define PC_DEFAULT_SEARCH_DIGITS 20u
+#define PC_MAXIMUM_SEARCH_DIGITS 65u
+#define PC_DEFAULT_MAXIMUM_PROOF_BITS 1024u
+/* The bounds of the factor search must be below this value: the square of 1,048,590. */
+#define PC_MAXIMUM_SEARCH_BOUND UINT64_C(1099540988100)
+
+/*
+ * How much work pc_factor_decimal does. Fill it with
+ * pc_factor_options_default, then change the fields you need.
+ *
+ * - trial_division_bound: the primes up to it are found exactly. From 2 to
+ *   PC_MAXIMUM_TRIAL_DIVISION_BOUND.
+ * - search_digits: the size, in decimal digits, of the factors that the
+ *   search is set up to find. 0 turns the search off. Other values up to
+ *   PC_MAXIMUM_SEARCH_DIGITS are rounded up to 20, 25, 30, and so on.
+ * - maximum_proof_bits: the largest part that is proven prime. From 0 to
+ *   PC_BIG_INTEGER_MAX_BITS.
+ * - thread_count: the threads for the proofs, as for
+ *   pc_is_prime_decimal_threads.
+ */
+typedef struct pc_factor_options {
+    uint64_t trial_division_bound;
+    uint32_t search_digits;
+    uint32_t maximum_proof_bits;
+    uint32_t thread_count;
+} pc_factor_options;
+
+/* Fills options with the defaults. Does nothing when options is null. */
+PRIME_CAPACITOR_API void pc_factor_options_default(pc_factor_options *options);
+
+/*
+ * Called by pc_factor_decimal once for each part, in ascending order. digits
+ * holds digit_count decimal digits followed by a closing null character, and
+ * stays valid only during the call. A non-zero return stops the run.
+ */
+typedef int (*pc_factor_part_visitor)(const char *digits, size_t digit_count, uint32_t exponent,
+                                      pc_part_status status, void *user_data);
+
+/*
+ * Factors a large number given as decimal text, as described for the C++
+ * function factor(const BigInteger&, const FactorOptions&) in
+ * number-theory.hpp. The parts have no common factor with each other, and
+ * their product, each raised to its exponent, is the input. An input of 1
+ * has no parts.
+ *
+ * text, text_length, and maximum_bits are as for pc_is_prime_decimal, except
+ * that maximum_bits may be up to PC_BIG_INTEGER_CAPACITY_BITS. options may be
+ * null for the defaults.
+ *
+ * Returns PC_OK when every part was visited or visit stopped the run;
+ * PC_INVALID_ARGUMENT for a null text or visit, an input of 0, a
+ * maximum_bits or an option outside its range; PC_INVALID_NUMBER;
+ * PC_NUMBER_TOO_LARGE; PC_OUT_OF_MEMORY; and PC_INTERNAL_ERROR if the
+ * library detects a defect in itself. visit is called only after the whole
+ * factorization is done.
+ */
+PRIME_CAPACITOR_API pc_status pc_factor_decimal(const char *text, size_t text_length, size_t maximum_bits,
+                                                const pc_factor_options *options, pc_factor_part_visitor visit,
+                                                void *user_data);
+
 /*
  * Helpers modulo a prime p. Each returns PC_OK and stores its answer;
  * PC_NO_RESULT when no answer exists; PC_INVALID_ARGUMENT for a null
