@@ -124,3 +124,11 @@ if(PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
     # not export, so it builds its own copy of the arithmetic it checks.
     target_sources(test-big-arithmetic PRIVATE "${PROJECT_SOURCE_DIR}/src/big-number-arithmetic.cpp")
 endif()
+prime_capacitor_add_test(test-big-modular test-big-modular.cpp HAS_LONG_TIER)
+if(PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
+    # As above: the helpers checked here are internal, so the test builds its
+    # own copy of them and of the arithmetic that they call.
+    target_sources(test-big-modular PRIVATE
+        "${PROJECT_SOURCE_DIR}/src/big-modular.cpp"
+        "${PROJECT_SOURCE_DIR}/src/big-number-arithmetic.cpp")
+endif()
