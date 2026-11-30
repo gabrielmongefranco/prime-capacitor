@@ -1392,6 +1392,83 @@ void run_factoring_section(bool quick) {
     });
 }
 
+/// A pseudo-random odd BigInteger with exactly bits bits.
+BigInteger random_big_odd(SplitMix64& generator, std::size_t bits) {
+    std::vector<std::uint64_t> words((bits + 63) / 64);
+    for (std::uint64_t& word : words) {
+        word = generator.next();
+    }
+    const std::size_t top_bits = bits - 64 * (words.size() - 1);
+    if (top_bits < 64) {
+        words.back() &= (std::uint64_t{1} << top_bits) - 1;
+    }
+    words.back() |= std::uint64_t{1} << (top_bits - 1);
+    words.front() |= 1u;
+    return BigInteger::from_words(words);
+}
+
+/// Times repetitions calls of operation and prints the time per call. The
+/// result column is the last result.
+template <typename Operation>
+void run_repeated_row(const std::string& label, int repetitions, Operation operation) {
+    const std::pair<double, std::uint64_t> timed = time_one_call([repetitions, &operation] {
+        std::uint64_t result = 0;
+        for (int repetition = 0; repetition < repetitions; ++repetition) {
+            result = operation();
+        }
+        return result;
+    });
+    print_count_row(label, timed.first / repetitions, timed.second);
+}
+
+void run_large_factoring_section(bool quick) {
+    // ### Describe The Rows ###
+
+    std::cout << "\nArithmetic and factoring of large numbers\n";
+    std::cout << "Each row gives the time per call on random odd inputs. Result is the bit length of the\n"
+                 "answer for the arithmetic rows, and the number of parts or of factors found for the\n"
+                 "factoring rows.\n\n";
+    print_count_table_header();
+
+    // ### Time The Arithmetic ###
+
+    SplitMix64 generator(input_seed);
+    const int repetitions = quick ? 10 : 200;
+    const BigInteger a = random_big_odd(generator, 4096);
+    const BigInteger b = random_big_odd(generator, 4096);
+    const BigInteger c = random_big_odd(generator, 2048);
+    run_repeated_row("product, 4,096 by 4,096 bits", repetitions, [&] { return (a * b).bit_length(); });
+    const BigInteger product = a * b;
+    run_repeated_row("quotient, 8,192 by 4,096 bits", repetitions, [&] { return (product / b).bit_length(); });
+    run_repeated_row("gcd, 4,096 and 2,048 bits", repetitions,
+                     [&] { return prime_capacitor::gcd(a, c).bit_length(); });
+    run_repeated_row("integer_square_root, 8,192 bits", repetitions,
+                     [&] { return prime_capacitor::integer_square_root(product).bit_length(); });
+
+    // ### Time The Factoring ###
+
+    const BigInteger n1024 = random_big_odd(generator, 1024);
+    run_repeated_row("factor_with_bound, 1,024 bits, bound 2^20", quick ? 2 : 20, [&] {
+        return prime_capacitor::factor_with_bound(n1024, std::uint64_t{1} << 20).factors.size();
+    });
+    run_repeated_row("SmallPrimeProducts, building for bound 2^20", quick ? 1 : 5, [] {
+        return prime_capacitor::SmallPrimeProducts(std::uint64_t{1} << 20).bound() > 0 ? 1u : 0u;
+    });
+    // A product of two 256-bit primes, so that no curve finds a factor and
+    // each call runs both stages in full.
+    const BigInteger n512 = prime_capacitor::next_prime(random_big_odd(generator, 256)) *
+                            prime_capacitor::next_prime(random_big_odd(generator, 256));
+    run_repeated_row("find_factor_ecm, one curve, B1 11,000, 512 bits", quick ? 1 : 5, [&] {
+        return prime_capacitor::find_factor_ecm(n512, 11000, 1900000, 1, 6) ? 1u : 0u;
+    });
+    if (!quick) {
+        run_repeated_row("factor, 2^256 - 1", 1,
+                         [] { return prime_capacitor::factor(BigInteger::power_of_two(256) - 1).size(); });
+        run_repeated_row("factor, 2^128 + 1", 1,
+                         [] { return prime_capacitor::factor(BigInteger::power_of_two(128) + 1).size(); });
+    }
+}
+
 int run(const Options& options) {
     const BatchSizes& sizes = options.quick ? quick_batch_sizes : full_batch_sizes;
 
@@ -1415,6 +1492,7 @@ int run(const Options& options) {
     run_large_number_section(options.quick, sizes);
     run_prime_count_section(options.quick);
     run_factoring_section(options.quick);
+    run_large_factoring_section(options.quick);
     if (options.table_limit) {
         run_table_section(*options.table_limit, sizes);
     }
