@@ -43,16 +43,24 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "test-support.hpp"
 
 // Where expected values come from:
-// - "issue #8" means GitHub issue #8 of this project, comment 7250565839,
-//   section 2, which gives the trillion-term table, the (2, 64, 32) example,
-//   and the counts of 6,897 and 117,249 direct checks:
+// - "issue #8" means GitHub issue #8 of this project, comment 7250565839.
+//   Its section 1 gives the (2, 64, 32) example, and its section 2 gives the
+//   trillion-term table and the counts of 6,897 and 117,249 direct checks:
 //   https://github.com/gabrielmongefranco/prime-capacitor/issues/8#issuecomment-7250565839
 // - "check script" means tools/check-valuation-values.py. It uses only
-//   Python's own integers and finds each value in at least two ways: by the
-//   formulas of issue #8, by counting the j <= n for which p^i divides R_j(q),
-//   and, for numbers small enough to build, by dividing the full number by p.
-//   Run python3 tools/check-valuation-values.py; it exits with 1 and prints
-//   the case when any way gives a value other than the one in this file.
+//   Python's own integers and finds each value in at least two separate ways.
+//   q-factorial and q-binomial values come from the formulas of issue #8,
+//   from counting the j <= n for which p^i divides R_j(q), and, for numbers
+//   small enough to build, from dividing the full number by p. Exponents in
+//   n! and C(n, k) come from Legendre's formula, from division when the
+//   number is small enough to build, and, for C(n, k), from the carries of
+//   k + (n - k) in base p. Multiplicative orders come from repeated
+//   multiplication and from a check that no smaller divisor of the order
+//   also works. The bit length of [1092]_2! comes from the built number and
+//   from exact bounds that do not build it. Run
+//   python3 tools/check-valuation-values.py; it exits with 1 and prints the
+//   case when any way gives a value other than the one in this file, or when
+//   a case has fewer than two ways.
 // - "brute force" and "built in full" mean values computed by this file.
 
 namespace {

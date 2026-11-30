@@ -111,9 +111,10 @@ divided, and the formulas of issue #8. Run it from the repository folder:
 python3 tools/check-valuation-values.py
 ```
 
-It prints `All 62 checks gave the expected values.` and exits with code 0 when
+It prints `All 69 checks gave the expected values.` and exits with code 0 when
 every method gives the value in the test file, which took under a second on
-2026-11-30. It exits with code 1 and prints each difference otherwise. Run it
+2026-11-30. It exits with code 1 and prints each difference otherwise. It also
+exits with code 1 when a case has fewer than two methods, and names that case. Run it
 again whenever you change an expected value in `tests/test-valuations.cpp`.
 
 #### Continuous integration

@@ -21,6 +21,8 @@ Methods:
                     floor(n / p^i) for i >= 1.
     divide          The number is built in full and divided by p until it no
                     longer divides.
+    kummer          Kummer's theorem: the exponent of p in C(n, k) is the
+                    number of carries when k and n - k are added in base p.
     walk            The order of a modulo p is found by multiplying by a until
                     the product is 1. Used only where the order is small.
     issue-8         The q-factorial formulas of GitHub issue #8, comment
@@ -33,10 +35,19 @@ Methods:
                     the count is floor(n / o_i), where o_i is the order of q
                     modulo p^(i + v). The q-binomial count uses
                     floor(n / o_i) - floor(k / o_i) - floor((n - k) / o_i).
+    bit_length      The bit length of a number built in full.
+    bounds          The bit length of [n]_2! without building it. The product
+                    is 2^S * c with S = n(n + 1) / 2 and c the product of
+                    (1 - 2^-j). Exact fractions bound c from above by its first
+                    factors and from below by those factors times
+                    1 - (sum of the remaining 2^-j). When both bounds have the
+                    same floor(log2), the bit length is S + floor(log2 c) + 1.
 
 Exit codes:
-    0  Every method gave the expected value for every case.
-    1  At least one method gave a different value. Each difference is printed.
+    0  Every case has at least two methods, and every method gave the
+       expected value for every case.
+    1  A case has fewer than two methods, or at least one method gave a
+       different value. Each problem is printed.
 
 This script needs only the Python 3 standard library and finishes in a few
 seconds on one processor core.
@@ -56,6 +67,7 @@ seconds on one processor core.
 
 import math
 import sys
+from fractions import Fraction
 
 __author__ = "Gabriel Mongefranco"
 __copyright__ = "Copyright (C) 2026 Gabriel Mongefranco"
@@ -94,6 +106,32 @@ def legendre(n, p):
         n //= p
         total += n
     return total
+
+
+def carries_in_base(a, b, p):
+    """Return the number of carries when a and b are added digit by digit in base p."""
+    carries = 0
+    carry = 0
+    while a or b or carry:
+        carry = 1 if a % p + b % p + carry >= p else 0
+        carries += carry
+        a //= p
+        b //= p
+    return carries
+
+
+def floor_log2_of_fraction(value):
+    """Return the integer e with 2^e <= value < 2^(e + 1) for a positive Fraction."""
+    if value <= 0:
+        raise ValueError("floor_log2_of_fraction needs a positive value")
+    numerator, denominator = value.numerator, value.denominator
+    exponent = numerator.bit_length() - denominator.bit_length()
+    # The estimate is exact or one too large; compare exactly to decide.
+    if exponent >= 0:
+        too_large = numerator < denominator << exponent
+    else:
+        too_large = numerator << -exponent < denominator
+    return exponent - 1 if too_large else exponent
 
 
 def order_by_walking(a, modulus):
@@ -189,6 +227,19 @@ def q_binomial_count(q, n, k, p):
     return sum(n // order - k // order - (n - k) // order for order in repunit_orders(q, n, p))
 
 
+def q2_factorial_bit_length_by_bounds(n, exact_factor_count=8):
+    """Bit length of [n]_2! = (2 - 1)(2^2 - 1)...(2^n - 1), found without building it."""
+    exact_count = min(n, exact_factor_count)
+    upper = math.prod((Fraction(1) - Fraction(1, 2**j) for j in range(1, exact_count + 1)), start=Fraction(1))
+    # The product of (1 - x_j) is at least 1 - (sum of x_j) when every x_j is between 0 and 1.
+    remaining = sum((Fraction(1, 2**j) for j in range(exact_count + 1, n + 1)), start=Fraction(0))
+    lower = upper * (1 - remaining)
+    exponent = floor_log2_of_fraction(lower)
+    if floor_log2_of_fraction(upper) != exponent:
+        raise RuntimeError("the bounds do not settle the bit length; use more exact factors")
+    return n * (n + 1) // 2 + exponent + 1
+
+
 def q_factorial_divide(q, n, p):
     """Exponent of p in [n]_q!, adding the exponent of each R_j(q) found by division."""
     return sum(exponent_by_division(repunit(q, j), p) for j in range(1, n + 1))
@@ -215,10 +266,12 @@ def build_cases():
         add(f"binomial_exponent({n}, {k}, {p})", expected, {
             "legendre": lambda n=n, k=k, p=p: legendre(n, p) - legendre(k, p) - legendre(n - k, p),
             "divide": lambda n=n, k=k, p=p: exponent_by_division(math.comb(n, k), p),
+            "kummer": lambda n=n, k=k, p=p: carries_in_base(k, n - k, p),
         })
-    for k in (0, ALL_ONES):
-        add(f"binomial_exponent(2^64 - 1, {k}, 2)", 0, {
+    for k, expected in ((0, 0), (ALL_ONES, 0)):
+        add(f"binomial_exponent(2^64 - 1, {k}, 2)", expected, {
             "legendre": lambda k=k: legendre(ALL_ONES, 2) - legendre(k, 2) - legendre(ALL_ONES - k, 2),
+            "kummer": lambda k=k: carries_in_base(k, ALL_ONES - k, 2),
         })
 
     # check_order_examples
@@ -237,6 +290,7 @@ def build_cases():
     })
     add("bit length of [1092]_2!", 596777, {
         "bit_length": lambda: full_product.bit_length(),
+        "bounds": lambda: q2_factorial_bit_length_by_bounds(1092),
     })
 
     # check_issue_8_table
@@ -292,17 +346,23 @@ def build_cases():
 
 def main():
     """Run every case and return the process exit code."""
-    failures = 0
+    mismatches = 0
+    cases_with_too_few_methods = 0
     checks = 0
     for description, expected, methods in build_cases():
+        if len(methods) < 2:
+            cases_with_too_few_methods += 1
+            print(f"TOO FEW METHODS {description}: each value needs at least two separate ways")
         for method_name, method in methods.items():
             checks += 1
             actual = method()
             if actual != expected:
-                failures += 1
+                mismatches += 1
                 print(f"MISMATCH {description}: {method_name} gave {actual}, expected {expected}")
-    if failures:
-        print(f"{failures} of {checks} checks gave a different value.")
+    if mismatches or cases_with_too_few_methods:
+        print(f"{mismatches} of {checks} checks gave a different value.")
+        if cases_with_too_few_methods:
+            print(f"Cases with fewer than two methods: {cases_with_too_few_methods}.")
         return 1
     print(f"All {checks} checks gave the expected values.")
     return 0
