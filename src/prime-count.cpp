@@ -376,19 +376,31 @@ std::uint64_t largest_x_with_value_at_most(double target, Value value) {
 constexpr double bound_relative_widening = 1e-12;
 constexpr double bound_absolute_widening = 64.0;
 
+/// Returns the value rounded to a double in memory. On 32-bit x86, values
+/// can keep extra bits while they stay in registers, and whether they do
+/// depends on the code around them. Storing each result through a volatile
+/// variable makes every call round the same way, so the same x always gives
+/// the same bounds.
+double as_stored_double(double value) noexcept {
+    volatile double stored = value;
+    return stored;
+}
+
 /// Bounds on pi(x) for x of at least built_in_table_limit, from Schoenfeld's
 /// limit, widened to cover rounding.
 ProvenBounds schoenfeld_count_bounds(std::uint64_t x) noexcept {
-    const double value = static_cast<double>(x);
-    const double estimate = logarithmic_integral(value);
-    const double limit = count_error_limit(value);
-    const double widening = (estimate + limit) * bound_relative_widening + bound_absolute_widening;
-    const double lower = std::ceil(estimate - limit - widening);
-    const double upper = std::floor(estimate + limit + widening);
     // Every x here is at least the table limit, so pi(x) is at least the
     // number of primes in the table, and pi(x) is at most x. Counting the
-    // table takes longer than the rest of the call, so it is counted once.
+    // table takes longer than the rest of the call, so it is counted once,
+    // before any floating-point work.
     static const std::uint64_t table_count = count_in_built_in_table(built_in_table_limit - 1);
+
+    const double value = static_cast<double>(x);
+    const double estimate = as_stored_double(logarithmic_integral(value));
+    const double limit = as_stored_double(count_error_limit(value));
+    const double widening = as_stored_double((estimate + limit) * bound_relative_widening + bound_absolute_widening);
+    const double lower = as_stored_double(std::ceil(as_stored_double(estimate - limit - widening)));
+    const double upper = as_stored_double(std::floor(as_stored_double(estimate + limit + widening)));
     const std::uint64_t lower_count = lower <= static_cast<double>(table_count) ? table_count
                                                                                : static_cast<std::uint64_t>(lower);
     const std::uint64_t upper_count = upper >= value ? x : static_cast<std::uint64_t>(upper);
