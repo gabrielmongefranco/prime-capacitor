@@ -44,8 +44,8 @@ set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 # bounded-base test on several threads, and moduli up to 4,200 bits for the
 # IFMA kernels. Those
 # tests carry the CTest label "long", and tools/CMakeLists.txt adds a long run
-# of the verification tool. The long tier takes about a minute in an optimized
-# build. Run it with:
+# of the verification tool. The long tier adds about 7 minutes of test time in
+# an optimized build, or about 2.5 minutes with ctest -j4. Run it with:
 #
 #   cmake -S . -B build -DPRIME_CAPACITOR_LONG_TESTS=ON
 #   cmake --build build

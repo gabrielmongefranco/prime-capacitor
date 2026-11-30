@@ -186,8 +186,8 @@ The ROCA weakness (CVE-2017-15361) comes from an RSA library that made each
 prime from a power of 65537 modulo M, a product of small primes. Nemec, Sys,
 Svenda, Klinec, and Matyas describe it in "The Return of Coppersmith's Attack"
 (ACM CCS 2017). For 512-bit keys, M is the product of the primes from 2 to 167.
-The fingerprint test in the key audit needs the order of 65537 modulo M, which
-is the number of different powers of 65537 modulo M.
+The key audit checks its tables against the order of 65537 modulo M, which is
+the number of different powers of 65537 modulo M.
 
 The paper gives two values for this order.
 

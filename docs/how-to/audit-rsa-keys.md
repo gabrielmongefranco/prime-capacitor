@@ -11,7 +11,7 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-This page shows how to check public RSA keys for known weaknesses with the tool
+This page shows how to check public RSA (Rivest-Shamir-Adleman) keys for known weaknesses with the tool
 `prime-capacitor-audit-keys`. It covers the input format, how to get a modulus
 out of a key or certificate with OpenSSL, the options, the output and exit
 codes, what each check finds, and how long the checks take. It is for anyone
@@ -52,8 +52,9 @@ The input is plain text with one modulus on each line.
   input at most 1,048,576 moduli and 134,217,728 bytes (128 MiB).
 - A modulus must be at least 3.
 
-The tool does not read PEM or DER files. Step 2 shows how to get the modulus
-out of them.
+The tool does not read PEM files (Privacy-Enhanced Mail, the text format
+that starts with `-----BEGIN`) or DER files (Distinguished Encoding Rules, the
+binary format). Step 2 shows how to get the modulus out of them.
 
 ### Step 2: Extract moduli with OpenSSL
 
@@ -120,7 +121,9 @@ Without a file, or with `-` in its place, the tool reads standard input, so you
 can also send the output of the loop above straight to it.
 
 The repository has a file of synthetic moduli, `tools/audit-keys-example.txt`,
-with one group for each weakness that the default options find. Each modulus has
+with one group each for shared primes, close primes, the fingerprint of ROCA (the
+weakness named after the paper "The Return of Coppersmith's Attack"), and
+a modulus that appears twice, plus two moduli with no finding. Each modulus has
 512 bits, which is far too small for real use, and belongs to no real key. This
 run shows the real output:
 
@@ -213,7 +216,7 @@ checks only these weaknesses.
 | `small_factor` | A prime factor up to the trial division bound, 65,536 by default. Any composite modulus below 2^64 gets this finding, because it is factored completely. |
 | `not_proven_composite` | The modulus is prime, or it passed the strong probable-prime test to base 2. Moduli of more than 8,192 bits are not tested. Almost every product of two primes fails that test, but a few pass it, so this can also mark a valid modulus, such as 769,602,407,941 * 1,539,204,815,881 = 1,184,575,732,616,401,157,311,021. |
 | `shared_prime` | A prime shared with another modulus in the input. Batch greatest common divisors find it, by the method of Heninger, Durumeric, Wustrow, and Halderman, "Mining Your Ps and Qs" (USENIX Security 2012). Keys made by a device with too little randomness can share a prime, and the shared prime reveals both private keys. |
-| `close_primes` | Two primes so close together that Fermat's method or the exponent window finds them. Fermat's method finds n = p * q when the difference q - p is below about sqrt(8 * steps) * n^(1/4). The exponent window finds them when the difference is below 2^(W/2 + 1) * n^(1/4), for a window of W bits. Böck found such keys in real devices, as "Fermat Factorization in the Wild" (CVE-2022-26320) describes. |
+| `close_primes` | Two primes so close together that Fermat's method or the exponent window finds them. Fermat's method finds n = p * q when the difference q - p is below about sqrt(8 * steps) * n^(1/4). The exponent window finds them when the difference is below 2^(W/2 + 1) * n^(1/4), for a window of W bits. Böck found such keys in real devices, as "Fermat Factorization in the Wild" (CVE-2022-26320, its number in the Common Vulnerabilities and Exposures list) describes. |
 | `p_minus_1`, `p_plus_1`, `ecm` | A factor found by Pollard's p - 1 method, Williams' p + 1 method, or the elliptic curve method. These run only when you give them bounds, and only on odd moduli that no earlier check found a factor of. |
 | `roca_fingerprint` | The fingerprint of the ROCA weakness (CVE-2017-15361), for moduli of 512 bits or more. A widely used RSA library made each prime from a power of 65537 modulo a product of small primes, as Nemec and others describe in "The Return of Coppersmith's Attack" (ACM CCS 2017). The test is exact: it checks whether the modulus, divided by the product of the primes from 2 to 167, leaves a remainder that is a power of 65537. |
 
@@ -227,7 +230,7 @@ its tables.
 |---|---|
 | `--small-factor-bound B` | Trial division by the primes up to B, from 2 to 16,777,216, or 0 to turn it off. The default is 65,536. |
 | `--fermat-steps S` | Steps of Fermat's method, from 0 (off) to 4,294,967,296. The default is 1,048,576. |
-| `--exponent-window-bits W` | The size of the exponent window, from 0 (off) to 40. The default is 24. It takes 2^(W/2 + 4) bytes of memory. |
+| `--exponent-window-bits W` | The size of the exponent window, from 0 (off) to 40. The default is 24. It takes 2^(ceil(W/2) + 4) bytes of memory, where ceil(W/2) is W/2 rounded up: 16 MiB at 39 or 40 bits. |
 | `--p-minus-1 B1[,B2]` | Runs Pollard's p - 1 method with these bounds. |
 | `--p-plus-1 B1[,B2[,SEEDS]]` | Runs Williams' p + 1 method with these bounds and 1 to 10 starting values. The default is 3. |
 | `--ecm B1,B2,CURVES` | Runs the elliptic curve method on CURVES curves. |
