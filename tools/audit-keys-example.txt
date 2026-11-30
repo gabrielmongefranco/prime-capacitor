@@ -1,0 +1,55 @@
+# This file is part of Prime Capacitor
+# audit-keys-example.txt
+# Author(s): Gabriel Mongefranco
+# Created: 2026-11-30
+# Last Modified: 2026-11-30
+# Summary: Synthetic public RSA moduli for the example run of
+#          prime-capacitor-audit-keys: one group for each weakness that the
+#          tool finds with its default options, and three ordinary moduli.
+# Notes: See README file for documentation and full license information.
+#
+# Copyright © 2026 Gabriel Mongefranco
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# Every modulus below was made for this file by a Python script with a fixed
+# seed and belongs to no real key. Each is the product of two primes of 256
+# bits and has exactly 512 bits, a size far too small for real use. Run:
+#
+#   prime-capacitor-audit-keys tools/audit-keys-example.txt
+#
+# The tool reports 8 moduli, 4 of them weak, and exits with code 1.
+
+# Two moduli that share one of their primes, as keys made by a device with
+# too little randomness can. Batch greatest common divisors find the shared
+# prime, which reveals both private keys.
+9104215207355436934682478042768452058774954112310148526040535283851184337158175001459489630671099404358635449957931644624490207104790446241929014013013091
+10963385529154774953813300234995350132090466066761344583528283610891802915303835759667521697282075520790745694790089989246451445645052151294360740565195333
+
+# A modulus whose two primes differ by less than 2^100. Fermat's method finds
+# them in its first step.
+9756337839182136827747946369131476219435617543307981165849833073455817209981464418224258474101324841963889607521113644907123230339606919632280591064619973
+
+# A modulus built like the keys of the library affected by ROCA
+# (CVE-2017-15361): each prime is k * M + (65537^a mod M), where M is the
+# product of the primes from 2 to 167.
+10571167943183728198977439902096304983469915928030674479676667551530328261014962959002374439993355835044732826720810003228952704335378792758945338778395281
+
+# Three ordinary moduli, with no weakness that the tool checks for.
+10997804578093799487483307026041684120500473682262830821977203825396797791138595989430584478874144463202780687075335179518245676777545989164548419123615391
+11786795563211443574401569111865061015951920792898312817134717813849560159346047106257592689029067426685886666091157956547621534955638619378339533009289329
+8089920275603520858294278828593231404921557338390573941088659385800696267450458217874713382719977405828511030656698235803222508557651456134954071097633241
+
+# The first ordinary modulus again, written in hexadecimal. A repeated
+# modulus is reported, but does not count as a weakness by itself.
+0xD1FC2624C9E361F642C162F580072B53C55F41BC6EB15BC8C16F561C6E94A663C9559684EC2FDE095ABD92F53CFD05B892FE4FF566F5717DAB4379647F2B169F

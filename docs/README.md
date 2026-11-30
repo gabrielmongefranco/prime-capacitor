@@ -20,23 +20,27 @@ The guides below cover the library, the project plan, and the repository documen
 - [Usage of the C++ library](usage.md): build steps and options, the three operations,
   strict mode, large numbers, Mersenne and Proth numbers, threads, prime counts,
   factoring and helpers modulo a prime, arithmetic on and factoring of large numbers,
-  the larger prime table, and errors.
+  combinatorial numbers, prime exponents, numbers of the form b^n + c, the RSA key
+  audit, the larger prime table, and errors.
+- [Auditing RSA public keys](how-to/audit-rsa-keys.md): how to extract moduli with
+  OpenSSL, run the key audit tool, and read its output, exit codes, and checks.
 - [Architecture of the C++ library](architecture.md): the parts of the library, the design
   choices, and the evidence behind each answer.
 - [Benchmarks](benchmarks.md): time to find and prove primes by size, to count
   primes, to factor 64-bit numbers, and to do arithmetic on and factor large numbers.
 - [Verification and benchmarks](verification.md): the checks behind the library, the
-  quick and long tiers of tests, the continuous integration jobs, the commands that
-  repeat the checks, and measured speed.
+  quick and long tiers of tests, the check script for prime exponents, the continuous
+  integration jobs, the commands that repeat the checks, and measured speed.
 - [Roadmap](roadmap.md): the four work areas, their order, and their status.
 - [Plan for the exact library](exact-library-plan.md): design, milestones, and open decisions
   for the first work area.
 - [Implementation plan](implementation-plan.md): the phases for factoring, helpers
-  modulo a prime, structured numbers, the RSA key audit, and the exact proofs still
-  open, with the ideas that were left out and why.
+  modulo a prime, structured numbers, the RSA key audit, faster ECM, and the exact
+  proofs still open, with their status and the ideas that were left out and why.
 - [Research on factoring](research-factoring.md): what issues #8, #11, and #12
-  tested, what worked, why none of it makes factoring large numbers faster, and
-  what can be learned about the factors of b^n + c without expanding it.
+  tested, what worked, why none of it makes factoring large numbers faster, what
+  can be learned about the factors of b^n + c without expanding it, and the
+  parameters of the ROCA fingerprint.
 - [Datasets](datasets.md): prime numbers, test results, and the test vectors.
 - [Documentation template](doc-template.md): starting structure for a knowledge base page.
 - [Skill authoring examples](skill-examples.md): optional recipes for common project types.

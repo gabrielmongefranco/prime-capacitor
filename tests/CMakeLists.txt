@@ -44,8 +44,8 @@ set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 # bounded-base test on several threads, and moduli up to 4,200 bits for the
 # IFMA kernels. Those
 # tests carry the CTest label "long", and tools/CMakeLists.txt adds a long run
-# of the verification tool. The long tier takes about a minute in an optimized
-# build. Run it with:
+# of the verification tool. The long tier adds about 7 minutes of test time in
+# an optimized build, or about 2.5 minutes with ctest -j4. Run it with:
 #
 #   cmake -S . -B build -DPRIME_CAPACITOR_LONG_TESTS=ON
 #   cmake --build build
@@ -141,3 +141,7 @@ prime_capacitor_add_test(test-big-factor test-big-factor.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-big-number-theory test-big-number-theory.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-factor-finding test-factor-finding.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-big-modular test-big-modular.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-structured-numbers test-structured-numbers.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-valuations test-valuations.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-power-forms test-power-forms.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-key-audit test-key-audit.cpp HAS_LONG_TIER USES_INTERNAL_CODE)

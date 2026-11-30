@@ -29,9 +29,10 @@ The tests run with `ctest`. By default each test runs its quick tier. With GCC
 instructions, the quick tier took about 15 seconds, one test at a time,
 measured on 2026-11-30 before the tests for large-number arithmetic and
 factoring were added. Most of that time was spent in `test-prime-count`,
-which took 6 seconds, and no other test took more than 1.5 seconds. The new
-tests add several seconds, and the new total has not been measured on a
-computer with no other work. The [usage page](usage.md) has the build
+which took 6 seconds, and no other test took more than 1.5 seconds. The tests
+added since then, for large numbers and for the modules of phase 3a, add
+several seconds, and the new total has not been measured on a computer with no
+other work. The [usage page](usage.md) has the build
 commands.
 
 | Test | Coverage in the quick tier | Added by the long tier |
@@ -59,6 +60,11 @@ commands.
 | `test-factor` | `factor` and `factor_range` against a smallest-factor sieve written for the test, for every number up to 10^6; published factorizations such as 2^64 - 1, Fermat and Mersenne numbers, Carmichael numbers, and strong pseudoprimes; ranges across the table limit, near 10^12, near 2^63, and ending at 2^64 - 1; 20,000 random numbers checked by multiplying their factors; 20 products of two primes near 2^32; every power of several primes through `prime_power`; the errors; the trial-division path with the rho method turned off; and factoring, ranges, and helpers on four threads at once, compared with one thread | The sieve up to 10^7, longer ranges, 1,000,000 random numbers, and 400 products of two primes near 2^32 |
 | `test-modular` | Each helper modulo a prime checked by its definition with arithmetic written for the test: the smallest non-residue for every prime up to 10^5, every square root modulo every prime below 2,000, every k-th root modulo every prime below 60 by brute force, primitive roots for every prime up to 5,000, and 64-bit primes with many small factors in p - 1. Sums of two and four squares against a brute-force search up to 20,000, primes in a progression for every modulus up to 300, and the proven bounds against published prime counts up to 10^19 and published n-th primes up to the 10^17-th. It also checks both limits of Lamzouri, Li, and Soundararajan on every case it tries. | Primes up to 10^6 for the non-residue, k-th roots modulo every prime below 200, primitive roots up to 50,000, sums of squares up to 200,000, and progressions for every modulus up to 1,500 |
 | `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers, factoring, the helpers modulo a prime, and `pc_factor_decimal` with its options, its statuses, and a visit function that stops early | No long tier |
+| `test-structured-numbers` | The recognizer and the factoring of combinatorial numbers, against members built by exact recurrences that do not use the library's Legendre code: the first members of each family, every member with an index up to 128 and its neighbors v - 1, v + 1, 2v, and 3v + 1, 3,000 random numbers of up to 4,000 bits, the figures of issue #12 for the ternary Fuss-Catalan numbers with index 4,096 and 65,536, values that are not members such as 10,403, powers of two and other boundary values, the largest index of each family, and values for which several candidates pass the screen. It also splits 4y^4 + 1 for every y from 2 to 4,096 and for larger y, and checks the statuses of the parts and the errors. | Every index up to 1,024, the ternary Fuss-Catalan number with index 400,000 (1,101,926 bits) from issue #12, the central binomial and Catalan numbers with index 2^19, and the split of a value of 2,097,151 bits |
+| `test-valuations` | The prime exponents and the multiplicative order. `factorial_exponent` against a running sum for every n below 3,001; `binomial_exponent` against a count of carries for every n up to 300 and against C(n, k) built in full up to 200; the order against brute force for every prime below 2,000 and every a, and for 60 random 64-bit primes; the q-factorials and q-binomials built in full for q from 2 to 20, n up to 32, and primes up to 31; the Wieferich primes 1,093 and 3,511; the table of issue #8; large values from `tools/check-valuation-values.py`; the errors; and 20,000 random cases each that compare the q functions with each other and the binomial exponent with a count of carries | n below 20,001, carries up to 600, C(n, k) up to 400, the order up to 5,000 and for 2,000 random primes, q functions built in full for n up to 64 and primes up to 101, 1,000,000 random cases of each kind, and the 596,777-bit q-factorial [1092]_2! built in full and divided by 1,093 |
+| `test-power-forms` | The functions for b^n + c, against b^n + c built in full and against a slow modular power in the test support code that shares no code with the library: 3,000 random remainders with odd, even, and power-of-two moduli; the known factors of 2^67 - 1, 2^32 + 1, and 2^64 + 1; exponents against repeated division; the search against trial division of b^n - 1 and b^n + 1 built in full, by every prime up to 10,000 for every n up to 64; and 60 random searches up to 20,000 checked prime by prime with `divides_power_plus_constant` | Primes up to 1,000,000 and n up to 128 for the trial division, 100,000 random remainders, 600 random searches up to 200,000, and the search for both prime factors of 2^67 - 1 up to 10^12 |
+| `test-key-audit` | The RSA key audit: `parse_modulus` and `read_moduli` against a reference parser, including 20,000 random lines; the reciprocals and Barrett remainders of the batch greatest common divisors; `batch_gcd` against direct products; the ROCA test against masks derived from 65537 and compared with those published in the detection tool of the ROCA authors, against the order of 65537, and against 54 answers from a separate Python version of the method of the detection tool; Fermat's method and the exponent window; a whole audit of a set built with one example of each weakness, including smooth p - 1 and p + 1 and a factor for ECM; the limit on related moduli; a chain of moduli that share primes; a product of two primes that passes the base-2 test; and 4 random lists of 300 moduli checked against greatest common divisors of every pair | A random list of 3,000 moduli, 4,096 moduli of 1,024 bits with 40 shared pairs, reciprocals of up to 200,000 words, 10,000 more random lines, and 1,000 random numbers checked to have no ROCA fingerprint instead of 50 |
+| Key audit tool runs | Three runs of `prime-capacitor-audit-keys`, with the CTest label `audit`: `prime-capacitor-audit-keys-example` checks that `tools/audit-keys-example.txt` gives `summary moduli=8 weak=4 findings=6`, `prime-capacitor-audit-keys-invalid` checks that the first bad line of `tests/audit-keys-invalid-input.txt` is reported with its line number, and `prime-capacitor-audit-keys-repeated` checks that a modulus repeated many times lists 10 related lines and `more_related_lines=yes` | No long tier |
 | Smoke tests | Short runs of the benchmark program and of the verification tool | A longer run of the verification tool, `prime-capacitor-verify-long` |
 
 #### Quick and long tiers
@@ -86,9 +92,30 @@ In that build, the tests with a long tier carry the CTest label `long`, so
 program by hand. With no argument it runs its quick tier, and with `--long` it
 runs its long tier, for example `build/bin/test-prime-count --long`.
 
+To run only the three runs of the key audit tool, use
+`ctest --test-dir build -L audit`.
+
 On 2026-11-29, a build with coverage counters showed that the quick tier runs
 the same lines of the library as the long tier, and takes every branch that the
 long tier takes.
+
+#### Check script for the prime exponents
+
+`test-valuations` compares large inputs with values that the script
+`tools/check-valuation-values.py` recomputes. The script uses only Python
+integers and the Python 3 standard library, and finds each value in at least
+two separate ways, such as Legendre's formula, the number built in full and
+divided, and the formulas of issue #8. Run it from the repository folder:
+
+```sh
+python3 tools/check-valuation-values.py
+```
+
+It prints `All 69 checks gave the expected values.` and exits with code 0 when
+every method gives the value in the test file, which took under a second on
+2026-11-30. It exits with code 1 and prints each difference otherwise. It also
+exits with code 1 when a case has fewer than two methods, and names that case. Run it
+again whenever you change an expected value in `tests/test-valuations.cpp`.
 
 #### Continuous integration
 
@@ -319,6 +346,9 @@ With a larger prime table whose limit is 2^32, measured with GCC 13.3 on
 - The search in `factor` for large numbers finds factors with high odds, not
   certainty, so a composite part that it does not split is not a defect. The
   `big-factor` check counts such parts instead of failing.
+- The ROCA test was compared with a separate Python version of the method of
+  the detection tool by the authors of the ROCA paper, not with that tool
+  itself, which was not run.
 - The proven bounds from `prime_count_bounds` and `nth_prime_bounds` rest on an
   estimate of the floating-point error, widened tenfold, and not on interval
   arithmetic. The tests confirm them against published values only.
@@ -332,6 +362,7 @@ what each answer rests on, read the [architecture page](architecture.md).
 
 - [Usage of the C++ library](usage.md)
 - [Architecture of the C++ library](architecture.md)
+- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
 - [Datasets](datasets.md)
 - [Plan for the exact library](exact-library-plan.md)
 - [Roadmap](roadmap.md)

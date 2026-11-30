@@ -25,7 +25,7 @@ the project is going.
 
 | Work area | Goal | Status |
 |---|---|---|
-| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. It also factors 64-bit numbers, and does arithmetic on and finds factors of numbers of up to 2,097,152 bits. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md), and the next C++ work in the [implementation plan](implementation-plan.md). |
+| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. It also factors 64-bit numbers, and does arithmetic on and finds factors of numbers of up to 2,097,152 bits. Phase 3a of the [implementation plan](implementation-plan.md), in review, adds combinatorial numbers, prime exponents, numbers of the form b^n + c, and an audit of public RSA keys. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md), and the next C++ work in the [implementation plan](implementation-plan.md). |
 | 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
 | 3. Prime database | Exact prime counts, "the n-th prime" queries, and compact storage of primes | Started. The C++ library counts primes up to 10^14, counts primes in any 64-bit range, and finds the n-th prime. Stored counts and storage formats are not built yet. |
 | 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
@@ -120,11 +120,25 @@ measured speed.
   [#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) and
   [#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11). The
   [research page](research-factoring.md) summarizes what those issues found.
+- Arithmetic on large numbers of up to 2,097,152 bits, factoring up to a bound,
+  the p - 1, p + 1, and elliptic curve methods, a factoring driver that gives
+  each part a status, and helpers modulo a large prime. This is phase 2 of the
+  [implementation plan](implementation-plan.md), merged in pull request 16.
+
+#### Built and in review
+
+Phase 3a of the [implementation plan](implementation-plan.md) is built and in
+review. It recognizes central binomial coefficients, Catalan numbers, and
+ternary Fuss-Catalan numbers, splits 4y^4 + 1, finds the exponent of a prime in
+factorials, binomials, and their q-analogs, and works on numbers of the form
+b^n + c without building them. It also adds an audit of public RSA moduli, with
+the command-line tool that the
+[how-to page on auditing RSA keys](how-to/audit-rsa-keys.md) describes.
 
 #### Open items
 
 These items are planned and not built. The
-[implementation plan](implementation-plan.md) puts them in phases 2 to 4.
+[implementation plan](implementation-plan.md) puts them in phases 3b and 4.
 
 - **APR-CL in strict mode.** The Adleman-Pomerance-Rumely test, as improved by
   Cohen and Lenstra, proves primality without depending on GRH. It could give
@@ -132,8 +146,10 @@ These items are planned and not built. The
 - **ECPP certificates.** Elliptic curve primality proving (ECPP) can write a
   certificate that a separate program checks quickly. The plan is to write
   certificates and an independent checker for them.
-- **Factoring and helpers for large numbers, structured numbers, and the RSA key
-  audit.** These are phases 2 and 3 of the
+- **Faster ECM and fast paths near the capacity.** A faster second stage for the
+  elliptic curve method, fast paths for k-th roots, inverses, and powers modulo
+  an even number near 2,097,152 bits, and the check for perfect powers above
+  131,072 bits. This is phase 3b of the
   [implementation plan](implementation-plan.md), which also lists the ideas from
   the issues that were left out and why.
 
@@ -347,6 +363,7 @@ of the current work, read the [plan for the exact library](exact-library-plan.md
 - [Implementation plan for factoring, modular helpers, and exact proofs](implementation-plan.md)
 - [Research on factoring](research-factoring.md)
 - [Usage of the C++ library](usage.md)
+- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
 - [Architecture of the C++ library](architecture.md)
 - [Verification and benchmarks](verification.md)
 - [Documentation index](README.md)

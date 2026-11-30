@@ -1,0 +1,32 @@
+# This file is part of Prime Capacitor
+# audit-keys-invalid-input.txt
+# Author(s): Gabriel Mongefranco
+# Created: 2026-11-30
+# Last Modified: 2026-11-30
+# Summary: Input for the test of prime-capacitor-audit-keys on lines that
+#          are not valid moduli. The tool must report each bad line by its
+#          line number, without repeating its text, and audit nothing.
+# Notes: See README file for documentation and full license information.
+#
+# Copyright © 2026 Gabriel Mongefranco
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# A valid modulus (the product of the primes 1,000,003 and 1,000,033), then
+# a sign, a space inside the number, 0x with no digits, and a byte that is
+# not ASCII (the two bytes of the letter e with an acute accent in UTF-8).
+1000036000099
+-1000036000099
+1000036 000099
+0x
+1000036é000099

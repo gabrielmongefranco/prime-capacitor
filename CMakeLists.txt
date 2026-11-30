@@ -119,6 +119,7 @@ endif()
 ### Library ###
 
 add_library(prime-capacitor
+    src/batch-gcd.cpp
     src/big-factor.cpp
     src/big-integer.cpp
     src/big-modular.cpp
@@ -129,12 +130,16 @@ add_library(prime-capacitor
     src/factor-finding.cpp
     src/factor.cpp
     src/ifma-arithmetic.cpp
+    src/key-audit.cpp
     src/modular.cpp
+    src/power-forms.cpp
     src/primality-tests.cpp
     src/prime-count.cpp
     src/prime-table.cpp
     src/search.cpp
-    src/special-forms.cpp)
+    src/special-forms.cpp
+    src/structured-numbers.cpp
+    src/valuations.cpp)
 add_library(PrimeCapacitor::prime-capacitor ALIAS prime-capacitor)
 
 target_include_directories(prime-capacitor

@@ -6,7 +6,9 @@ Created: 2026-11-28
 Last Modified: 2026-11-30
 Summary: C++17 interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers, plus the optional larger prime table.
-         It also includes the interfaces for large numbers and for factoring.
+         It also includes the interfaces for large numbers, factoring,
+         combinatorial numbers, prime exponents, numbers of the form b^n + c,
+         and the RSA key audit.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -219,5 +221,9 @@ private:
 
 #include "big-integer.hpp"
 #include "number-theory.hpp"
+#include "structured-numbers.hpp"
+#include "valuations.hpp"
+#include "power-forms.hpp"
+#include "key-audit.hpp"
 
 #endif // PRIME_CAPACITOR_PRIME_CAPACITOR_HPP
