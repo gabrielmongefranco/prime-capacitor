@@ -12,10 +12,9 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 This page gives the time the library takes to find and prove primes, by the size
-of the number, and to count primes. It also relates those times to the prime sizes used by RSA keys,
-and keeps room for the factoring functions planned in issue
-[#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8). It is for
-anyone who wants to know what the library costs before using it.
+of the number, to count primes, and to factor 64-bit numbers. It also relates those
+times to the prime sizes used by RSA keys. It is for anyone who wants to know what
+the library costs before using it.
 
 All times are per call. They were measured on 2026-11-29 on a shared cloud
 computer with 4 cores and an Intel Xeon processor, built with GCC 13.3. The
@@ -188,9 +187,8 @@ counts up to 10^12: a shorter block means a faster query and a longer list.
 ### Public key encryption
 
 RSA keys are built from two secret primes, each half the size of the key. The
-table shows how long this library takes to prove one such prime, and leaves room
-for the factoring functions that issue
-[#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) will add.
+table shows how long this library takes to prove one such prime. The library
+factors only 64-bit numbers, so it cannot factor a key of any of these sizes.
 
 | RSA key size | Size of each prime | Prove one prime | Find the next prime | Factor the key |
 |---|---:|---:|---:|---|
@@ -210,29 +208,36 @@ stops at 1,024 bits unless the caller raises the limit.
 2^2048. With 4 threads, the proof took 11 seconds. Without IFMA, the proof took
 3.7 minutes on one core and 57 seconds with 4 threads.
 
-- The library proves that a number is prime. It does not factor numbers, so it
-  does not make RSA keys easier to break.
-- Issue #8 plans factoring for 64-bit numbers only, far below the size of any RSA
-  key. Its notes found no factoring shortcut for a 2,048-bit RSA key.
+- The library factors 64-bit numbers only, far below the size of any RSA key, so
+  it does not make RSA keys easier to break.
+- Issues [#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) and
+  [#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11) found no
+  factoring shortcut for a 2,048-bit RSA key. The
+  [research page](research-factoring.md) summarizes them.
 - The code does not run in constant time. Do not use it on secret values, such as
   the primes of a real key.
 
 ### Factoring
 
-These rows are placeholders for the functions planned in issue
-[#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8). They will be
-filled in with measured times when the functions exist.
+These rows were measured on 2026-11-30 on the same computer, as the best of 3
+passes. Each random input has exactly the number of bits in its column. Each
+product of two primes uses two primes of half that size.
 
 | Operation | 32 bits | 64 bits | Notes |
 |---|---:|---:|---|
-| Factor one number, random input | not measured yet | not measured yet | Planned as `factor_u64` |
-| Factor one number, product of two primes of equal size | not measured yet | not measured yet | The hardest case for most methods |
-| Factor every number from 1 to 1,048,589 | not measured yet | not applicable | Planned as `factor_range` |
+| Factor one number, random input | 0.78 microseconds | 16 microseconds | `factor` |
+| Factor one number, product of two primes of equal size | 3.5 microseconds | 0.42 milliseconds | The hardest case for the rho method |
+| Factor every number from 1 to 1,048,589 | 81 ms in all | not applicable | `factor_range`, about 77 ns per number |
+
+A product of two primes near 2^32 is the slowest 64-bit input, because the rho
+method needs about as many steps as the square root of the smaller prime. The
+benchmark program also times `factor` against `factor_range` on the same numbers,
+and the helpers modulo a prime. The [usage page](usage.md#factoring-and-helpers)
+lists those times.
 
 ### Conclusion
 
-You now know what each operation costs by size, and where the factoring results
-will go. To call the library, read the [usage page](usage.md).
+You now know what each operation costs by size, including factoring. To call the library, read the [usage page](usage.md).
 
 ### Additional resources
 

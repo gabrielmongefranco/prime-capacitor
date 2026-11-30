@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 c-interface.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: The C interface. Each function checks its arguments, calls the C++
          library, and turns every C++ exception into a status code.
 Notes: See README file for documentation and full license information.
@@ -25,6 +25,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "prime-capacitor/prime-capacitor.h"
 
+#include <array>
 #include <cstring>
 #include <new>
 #include <string>
@@ -32,6 +33,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "prime-capacitor/prime-capacitor.hpp"
 
@@ -53,8 +55,12 @@ constexpr const char* version_text = PRIME_CAPACITOR_VERSION_TEXT;
 
 /// Runs one search and reports its outcome as a status. No exception leaves
 /// this function, because an exception must never cross into C code.
+///
+/// When invalid_is_argument is true, std::invalid_argument from the search
+/// becomes PC_INVALID_ARGUMENT, for calls whose arguments the C++ function
+/// checks itself.
 template <typename Search>
-pc_status run_search(std::uint64_t* result, Search&& search) noexcept {
+pc_status run_search(std::uint64_t* result, Search&& search, bool invalid_is_argument = false) noexcept {
     if (result == nullptr) {
         return PC_INVALID_ARGUMENT;
     }
@@ -65,11 +71,36 @@ pc_status run_search(std::uint64_t* result, Search&& search) noexcept {
         }
         *result = *found;
         return PC_OK;
+    } catch (const std::invalid_argument&) {
+        return invalid_is_argument ? PC_INVALID_ARGUMENT : PC_INTERNAL_ERROR;
     } catch (const std::bad_alloc&) {
         return PC_OUT_OF_MEMORY;
     } catch (...) {
         return PC_INTERNAL_ERROR;
     }
+}
+
+/// Runs a call that stores its own results and reports its outcome as a
+/// status. The call returns PC_OK or PC_NO_RESULT. No exception leaves this
+/// function, because an exception must never cross into C code.
+template <typename Call>
+pc_status run_call(Call&& call) noexcept {
+    try {
+        return std::forward<Call>(call)();
+    } catch (const std::invalid_argument&) {
+        return PC_INVALID_ARGUMENT;
+    } catch (const std::length_error&) {
+        return PC_NUMBER_TOO_LARGE;
+    } catch (const std::bad_alloc&) {
+        return PC_OUT_OF_MEMORY;
+    } catch (...) {
+        return PC_INTERNAL_ERROR;
+    }
+}
+
+/// Copies C++ factors into the C type.
+pc_prime_factor to_c_factor(const prime_capacitor::PrimeFactor& factor) noexcept {
+    return pc_prime_factor{factor.prime, static_cast<uint32_t>(factor.exponent)};
 }
 
 /// Reads the input of a function for large numbers, or returns the status
@@ -325,6 +356,138 @@ bool pc_threads_supported(void) {
 #else
     return false;
 #endif
+}
+
+// ### Factoring ###
+
+pc_status pc_factor_u64(uint64_t n, pc_prime_factor* factors, size_t capacity, size_t* count) {
+    if (n == 0 || count == nullptr || (factors == nullptr && capacity > 0)) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_call([&] {
+        const std::vector<prime_capacitor::PrimeFactor> found = prime_capacitor::factor(n);
+        *count = found.size();
+        if (found.size() > capacity) {
+            return PC_BUFFER_TOO_SMALL;
+        }
+        for (std::size_t index = 0; index < found.size(); ++index) {
+            factors[index] = to_c_factor(found[index]);
+        }
+        return PC_OK;
+    });
+}
+
+pc_status pc_factor_range_u64(uint64_t first, uint64_t last, pc_factor_visitor visit, void* user_data) {
+    if (first == 0 || first > last || visit == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_call([&] {
+        pc_prime_factor converted[PC_MAX_PRIME_FACTORS_U64];
+        prime_capacitor::factor_range(first, last, [&](std::uint64_t n, const std::vector<prime_capacitor::PrimeFactor>& found) {
+            for (std::size_t index = 0; index < found.size(); ++index) {
+                converted[index] = to_c_factor(found[index]);
+            }
+            return visit(n, converted, found.size(), user_data) == 0;
+        });
+        return PC_OK;
+    });
+}
+
+pc_status pc_prime_power_u64(uint64_t n, uint64_t* prime, uint32_t* exponent) {
+    if (prime == nullptr || exponent == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    const std::optional<prime_capacitor::PrimeFactor> found = prime_capacitor::prime_power(n);
+    if (!found) {
+        return PC_NO_RESULT;
+    }
+    *prime = found->prime;
+    *exponent = static_cast<uint32_t>(found->exponent);
+    return PC_OK;
+}
+
+// ### Helpers Modulo A Prime ###
+
+pc_status pc_smallest_nonresidue_u64(uint64_t p, uint64_t* result) {
+    return run_search(result, [p] { return std::optional<std::uint64_t>(prime_capacitor::smallest_nonresidue(p)); },
+                      true);
+}
+
+pc_status pc_sqrt_mod_prime_u64(uint64_t a, uint64_t p, uint64_t* result) {
+    return run_search(result, [a, p] { return prime_capacitor::sqrt_mod_prime(a, p); }, true);
+}
+
+pc_status pc_kth_root_mod_prime_u64(uint64_t a, uint64_t k, uint64_t p, uint64_t* result) {
+    return run_search(result, [a, k, p] { return prime_capacitor::kth_root_mod_prime(a, k, p); }, true);
+}
+
+pc_status pc_primitive_root_u64(uint64_t p, uint64_t* result) {
+    return run_search(result, [p] { return std::optional<std::uint64_t>(prime_capacitor::primitive_root(p)); },
+                      true);
+}
+
+// ### Sums Of Squares ###
+
+pc_status pc_two_squares_u64(uint64_t n, uint64_t* x, uint64_t* y) {
+    if (x == nullptr || y == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_call([&] {
+        const auto found = prime_capacitor::two_squares(n);
+        if (!found) {
+            return PC_NO_RESULT;
+        }
+        *x = found->first;
+        *y = found->second;
+        return PC_OK;
+    });
+}
+
+pc_status pc_four_squares_u64(uint64_t n, uint64_t squares[4]) {
+    if (squares == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_call([&] {
+        const std::array<std::uint64_t, 4> found = prime_capacitor::four_squares(n);
+        for (std::size_t index = 0; index < found.size(); ++index) {
+            squares[index] = found[index];
+        }
+        return PC_OK;
+    });
+}
+
+// ### Primes In A Progression ###
+
+pc_status pc_least_prime_in_progression_u64(uint64_t a, uint64_t q, uint64_t* result) {
+    return run_search(result, [a, q] { return prime_capacitor::least_prime_in_progression(a, q); }, true);
+}
+
+pc_status pc_next_prime_in_progression_u64(uint64_t n, uint64_t a, uint64_t q, uint64_t* result) {
+    return run_search(result, [n, a, q] { return prime_capacitor::next_prime_in_progression(n, a, q); }, true);
+}
+
+// ### Proven Bounds ###
+
+pc_status pc_prime_count_bounds_u64(uint64_t x, uint64_t* lower, uint64_t* upper) {
+    if (lower == nullptr || upper == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    const prime_capacitor::ProvenBounds bounds = prime_capacitor::prime_count_bounds(x);
+    *lower = bounds.lower;
+    *upper = bounds.upper;
+    return PC_OK;
+}
+
+pc_status pc_nth_prime_bounds_u64(uint64_t n, uint64_t* lower, uint64_t* upper) {
+    if (lower == nullptr || upper == nullptr || n == 0) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_call([&] {
+        const prime_capacitor::ProvenBounds bounds = prime_capacitor::nth_prime_bounds(n);
+        *lower = bounds.lower;
+        *upper = bounds.upper;
+        return PC_OK;
+    });
 }
 
 } // extern "C"

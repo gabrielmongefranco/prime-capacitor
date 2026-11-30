@@ -26,9 +26,9 @@ rests on.
 
 The tests run with `ctest`. By default each test runs its quick tier. With GCC
 13.3, in an optimized build on a 4-core cloud computer with the AVX-512 IFMA
-instructions, the quick tier took about 13 seconds, one test at a time,
-measured on 2026-11-29. Most of that time is spent in `test-prime-count`,
-which takes 6 seconds. No other test takes more than 1.4 seconds. The
+instructions, the quick tier took about 15 seconds, one test at a time,
+measured on 2026-11-30. Most of that time is spent in `test-prime-count`,
+which takes 6 seconds. No other test takes more than 1.5 seconds. The
 [usage page](usage.md) has the build commands.
 
 | Test | Coverage in the quick tier | Added by the long tier |
@@ -48,7 +48,9 @@ which takes 6 seconds. No other test takes more than 1.4 seconds. The
 | `test-threads` | The same answers for every thread count on composite numbers and strong pseudoprimes of 78 to 701 bits and on primes of up to 521 bits, through C++ and C, plus the checks of the thread count and searches near 2^512 with four threads. The bounded-base test also runs with only 4 to 20 bases at a time, so numbers of a few hundred bits reach the later chunks of bases and leave fewer groups of bases than threads. | The primes next to 2^512, 2^607 - 1, and 2^700 - 1113, and larger primes for every thread count |
 | `test-ifma-arithmetic` | The AVX-512 IFMA code against the 64-bit arithmetic, step by step and for whole exponentiations, on moduli of 65 to 1,300 bits, at 4,200 bits, and at the largest size of 53,194 bits, including the edge values 0, n - 1, and 2n - 1. It also runs the bounded-base test with each kind of arithmetic forced, with several chunk sizes and thread counts. On a processor without IFMA it prints that the comparison was skipped. | Every modulus size up to 4,200 bits, and primes from the test vectors of up to 192 bits instead of 128 |
 | `test-size-limits` | The largest number of 131,072 bits is read, written, and tested, one bit more is refused, `from_decimal` still refuses 1,025 bits by default, and the C buffer holds the largest number in decimal | No long tier |
-| `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers | No long tier |
+| `test-factor` | `factor` and `factor_range` against a smallest-factor sieve written for the test, for every number up to 10^6; published factorizations such as 2^64 - 1, Fermat and Mersenne numbers, Carmichael numbers, and strong pseudoprimes; ranges across the table limit, near 10^12, near 2^63, and ending at 2^64 - 1; 20,000 random numbers checked by multiplying their factors; 20 products of two primes near 2^32; every power of several primes through `prime_power`; the errors; the trial-division path with the rho method turned off; and factoring, ranges, and helpers on four threads at once, compared with one thread | The sieve up to 10^7, longer ranges, 1,000,000 random numbers, and 400 products of two primes near 2^32 |
+| `test-modular` | Each helper modulo a prime checked by its definition with arithmetic written for the test: the smallest non-residue for every prime up to 10^5, every square root modulo every prime below 2,000, every k-th root modulo every prime below 60 by brute force, primitive roots for every prime up to 5,000, and 64-bit primes with many small factors in p - 1. Sums of two and four squares against a brute-force search up to 20,000, primes in a progression for every modulus up to 300, and the proven bounds against published prime counts up to 10^19 and published n-th primes up to the 10^17-th. It also checks both limits of Lamzouri, Li, and Soundararajan on every case it tries. | Primes up to 10^6 for the non-residue, k-th roots modulo every prime below 200, primitive roots up to 50,000, sums of squares up to 200,000, and progressions for every modulus up to 1,500 |
+| `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers, factoring, and the helpers modulo a prime | No long tier |
 | Smoke tests | Short runs of the benchmark program and of the verification tool | A longer run of the verification tool, `prime-capacitor-verify-long` |
 
 #### Quick and long tiers
@@ -57,8 +59,8 @@ The quick tier runs on every commit. It reaches every code path and keeps the
 known hard inputs: strong pseudoprimes, Carmichael numbers, values near 2^64,
 the edges of each table and chunk of bases, every thread count, and the special
 forms. It uses fewer or smaller inputs than the long tier. The long tier does
-every quick check and adds the large sweeps. It took about 54 seconds in the
-same optimized build.
+every quick check and adds the large sweeps. It took about 76 seconds in the
+same optimized build, measured on 2026-11-30.
 
 To run the long tier, configure the build with the option
 `PRIME_CAPACITOR_LONG_TESTS`, then build and test as usual:
@@ -144,6 +146,7 @@ file.
 | Every Mersenne number 2^p - 1 with a prime p up to 4,423, against an independent Lucas-Lehmer test | `mersenne` | No mismatch in 602 exponents. Both tests found the 20 Mersenne primes in that range, which matches the published list. | 4.7 seconds |
 | Every Proth number k * 2^m + 1 with an odd k below 256 and m up to 600, against an independent Proth test | `proth` | No mismatch in 76,031 numbers. Both found 1,454 primes, and the answers for k = 1 and k = 3 match the published lists. Every answer was proven. | 0.6 seconds |
 | Prime counts up to 10^k for k from 0 to 14 and the 10^k-th prime for k from 0 to 12, against published values, and 100 ranges of 100,000 numbers spread over the 64-bit range against `is_prime` | `counts` | No problem found. The ranges held 468,476 primes. | 18 seconds |
+| `factor_range` against a smallest-factor sieve for every integer up to 10,000,000, and against `factor` on 40 ranges of 20,000 integers, the first ending at 2^64 - 1. Every factorization is confirmed by multiplying it out and by the bounded-base test, which the factoring code does not use. Measured on 2026-11-30. | `factor` | No mismatch in 10,800,000 integers. | 3.3 seconds |
 | Every base-2 pseudoprime below 2^64 | `pseudoprimes --file` | All 118,968,378 numbers are reported composite. 31,894,014 of them are strong pseudoprimes, which matches the published count. | 44 seconds |
 
 #### Pseudoprime list check
@@ -294,6 +297,11 @@ With a larger prime table whose limit is 2^32, measured with GCC 13.3 on
   for a prime.
 - No independent review of the pseudoprime list or of the search for prime gaps
   below 2^64. The library relies on both as published.
+- The fallback that `factor` uses when the rho method fails has never been needed
+  by a real input. The tests reach it only by turning the rho method off.
+- The proven bounds from `prime_count_bounds` and `nth_prime_bounds` rest on an
+  estimate of the floating-point error, widened tenfold, and not on interval
+  arithmetic. The tests confirm them against published values only.
 
 ### Conclusion
 

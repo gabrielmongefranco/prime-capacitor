@@ -2,7 +2,7 @@
 # tools/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-29
+# Last Modified: 2026-11-30
 # Summary: Builds the full verification tool, which runs the long checks of the
 #          library, and registers a short run of it as a test, and a longer
 #          run when PRIME_CAPACITOR_LONG_TESTS is ON.
@@ -72,14 +72,15 @@ endif()
 # PRIME_CAPACITOR_LONG_TESTS adds a longer run to the long tier. It runs every
 # check that needs no download, with larger limits: the counts check covers
 # pi(10^k) up to 10^12, the 10^k-th prime up to 10^10, and 8 ranges of 100,000
-# integers, the first of them at the top of the 64-bit range. It takes about
-# 15 seconds in a Release build on four processors, and the counts check can
+# integers, the first of them at the top of the 64-bit range. The factor check
+# runs with its default sizes. It takes about 16 seconds in a Release build on
+# four processors, and the counts check can
 # use up to about 1.6 GB of memory. The full checks, with the default limits,
 # take minutes and are run by hand.
 if(CMAKE_TESTING_ENABLED AND PRIME_CAPACITOR_LONG_TESTS)
     add_test(NAME prime-capacitor-verify-long
         COMMAND prime-capacitor-verify gaps random bounded exhaustive big-small big-random mersenne proth counts
-            --limit 100000000 --count 200000 --bits 256 --maximum-exponent 2281 --maximum-proth-exponent 400
+            factor --limit 100000000 --count 200000 --bits 256 --maximum-exponent 2281 --maximum-proth-exponent 400
             --maximum-power 12 --ranges 8)
     set_tests_properties(prime-capacitor-verify-long PROPERTIES TIMEOUT 3600 LABELS "verify;long")
 endif()

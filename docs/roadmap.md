@@ -25,7 +25,7 @@ the project is going.
 
 | Work area | Goal | Status |
 |---|---|---|
-| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md). |
+| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. It also factors 64-bit numbers. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md), and the next C++ work in the [implementation plan](implementation-plan.md). |
 | 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
 | 3. Prime database | Exact prime counts, "the n-th prime" queries, and compact storage of primes | Started. The C++ library counts primes up to 10^14, counts primes in any 64-bit range, and finds the n-th prime. Stored counts and storage formats are not built yet. |
 | 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
@@ -112,14 +112,19 @@ measured speed.
 - The tests have a quick tier that runs on every commit and a long tier that
   runs every week. The continuous integration workflow also builds a 32-bit
   program.
+- Factoring of 64-bit numbers, one at a time and over a range, and exact helpers
+  modulo a prime: the smallest non-residue, square and k-th roots, primitive
+  roots, sums of two and four squares, primes in a progression, and proven bounds
+  on prime counts and the n-th prime. This is phase 1 of the
+  [implementation plan](implementation-plan.md), from issues
+  [#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) and
+  [#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11). The
+  [research page](research-factoring.md) summarizes what those issues found.
 
 #### Open items
 
-These items are planned and not built. Issue
-[#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11)
-describes the research behind several of them, and issue
-[#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) covers
-factoring.
+These items are planned and not built. The
+[implementation plan](implementation-plan.md) puts them in phases 2 to 4.
 
 - **APR-CL in strict mode.** The Adleman-Pomerance-Rumely test, as improved by
   Cohen and Lenstra, proves primality without depending on GRH. It could give
@@ -127,19 +132,10 @@ factoring.
 - **ECPP certificates.** Elliptic curve primality proving (ECPP) can write a
   certificate that a separate program checks quickly. The plan is to write
   certificates and an independent checker for them.
-- **Deterministic helpers with proven search limits.** Each one would search
-  only up to a limit that the 2026 proof makes unconditional, so its answer is
-  exact:
-  - `smallest_nonresidue(p)`: the smallest quadratic non-residue modulo a
-    prime p.
-  - `sqrt_mod_prime(a, p)`: a square root of a modulo a prime p.
-  - `two_squares(p)`: x and y with x^2 + y^2 = p, for a prime p that leaves a
-    remainder of 1 when divided by 4.
-  - `kth_root_mod_prime`: a k-th root of a number modulo a prime p.
-  - `primitive_root`: a primitive root modulo a prime p, given the
-    factorization of p - 1.
-- **Factoring.** Issue #8 plans `factor_u64` and `factor_range` for 64-bit
-  numbers.
+- **Factoring and helpers for large numbers, structured numbers, and the RSA key
+  audit.** These are phases 2 and 3 of the
+  [implementation plan](implementation-plan.md), which also lists the ideas from
+  the issues that were left out and why.
 
 ### Work area 2: verified library
 
@@ -348,6 +344,8 @@ of the current work, read the [plan for the exact library](exact-library-plan.md
 ### Additional resources
 
 - [Plan for the exact library](exact-library-plan.md)
+- [Implementation plan for factoring, modular helpers, and exact proofs](implementation-plan.md)
+- [Research on factoring](research-factoring.md)
 - [Usage of the C++ library](usage.md)
 - [Architecture of the C++ library](architecture.md)
 - [Verification and benchmarks](verification.md)

@@ -103,6 +103,17 @@ messages, help, and documentation. For example, "participant", not "subject" or
   above the prime table.
 - **next prime** and **previous prime:** the nearest prime above or below the input.
 - **work area:** one of the four parts of the project listed in the roadmap.
+- **factorization:** the primes that divide a number, each with its exponent, in
+  ascending order. "Factor" is the operation that finds it.
+- **rho method:** Pollard's rho method in Brent's form, which `factor` uses to
+  split a number with no small prime factor. Not "Pollard-Brent" in prose.
+- **helpers modulo a prime:** the exact functions that work modulo a prime p, such
+  as `sqrt_mod_prime` and `primitive_root`.
+- **proven bounds:** a lower and an upper value that the true answer is proven to
+  lie between, as returned by `prime_count_bounds` and `nth_prime_bounds`.
+- **phase:** one of the four parts of the
+  [implementation plan](../../docs/implementation-plan.md). Not the same as a work
+  area.
 - **reference implementation:** the Python version that defines the expected results.
 - **test vectors:** the shared file of inputs and expected results that every language
   version must pass.

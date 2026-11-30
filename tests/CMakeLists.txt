@@ -2,7 +2,7 @@
 # tests/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-29
+# Last Modified: 2026-11-30
 # Summary: Builds the test programs and registers each one with CTest, with
 #          the quick tier of checks by default and the long tier when
 #          PRIME_CAPACITOR_LONG_TESTS is ON.
@@ -116,3 +116,5 @@ prime_capacitor_add_test(test-special-forms test-special-forms.cpp HAS_LONG_TIER
 prime_capacitor_add_test(test-threads test-threads.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-ifma-arithmetic test-ifma-arithmetic.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-size-limits test-size-limits.cpp)
+prime_capacitor_add_test(test-factor test-factor.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-modular test-modular.cpp HAS_LONG_TIER)

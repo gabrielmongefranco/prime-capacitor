@@ -36,7 +36,8 @@ The [roadmap](roadmap.md) describes the other three work areas.
 
 - Counting primes or finding the n-th prime. That is work area 3 in the
   [roadmap](roadmap.md).
-- Factoring integers.
+- Factoring integers. This plan leaves it out, and the
+  [implementation plan](implementation-plan.md) covers it instead.
 - Work with secret values. The code is not written to run in constant time, so do
   not use it on numbers that must stay secret, such as cryptographic keys.
 
@@ -299,6 +300,10 @@ them.
 The other language versions will be separate repositories that reuse
 [the test vectors](datasets.md).
 
+The [implementation plan](implementation-plan.md) tracks the milestones that are
+not finished. Its phase 4 includes the ECPP benchmark from milestone 6, and it lists
+milestones 1, 5, and 7 as work outside this repository.
+
 The C++ library follows the recommendation for open decisions 1, 2, 3, and 6, and
 the choice described under open decision 4. The owner can still change them.
 Changing decision 1 would change the expected results in the test vectors.
@@ -346,6 +351,7 @@ language versions.
 ### Additional resources
 
 - [Roadmap](roadmap.md)
+- [Implementation plan for factoring, modular helpers, and exact proofs](implementation-plan.md)
 - [Usage of the C++ library](usage.md)
 - [Architecture of the C++ library](architecture.md)
 - [Verification and benchmarks](verification.md)

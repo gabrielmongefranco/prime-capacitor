@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 README.md
 Author(s): Gabriel Mongefranco
 Created: 2026-01-01
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: Provides an overview of the project, in Markdown format.
 Notes: See README file for documentation and full license information.
        Based on https://github.com/DepressionCenter/EFDC-Repo-Template (GPLv3/FDL).
@@ -47,7 +47,7 @@ Planned work, in four areas:
 
 The exact library is written in C++17 and has a C interface. It answers the three questions for
 unsigned 64-bit integers and for larger numbers of up to 131,072 bits. It also counts
-primes and finds the n-th prime. It has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
+primes, finds the n-th prime, and factors 64-bit numbers. It has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
 
 Build the library and run its tests:
 
@@ -86,17 +86,17 @@ Proving that a number is prime takes 0.0058 seconds at 256 bits, 0.035 at 384, 0
 at 512, 0.58 at 768, and 2.0 at 1,024, on one core of a cloud computer whose
 processor has the AVX-512 IFMA instructions. Without them it takes 5 to 6 times
 as long. Rejecting a composite number takes under a tenth of a millisecond at
-every size in the chart, and a 64-bit number takes about a microsecond. The library proves primes but does not factor
-numbers, so it does not make RSA keys easier to break. See the
-[benchmarks page](./docs/benchmarks.md) for every table, including room for the
-planned factoring functions.
+every size in the chart, and a 64-bit number takes about a microsecond. The library factors
+only 64-bit numbers, so it does not make RSA keys easier to break. See the
+[benchmarks page](./docs/benchmarks.md) for every table, including factoring.
 
 ## Documentation
 
 + See the [documentation index](./docs/README.md) for all pages: [usage](./docs/usage.md),
   [architecture](./docs/architecture.md), [benchmarks](./docs/benchmarks.md),
   [verification and benchmarks](./docs/verification.md),
-  the [roadmap](./docs/roadmap.md), and the [plan for the exact library](./docs/exact-library-plan.md).
+  the [roadmap](./docs/roadmap.md), the [plan for the exact library](./docs/exact-library-plan.md),
+  the [implementation plan](./docs/implementation-plan.md), and [research on factoring](./docs/research-factoring.md).
 
 
 

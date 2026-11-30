@@ -3,14 +3,15 @@ This file is part of Prime Capacitor
 verify.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: The full verification tool. It runs the long checks of the library:
          every small input against a sieve, the two primality tests against
          each other, the published list of base-2 pseudoprimes, the largest
          gap between 64-bit primes, the BigInteger functions against the 64-bit
          ones, large numbers against independent Miller-Rabin,
-         Lucas-Lehmer, and Proth tests, and prime counts and n-th primes
-         against published values and is_prime.
+         Lucas-Lehmer, and Proth tests, prime counts and n-th primes
+         against published values and is_prime, and factoring against a
+         sieve and multiplication.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -2284,6 +2285,151 @@ bool check_counts(unsigned maximum_power, std::uint64_t range_count, std::uint64
     return report_result(failures == 0, check_name, details, stopwatch);
 }
 
+// ### Factor Check ###
+
+/// The factor check compares factor_range with a smallest-factor sieve for
+/// every integer up to this limit. The sieve takes 4 bytes per integer.
+constexpr std::uint32_t factor_sieve_limit = 10000000;
+constexpr std::uint64_t factor_sieve_block = 1000000;
+
+/// It also compares factor_range with factor on this many ranges of this
+/// many integers. The first range is the last one below 2^64, and the others
+/// start at pseudo-random values of every size from 21 to 64 bits.
+constexpr std::uint64_t factor_range_count = 40;
+constexpr std::uint64_t factor_range_length = 20000;
+
+/// True when the primes ascend, each passes the bounded-base test, which the
+/// factoring code does not use, and their powers multiply to exactly n.
+bool factorization_is_confirmed(std::uint64_t n, const std::vector<prime_capacitor::PrimeFactor>& factors) {
+    std::uint64_t product = 1;
+    std::uint64_t previous = 1;
+    for (const prime_capacitor::PrimeFactor& found : factors) {
+        if (found.prime <= previous || found.exponent == 0 || !prime_capacitor::is_prime_bounded_base(found.prime)) {
+            return false;
+        }
+        previous = found.prime;
+        for (unsigned step = 0; step < found.exponent; ++step) {
+            if (product > std::numeric_limits<std::uint64_t>::max() / found.prime) {
+                return false;
+            }
+            product *= found.prime;
+        }
+    }
+    return product == n;
+}
+
+struct FactorCheckTally {
+    std::uint64_t checked = 0;
+    std::uint64_t mismatches = 0;
+    SmallestValues first_mismatches;
+};
+
+/// Compares factor_range with a sieve for every integer up to
+/// factor_sieve_limit, and with factor on pseudo-random ranges, confirming
+/// every factorization by multiplication and the bounded-base test.
+bool check_factor(std::uint64_t seed, unsigned thread_count) {
+    const std::string_view check_name = "factor";
+    const Stopwatch stopwatch;
+    std::cout << "Check factor: compares factor_range with a smallest-factor sieve for every integer up to "
+              << format_count(factor_sieve_limit) << ", and with factor on "
+              << count_of(factor_range_count, "range", "ranges") << " of " << format_count(factor_range_length)
+              << " integers from seed " << seed << ", on " << count_of(thread_count, "thread", "threads") << '.'
+              << std::endl;
+
+    // ### Build The Reference Sieve ###
+    std::vector<std::uint32_t> smallest(std::size_t{factor_sieve_limit} + 1, 0);
+    for (std::uint32_t n = 2; n <= factor_sieve_limit; ++n) {
+        if (smallest[n] != 0) {
+            continue;
+        }
+        for (std::uint64_t multiple = n; multiple <= factor_sieve_limit; multiple += n) {
+            if (smallest[static_cast<std::size_t>(multiple)] == 0) {
+                smallest[static_cast<std::size_t>(multiple)] = n;
+            }
+        }
+    }
+
+    std::vector<FactorCheckTally> tallies(thread_count);
+    const auto record = [](FactorCheckTally& tally, std::uint64_t n, bool matches) {
+        ++tally.checked;
+        if (!matches) {
+            ++tally.mismatches;
+            tally.first_mismatches.add(n);
+        }
+    };
+
+    // ### Every Integer Up To The Limit ###
+    run_in_blocks(check_name, "integers", factor_sieve_limit, factor_sieve_block, thread_count,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned thread_index) {
+                      FactorCheckTally block_tally;
+                      try {
+                          prime_capacitor::factor_range(
+                              begin + 1, end, [&](std::uint64_t n, const std::vector<prime_capacitor::PrimeFactor>& f) {
+                                  std::vector<prime_capacitor::PrimeFactor> expected;
+                                  std::uint32_t rest = static_cast<std::uint32_t>(n);
+                                  while (rest > 1) {
+                                      const std::uint32_t prime = smallest[rest];
+                                      unsigned exponent = 0;
+                                      while (rest % prime == 0) {
+                                          rest /= prime;
+                                          ++exponent;
+                                      }
+                                      expected.push_back(prime_capacitor::PrimeFactor{prime, exponent});
+                                  }
+                                  record(block_tally, n, f == expected);
+                                  return true;
+                              });
+                      } catch (const std::exception&) {
+                          record(block_tally, begin + 1, false);
+                      }
+                      FactorCheckTally& tally = tallies[thread_index];
+                      tally.checked += block_tally.checked;
+                      tally.mismatches += block_tally.mismatches;
+                      tally.first_mismatches.add_all(block_tally.first_mismatches);
+                  });
+
+    // ### Pseudo-Random Ranges ###
+    const std::uint64_t last_start = std::numeric_limits<std::uint64_t>::max() - (factor_range_length - 1);
+    run_in_blocks(check_name, "ranges", factor_range_count, 1, thread_count,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned thread_index) {
+                      FactorCheckTally block_tally;
+                      for (std::uint64_t index = begin; index < end; ++index) {
+                          const std::uint64_t low =
+                              index == 0 ? last_start
+                                         : std::min(value_with_cycling_bit_length(seed, index, 21, 64), last_start);
+                          try {
+                              prime_capacitor::factor_range(
+                                  low, low + (factor_range_length - 1),
+                                  [&](std::uint64_t n, const std::vector<prime_capacitor::PrimeFactor>& f) {
+                                      record(block_tally, n,
+                                             f == prime_capacitor::factor(n) && factorization_is_confirmed(n, f));
+                                      return true;
+                                  });
+                          } catch (const std::exception&) {
+                              record(block_tally, low, false);
+                          }
+                      }
+                      FactorCheckTally& tally = tallies[thread_index];
+                      tally.checked += block_tally.checked;
+                      tally.mismatches += block_tally.mismatches;
+                      tally.first_mismatches.add_all(block_tally.first_mismatches);
+                  });
+
+    FactorCheckTally total;
+    for (const FactorCheckTally& tally : tallies) {
+        total.checked += tally.checked;
+        total.mismatches += tally.mismatches;
+        total.first_mismatches.add_all(tally.first_mismatches);
+    }
+    std::string details = "checked the factors of " + count_of(total.checked, "integer", "integers") + " and found " +
+                          count_of(total.mismatches, "mismatch", "mismatches") + ".";
+    if (!total.first_mismatches.empty()) {
+        details += " The smallest mismatching inputs are " + total.first_mismatches.to_text() +
+                   ". Please report them, because a mismatch is a defect in the library.";
+    }
+    return report_result(total.mismatches == 0, check_name, details, stopwatch);
+}
+
 // ### Command Line ###
 
 /// What the command line asked for.
@@ -2298,6 +2444,7 @@ struct Options {
     bool run_mersenne = false;
     bool run_proth = false;
     bool run_counts = false;
+    bool run_factor = false;
     bool show_help = false;
 
     std::optional<std::uint64_t> limit;
@@ -2313,7 +2460,7 @@ struct Options {
 
     bool any_check_named() const {
         return run_exhaustive || run_bounded || run_random || run_pseudoprimes || run_gaps || run_big_small ||
-               run_big_random || run_mersenne || run_proth || run_counts;
+               run_big_random || run_mersenne || run_proth || run_counts || run_factor;
     }
 
     /// True when a check that uses --count and --seed is named.
@@ -2328,8 +2475,9 @@ void print_help() {
            "  prime-capacitor-verify [check ...] [options]\n"
            "\n"
            "With no check named, the tool runs gaps, random, bounded, exhaustive,\n"
-           "big-small, big-random, mersenne, proth, and counts, and also pseudoprimes when\n"
-           "you give --file. The full run takes a few minutes, depending on the computer.\n"
+           "big-small, big-random, mersenne, proth, counts, and factor, and also\n"
+           "pseudoprimes when you give --file. The full run takes a few minutes,\n"
+           "depending on the computer.\n"
            "\n"
            "Checks:\n"
            "  exhaustive    Compares the fixed-base test with a prime table from a sieve\n"
@@ -2368,13 +2516,20 @@ void print_help() {
            "                pseudo-random values of every size. It takes about half a minute\n"
            "                on four threads, uses at most four threads, and needs up to about\n"
            "                1.6 GB of memory.\n"
+           "  factor        Compares factor_range with a smallest-factor sieve for every\n"
+           "                integer up to 10,000,000, and with factor on 40 ranges of\n"
+           "                20,000 integers: the last below 2^64 and 39 that start at\n"
+           "                pseudo-random values. Each factorization is confirmed by\n"
+           "                multiplying it out and by the bounded-base test, which the\n"
+           "                factoring code does not use. It takes a few seconds on four\n"
+           "                threads.\n"
            "\n"
            "Options:\n"
            "  --limit N     The limit for exhaustive and bounded, from 1 to 68,719,476,736.\n"
            "  --count C     The number of values for random (default 20,000,000), big-small\n"
            "                (default 2,000,000), and big-random (default 2,000).\n"
-           "  --seed S      The seed for random, big-small, big-random, and counts. The\n"
-           "                default is 1.\n"
+           "  --seed S      The seed for random, big-small, big-random, counts, and\n"
+           "                factor. The default is 1.\n"
            "  --bits B      The largest bit length for big-random, from 65 to 4,096. The\n"
            "                values take every bit length from 65 to B in turn. The\n"
            "                default is 256.\n"
@@ -2482,6 +2637,10 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             options.run_counts = true;
             continue;
         }
+        if (argument == "factor") {
+            options.run_factor = true;
+            continue;
+        }
         if (argument.substr(0, 2) != "--") {
             return report_usage_error("\"" + std::string(argument) + "\" is not a check that this tool knows.");
         }
@@ -2576,9 +2735,9 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
     if (options.count && !options.any_counted_check_named()) {
         return report_usage_error("The option --count applies to the random, big-small, and big-random checks only.");
     }
-    if (options.seed && !options.any_counted_check_named() && !options.run_counts) {
-        return report_usage_error("The option --seed applies to the random, big-small, big-random, and counts "
-                                  "checks only.");
+    if (options.seed && !options.any_counted_check_named() && !options.run_counts && !options.run_factor) {
+        return report_usage_error("The option --seed applies to the random, big-small, big-random, counts, and "
+                                  "factor checks only.");
     }
     if ((options.maximum_power || options.ranges) && !options.run_counts) {
         return report_usage_error("The options --maximum-power and --ranges apply to the counts check only.");
@@ -2654,6 +2813,9 @@ int run_checks(const Options& options) {
     if (run_all || options.run_counts) {
         record(check_counts(static_cast<unsigned>(options.maximum_power.value_or(default_maximum_power)),
                             options.ranges.value_or(default_range_count), seed, thread_count));
+    }
+    if (run_all || options.run_factor) {
+        record(check_factor(seed, thread_count));
     }
     if (options.file) {
         record(check_pseudoprimes(*options.file, thread_count));

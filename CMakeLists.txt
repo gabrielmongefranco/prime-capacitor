@@ -2,7 +2,7 @@
 # CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-29
+# Last Modified: 2026-11-30
 # Summary: Build script for the exact library, its tests, its benchmarks, and
 #          its verification tools.
 # Notes: See README file for documentation and full license information.
@@ -122,7 +122,9 @@ add_library(prime-capacitor
     src/big-integer.cpp
     src/big-primality.cpp
     src/c-interface.cpp
+    src/factor.cpp
     src/ifma-arithmetic.cpp
+    src/modular.cpp
     src/primality-tests.cpp
     src/prime-count.cpp
     src/prime-table.cpp

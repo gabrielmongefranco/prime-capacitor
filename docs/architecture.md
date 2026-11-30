@@ -31,7 +31,9 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above, the arithmetic on arrays of words, and the checks of the processor features |
 | IFMA arithmetic | `src/ifma-arithmetic.cpp`, `src/ifma-arithmetic.hpp` | Montgomery arithmetic that uses the AVX-512 IFMA instructions to test 8 bases at once, and the choice between it and the 64-bit arithmetic |
 | Special forms | `src/special-forms.cpp`, `src/special-forms.hpp` | The Lucas-Lehmer test for Mersenne numbers and Proth's theorem for Proth numbers |
-| Prime counts | `src/prime-count.cpp` | The count of primes up to x, the count in a range, and the n-th prime |
+| Prime counts | `src/prime-count.cpp` | The count of primes up to x, the count in a range, the n-th prime, and the proven bounds on both |
+| Factoring | `include/prime-capacitor/number-theory.hpp`, `src/factor.cpp`, `src/factor.hpp` | Factoring of 64-bit numbers, one at a time and over a range, and the test for prime powers |
+| Helpers modulo a prime | `src/modular.cpp`, `src/modular-arithmetic.hpp` | Square and k-th roots, primitive roots, sums of squares, and primes in a progression |
 
 ### Path of an input
 
@@ -319,6 +321,85 @@ then sieves forward to the n-th one. The estimate decides only where to start.
 If a floating-point error put the start too high, the exact count would show it
 and the library would start lower, so the answer never depends on the estimate.
 
+`prime_count_bounds(x)` and `nth_prime_bounds(n)` use the same estimate and limit
+without any exact count, so they take microseconds at any 64-bit size. Their
+answers do depend on floating-point arithmetic, so the library widens each bound by
+10^-12 of its value plus 64. That is more than ten times the largest rounding
+error of the li(x) series and of turning x into a floating-point number. The tests
+check that the bounds contain the published prime counts up to 10^19, the count
+below 2^64, and the published n-th primes up to the 10^17-th.
+
+### Factoring
+
+`factor(n)` works in three steps.
+
+1. It removes the factors of 2 with one count of trailing zero bits, then divides
+   by each odd prime below 1,024. Each division is a multiplication by the prime's
+   inverse modulo 2^64, which gives the exact quotient when the prime divides n.
+   The loop stops once the square of the prime is above what is left, because what
+   is left is then 1 or a prime.
+2. A part that is left and below 1,024^2 is prime. A larger part that "is prime"
+   accepts is prime. A part that is a square, cube, or fifth power is split by
+   taking the root.
+3. Any other part is split with Pollard's rho method in Brent's form. It iterates
+   y to y^2 + c in Montgomery form and takes one greatest common divisor for every
+   128 steps. Each attempt has a limit of 2^22 steps, and the library makes 16
+   attempts, with c = 1, 2, and so on, so the results are the same on every run.
+   If every attempt fails, trial division by every number that 2, 3, and 5 do not
+   divide finds the smallest factor. That has not happened in any test, so the
+   tests turn the rho method off to check that path.
+
+The factors are then sorted, and repeated primes are merged. Before returning,
+the library checks that every prime passes "is prime" and that the factors
+multiply back to n without overflow. A failed check throws `InternalError`.
+
+`factor_range(first, last, visit)` sieves blocks of 65,536 numbers. For each
+block it keeps the part of each number that is not yet factored. It divides the
+even numbers by their factors of 2 and, for each sieving prime, divides every
+multiple of that prime in the block, recording the prime and its exponent. Up to
+about 10^12, the sieving primes go up to the square root of the last number, so
+any part left over is prime. Above that, the sieving primes stop at the built-in
+table limit, because collecting every prime below 2^32 takes about 4 seconds. A
+part left over that is below the square of the largest sieving prime is prime, and
+a larger part goes to `factor`. A counting sort groups the factors by number in
+the order they were found, which is ascending. Each number's factors must
+multiply back to it before the library calls `visit`.
+
+### Helpers modulo a prime
+
+Each helper first checks that its modulus is prime with "is prime", which is exact
+for every 64-bit input.
+
+- `smallest_nonresidue(p)` tries the primes 2, 3, 5, and so on with Euler's
+  criterion: a is a non-residue when a^((p - 1) / 2) is -1 modulo p. Only primes
+  need to be tried, because a product of residues is a residue.
+- `sqrt_mod_prime(a, p)` uses the Tonelli-Shanks method, with the smallest
+  non-residue as its starting point, and returns the smaller of the two roots.
+- `kth_root_mod_prime(a, k, p)` splits the group of units modulo p, which has
+  p - 1 elements, into its parts of prime-power order. In the part for a prime r
+  that divides k, it finds the root with a discrete logarithm, one base-r digit at
+  a time, with the baby-step giant-step method. That prime r divides p - 1 at
+  least twice, so r is below 2^32 and each digit takes at most about 65,536
+  steps. In the rest of the group, raising a to the inverse of k gives the root.
+  This is the approach of Adleman, Manders, and Miller.
+- `primitive_root(p)` factors p - 1 and tries g = 2, 3, 4, and so on. g is a
+  primitive root when g^((p - 1) / q) is not 1 for each prime q that divides
+  p - 1.
+- `two_squares(n)` factors n. A prime that leaves a remainder of 3 when divided by
+  4 must divide n an even number of times. For each prime that leaves a remainder
+  of 1, Cornacchia's algorithm finds x and y with x^2 + y^2 = p. The library tries
+  every way to combine these Gaussian factors and keeps the result with the largest
+  x.
+- `four_squares(n)` takes the largest a for which n - a^2 is a sum of three
+  squares, which the three-square theorem decides, and then the largest b for which
+  what is left is a sum of two squares.
+- `least_prime_in_progression(a, q)` and `next_prime_in_progression(n, a, q)` test
+  the numbers of the progression in order with "is prime".
+
+Every answer is checked against its definition before the function returns it.
+The [implementation plan](implementation-plan.md#proven-limits-on-the-searches)
+describes the proven limits on the searches.
+
 ### Three paths for the 128-bit product
 
 Standard C++17 has no 128-bit integer type, and the tests need the full product
@@ -383,6 +464,7 @@ evidence behind each kind of answer. To call the library, read the
 ### Additional resources
 
 - [Usage of the C++ library](usage.md)
+- [Implementation plan](implementation-plan.md)
 - [Verification and benchmarks](verification.md)
 - [Plan for the exact library](exact-library-plan.md)
 - [Roadmap](roadmap.md)
