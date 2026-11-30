@@ -95,6 +95,21 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #define PC_DECIMAL_BUFFER_SIZE 39458
 
 /*
+ * The largest number of bits that the C++ BigInteger class can hold:
+ * 2,097,152 (2^21). Arithmetic on BigInteger values works up to this size,
+ * while is prime, next prime, and previous prime accept only numbers of up to
+ * PC_BIG_INTEGER_MAX_BITS bits.
+ */
+#define PC_BIG_INTEGER_CAPACITY_BITS 2097152
+
+/*
+ * A buffer of this many characters holds any number of up to
+ * PC_BIG_INTEGER_CAPACITY_BITS bits in decimal: 631,306 digits for
+ * 2^2097152 - 1 plus the closing null character.
+ */
+#define PC_CAPACITY_DECIMAL_BUFFER_SIZE 631307
+
+/*
  * The largest thread count that the functions for large numbers with a
  * thread count accept: 64.
  */
