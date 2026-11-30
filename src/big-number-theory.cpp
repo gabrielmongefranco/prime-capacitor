@@ -1,0 +1,454 @@
+/*
+This file is part of Prime Capacitor
+big-number-theory.cpp
+Author(s): Gabriel Mongefranco
+Created: 2026-11-30
+Last Modified: 2026-11-30
+Summary: Public number theory for large integers: the factoring driver that
+         combines trial division, the base-2 test, proofs, and the p - 1,
+         p + 1, and elliptic curve searches; the public forms of those
+         searches; Miller's method; and square roots and two squares modulo
+         a large prime.
+Notes: See README file for documentation and full license information.
+
+Copyright © 2026 Gabriel Mongefranco
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "prime-capacitor/prime-capacitor.hpp"
+
+#include "big-modular.hpp"
+#include "big-number-arithmetic.hpp"
+#include "big-primality.hpp"
+#include "factor-finding.hpp"
+#include "prime-table.hpp"
+
+namespace prime_capacitor {
+namespace {
+
+using detail::Words;
+
+static_assert(maximum_search_bound == detail::odd_prime_generator_limit,
+              "PC_MAXIMUM_SEARCH_BOUND must match the limit of the prime sieve");
+static_assert(PC_MAXIMUM_TRIAL_DIVISION_BOUND == maximum_factor_bound,
+              "PC_MAXIMUM_TRIAL_DIVISION_BOUND must match maximum_factor_bound");
+static_assert(maximum_search_digits == detail::gmp_ecm_schedule.back().factor_digits,
+              "maximum_search_digits must be the last row of the curve table");
+static_assert(PC_DEFAULT_TRIAL_DIVISION_BOUND >= 2 && PC_DEFAULT_TRIAL_DIVISION_BOUND <= maximum_factor_bound,
+              "the default trial division bound must be in range");
+static_assert(maximum_thread_count == 64, "update the thread count in the message of check_options");
+static_assert(PC_DEFAULT_MAXIMUM_PROOF_BITS <= maximum_big_integer_bits,
+              "the default proof size must be in range");
+
+const BigInteger one{1};
+
+/// One part while factor works on it. A settled part has its final status.
+/// power_checked is true once the part is known not to be a perfect power,
+/// or is too large for that check.
+struct WorkingPart {
+    BigInteger value;
+    unsigned exponent;
+    PartStatus status;
+    bool settled;
+    bool power_checked;
+};
+
+WorkingPart new_part(BigInteger value, unsigned exponent) {
+    return WorkingPart{std::move(value), exponent, PartStatus::unknown, false, false};
+}
+
+void check_options(const FactorOptions& options) {
+    if (options.trial_division_bound < 2 || options.trial_division_bound > maximum_factor_bound) {
+        throw std::invalid_argument("The trial division bound is outside its range. Use a bound from 2 to "
+                                    "16,777,216 (2^24).");
+    }
+    if (options.search_digits > maximum_search_digits) {
+        throw std::invalid_argument("The search size is above 65 digits. Use a size from 0 to 65 digits.");
+    }
+    if (options.maximum_proof_bits > maximum_big_integer_bits) {
+        throw std::invalid_argument("The largest proof size is above 131,072 bits. Use a size from 0 to "
+                                    "131,072 bits.");
+    }
+    if (options.thread_count > maximum_thread_count) {
+        throw std::invalid_argument("The thread count is above 64, the largest the library accepts. Use a count "
+                                    "from 0 to 64, where 0 means one thread for each processor.");
+    }
+}
+
+std::uint64_t below_search_bound(std::uint64_t bound) noexcept {
+    return std::min(bound, detail::odd_prime_generator_limit - 1);
+}
+
+/// Looks for a factor of an odd composite part with no small prime factors,
+/// following the advice in the GMP-ECM README for factors of digits digits:
+/// p - 1 once with 10 B1, p + 1 three times with 5 B1, and then the curves of
+/// each row of the table up to that size, smaller rows first. The curves use
+/// sigma = 6, 7, 8, ... in order, so the search always gives the same answer.
+std::optional<Words> search_for_factor(const Words& n, unsigned digits) {
+    if (digits == 0) {
+        return std::nullopt;
+    }
+    std::size_t last_row = 0;
+    while (detail::gmp_ecm_schedule[last_row].factor_digits < digits) {
+        ++last_row;
+    }
+    const detail::EcmScheduleRow& target = detail::gmp_ecm_schedule[last_row];
+    const std::uint64_t b2 = below_search_bound(target.gmp_ecm_b2);
+    if (std::optional<Words> found = detail::pollard_p_minus_1(
+            n, below_search_bound(target.b1 * detail::gmp_ecm_p_minus_1_b1_multiplier), b2)) {
+        return found;
+    }
+    if (std::optional<Words> found = detail::williams_p_plus_1(
+            n, below_search_bound(target.b1 * detail::gmp_ecm_p_plus_1_b1_multiplier), b2,
+            detail::gmp_ecm_p_plus_1_runs)) {
+        return found;
+    }
+    std::uint64_t sigma = 6;
+    for (std::size_t row = 0; row <= last_row; ++row) {
+        const detail::EcmScheduleRow& curves = detail::gmp_ecm_schedule[row];
+        if (std::optional<Words> found = detail::ecm(n, curves.b1, below_search_bound(curves.gmp_ecm_b2),
+                                                     curves.expected_curves, sigma)) {
+            return found;
+        }
+        sigma += curves.expected_curves;
+    }
+    return std::nullopt;
+}
+
+/// Splits parts that share a factor until no two parts do. Two equal parts
+/// become one, with the exponents added. Two parts a and b with a common
+/// factor g above 1 become g, a / g, and b / g. Each step lowers the product
+/// of the values, so the loop ends.
+void make_coprime(std::vector<WorkingPart>& parts) {
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (std::size_t first = 0; first < parts.size() && !changed; ++first) {
+            for (std::size_t second = first + 1; second < parts.size() && !changed; ++second) {
+                WorkingPart& a = parts[first];
+                WorkingPart& b = parts[second];
+                if (a.value == b.value) {
+                    a.exponent += b.exponent;
+                    if (!a.settled && b.settled) {
+                        a.status = b.status;
+                        a.settled = true;
+                    }
+                    a.power_checked = a.power_checked || b.power_checked;
+                    parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(second));
+                    changed = true;
+                    break;
+                }
+                const BigInteger common = gcd(a.value, b.value);
+                if (common == one) {
+                    continue;
+                }
+                std::vector<WorkingPart> replacements;
+                replacements.push_back(new_part(common, a.exponent + b.exponent));
+                const BigInteger rest_of_a = a.value / common;
+                const BigInteger rest_of_b = b.value / common;
+                if (rest_of_a != one) {
+                    replacements.push_back(new_part(rest_of_a, a.exponent));
+                }
+                if (rest_of_b != one) {
+                    replacements.push_back(new_part(rest_of_b, b.exponent));
+                }
+                parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(second));
+                parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(first));
+                parts.insert(parts.end(), replacements.begin(), replacements.end());
+                changed = true;
+            }
+        }
+    }
+}
+
+/// value raised to exponent, by repeated squaring.
+BigInteger raise(const BigInteger& value, unsigned exponent) {
+    BigInteger result = one;
+    BigInteger square = value;
+    while (exponent != 0) {
+        if ((exponent & 1u) != 0) {
+            result = result * square;
+        }
+        exponent >>= 1;
+        if (exponent != 0) {
+            square = square * square;
+        }
+    }
+    return result;
+}
+
+void append_small_factors(std::vector<FactorPart>& out, const std::vector<PrimeFactor>& factors) {
+    for (const PrimeFactor& factor : factors) {
+        out.push_back(FactorPart{BigInteger(factor.prime), factor.exponent, PartStatus::prime});
+    }
+}
+
+/// The strong probable-prime test of an odd n of at least 5 to one base. A
+/// false answer proves n composite.
+bool passes_strong_test(const BigInteger& n, std::uint64_t base) {
+    const BigInteger n_minus_1 = n - 1;
+    // n - 1 = d * 2^twos with d odd. n - 1 is not zero, so a word is nonzero.
+    std::size_t twos = 0;
+    for (const std::uint64_t word : n_minus_1.words()) {
+        if (word != 0) {
+            for (std::uint64_t rest = word; (rest & 1u) == 0; rest >>= 1) {
+                ++twos;
+            }
+            break;
+        }
+        twos += 64;
+    }
+    BigInteger x = power_modulo(BigInteger(base), n_minus_1.shifted_right(twos), n);
+    if (x == one || x == n_minus_1) {
+        return true;
+    }
+    for (std::size_t step = 1; step < twos; ++step) {
+        x = x * x % n;
+        if (x == n_minus_1) {
+            return true;
+        }
+        if (x == one) {
+            return false;
+        }
+    }
+    return false;
+}
+
+/// Settles one part, or replaces it with smaller parts. Returns the parts
+/// that take its place; a settled part comes back alone with its status.
+std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options) {
+    // A part below 2^64 is factored completely, and its primes need no
+    // further work.
+    if (const std::optional<std::uint64_t> small = part.value.to_uint64()) {
+        std::vector<WorkingPart> replacements;
+        for (const PrimeFactor& factor : prime_capacitor::factor(*small)) {
+            WorkingPart prime = new_part(BigInteger(factor.prime), factor.exponent * part.exponent);
+            prime.status = PartStatus::prime;
+            prime.settled = true;
+            prime.power_checked = true;
+            replacements.push_back(std::move(prime));
+        }
+        return replacements;
+    }
+
+    const std::size_t bits = part.value.bit_length();
+    // The perfect-power check takes about 0.3 seconds at 131,072 bits but
+    // about a minute at the full capacity, so larger parts skip it.
+    if (!part.power_checked && bits <= maximum_big_integer_bits) {
+        part.power_checked = true;
+        const detail::PerfectPower power = detail::perfect_power(part.value.words());
+        if (power.exponent > 1) {
+            part.value = BigInteger::from_words(power.root);
+            part.exponent *= power.exponent;
+            return {std::move(part)};
+        }
+    }
+    part.power_checked = true;
+
+    if (bits > maximum_tested_cofactor_bits) {
+        part.status = PartStatus::unknown;
+        part.settled = true;
+        return {std::move(part)};
+    }
+    if (detail::passes_strong_test_to_base_2(part.value.words())) {
+        if (bits > options.maximum_proof_bits) {
+            // Every composite 2^p - 1 passes the test to base 2, so base 3
+            // gets a chance to show such a part composite before it is left
+            // unproven and unsearched.
+            if (passes_strong_test(part.value, 3)) {
+                part.status = PartStatus::unknown;
+                part.settled = true;
+                return {std::move(part)};
+            }
+        } else if (is_prime(part.value, Mode::standard, options.thread_count)) {
+            part.status = PartStatus::prime;
+            part.settled = true;
+            return {std::move(part)};
+        }
+    }
+
+    const std::optional<Words> found = search_for_factor(part.value.words(), options.search_digits);
+    if (!found) {
+        part.status = PartStatus::composite;
+        part.settled = true;
+        return {std::move(part)};
+    }
+    BigInteger factor_found = BigInteger::from_words(*found);
+    BigInteger rest = part.value / factor_found;
+    return {new_part(std::move(factor_found), part.exponent), new_part(std::move(rest), part.exponent)};
+}
+
+[[noreturn]] void report_product_mismatch() {
+    throw InternalError("The parts found do not multiply back to the number. Please report this with the input.");
+}
+
+void require_prime(const BigInteger& p) {
+    if (p.bit_length() > maximum_big_integer_bits) {
+        throw std::length_error("The modulus has more than 131,072 bits, the largest that is_prime accepts. Use "
+                                "a smaller prime.");
+    }
+    if (!is_prime(p)) {
+        throw std::invalid_argument("The modulus is not prime. Pass a prime modulus.");
+    }
+}
+
+std::optional<BigInteger> to_optional_big(std::optional<Words> found) {
+    if (!found) {
+        return std::nullopt;
+    }
+    return BigInteger::from_words(std::move(*found));
+}
+
+} // namespace
+
+// ### Factoring Large Numbers ###
+
+std::vector<FactorPart> factor(const BigInteger& n, const FactorOptions& options) {
+    check_options(options);
+    if (n.is_zero()) {
+        throw std::invalid_argument("0 has no prime factorization, because every prime divides it. Pass a number "
+                                    "of at least 1.");
+    }
+
+    std::vector<FactorPart> result;
+    if (const std::optional<std::uint64_t> small = n.to_uint64()) {
+        append_small_factors(result, prime_capacitor::factor(*small));
+        return result;
+    }
+
+    const BoundedFactorization bounded = factor_with_bound(n, options.trial_division_bound);
+    append_small_factors(result, bounded.factors);
+
+    // The large parts all divide the cofactor, which has no prime up to the
+    // bound, so they never share a factor with the small primes above.
+    std::vector<WorkingPart> parts;
+    if (bounded.cofactor != one) {
+        parts.push_back(new_part(bounded.cofactor, 1));
+    }
+    for (;;) {
+        const auto unsettled =
+            std::find_if(parts.begin(), parts.end(), [](const WorkingPart& part) { return !part.settled; });
+        if (unsettled == parts.end()) {
+            break;
+        }
+        WorkingPart part = std::move(*unsettled);
+        parts.erase(unsettled);
+        std::vector<WorkingPart> replacements = work_on(std::move(part), options);
+        parts.insert(parts.end(), std::make_move_iterator(replacements.begin()),
+                     std::make_move_iterator(replacements.end()));
+        make_coprime(parts);
+    }
+
+    BigInteger product = one;
+    for (const WorkingPart& part : parts) {
+        product = product * raise(part.value, part.exponent);
+    }
+    if (product != bounded.cofactor) {
+        report_product_mismatch();
+    }
+
+    for (WorkingPart& part : parts) {
+        result.push_back(FactorPart{std::move(part.value), part.exponent, part.status});
+    }
+    std::sort(result.begin(), result.end(),
+              [](const FactorPart& a, const FactorPart& b) { return a.value < b.value; });
+    return result;
+}
+
+std::vector<FactorPart> factor(const BigInteger& n) {
+    return factor(n, FactorOptions{});
+}
+
+// ### Finding One Factor ###
+
+std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2) {
+    return to_optional_big(detail::pollard_p_minus_1(n.words(), b1, b2));
+}
+
+std::optional<BigInteger> find_factor_p_plus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2,
+                                               unsigned seeds) {
+    return to_optional_big(detail::williams_p_plus_1(n.words(), b1, b2, seeds));
+}
+
+std::optional<BigInteger> find_factor_ecm(const BigInteger& n, std::uint64_t b1, std::uint64_t b2,
+                                          unsigned curve_count, std::uint64_t first_sigma) {
+    return to_optional_big(detail::ecm(n.words(), b1, b2, curve_count, first_sigma));
+}
+
+std::vector<FactorPart> factor_from_lambda_multiple(const BigInteger& n, const BigInteger& m) {
+    const std::vector<Words> prime_powers = detail::split_with_lambda_multiple(n.words(), m.words());
+    std::vector<FactorPart> result;
+    result.reserve(prime_powers.size());
+    for (const Words& prime_power : prime_powers) {
+        const detail::PerfectPower power = detail::perfect_power(prime_power);
+        result.push_back(FactorPart{BigInteger::from_words(power.root), power.exponent, PartStatus::prime});
+    }
+    std::sort(result.begin(), result.end(),
+              [](const FactorPart& a, const FactorPart& b) { return a.value < b.value; });
+
+    // Miller's method tests m only on the parts it has to split, so a wrong m
+    // can pass, for example when n is below 2^64 or a power of 2. With the
+    // factorization known, lambda(n) is exact: the least common multiple of
+    // (p - 1) * p^(k - 1) over the odd prime powers p^k, and of 1, 2, or
+    // 2^(k - 2) for 2, 4, or 2^k with k of at least 3.
+    BigInteger lambda = one;
+    for (const FactorPart& part : result) {
+        BigInteger part_lambda;
+        if (part.value == BigInteger(2)) {
+            part_lambda = part.exponent < 3 ? BigInteger(part.exponent == 1 ? 1 : 2)
+                                            : BigInteger::power_of_two(part.exponent - 2);
+        } else {
+            part_lambda = part.value - 1;
+            for (unsigned step = 1; step < part.exponent; ++step) {
+                part_lambda = part_lambda * part.value;
+            }
+        }
+        lambda = lambda / gcd(lambda, part_lambda) * part_lambda;
+    }
+    if (!(m % lambda).is_zero()) {
+        throw std::invalid_argument("m is not a multiple of lambda(n), so it cannot come from this n. Check that m "
+                                    "was computed for the same n, for example as e * d - 1 from one RSA key.");
+    }
+    return result;
+}
+
+// ### Helpers Modulo A Large Prime ###
+
+std::optional<BigInteger> sqrt_mod_prime(const BigInteger& a, const BigInteger& p) {
+    require_prime(p);
+    return to_optional_big(detail::square_root_modulo_prime(a.words(), p.words()));
+}
+
+std::optional<std::pair<BigInteger, BigInteger>> two_squares_of_prime(const BigInteger& p) {
+    require_prime(p);
+    if (p == BigInteger(2)) {
+        return std::make_pair(one, one);
+    }
+    if ((p.words()[0] & 3u) == 3u) {
+        return std::nullopt;
+    }
+    std::pair<Words, Words> squares = detail::two_squares_of_prime(p.words());
+    return std::make_pair(BigInteger::from_words(std::move(squares.first)),
+                          BigInteger::from_words(std::move(squares.second)));
+}
+
+} // namespace prime_capacitor

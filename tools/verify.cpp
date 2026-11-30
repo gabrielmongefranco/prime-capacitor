@@ -2430,6 +2430,284 @@ bool check_factor(std::uint64_t seed, unsigned thread_count) {
     return report_result(total.mismatches == 0, check_name, details, stopwatch);
 }
 
+// ### Large-Number Arithmetic And Factoring ###
+
+/// The number of pairs of values for the arithmetic part of the big-factor
+/// check, and the largest bit length of each value.
+constexpr std::uint64_t big_arithmetic_pair_count = 20000;
+constexpr std::size_t big_arithmetic_largest_bits = 4096;
+
+/// The number of numbers for the factoring part of the big-factor check.
+constexpr std::uint64_t big_factor_count = 200;
+
+/// The seed offsets keep the two parts of big-factor from reading the same
+/// pseudo-random values as each other or as the other checks.
+constexpr std::uint64_t big_arithmetic_seed_offset = 0x6269672d61726974u;
+constexpr std::uint64_t big_factor_seed_offset = 0x6269672d66616374u;
+
+Digits add_digits(const Digits& a, const Digits& b) {
+    Digits sum(std::max(a.size(), b.size()) + 1, 0);
+    std::uint64_t carry = 0;
+    for (std::size_t index = 0; index + 1 < sum.size(); ++index) {
+        const std::uint64_t total = (index < a.size() ? std::uint64_t{a[index]} : 0) +
+                                    (index < b.size() ? std::uint64_t{b[index]} : 0) + carry;
+        sum[index] = static_cast<std::uint32_t>(total & digit_mask);
+        carry = total >> digit_bits;
+    }
+    sum.back() = static_cast<std::uint32_t>(carry);
+    remove_top_zero_digits(sum);
+    return sum;
+}
+
+std::vector<std::uint64_t> words_from_digits(const Digits& digits) {
+    std::vector<std::uint64_t> words((digits.size() + 1) / 2, 0);
+    for (std::size_t index = 0; index < digits.size(); ++index) {
+        words[index / 2] |= std::uint64_t{digits[index]} << (32 * (index % 2));
+    }
+    return words;
+}
+
+/// A pseudo-random value with 1 to largest_bits bits, read from its own
+/// stretch of the generator.
+std::vector<std::uint64_t> random_words(std::uint64_t seed, std::uint64_t index, std::size_t largest_bits) {
+    const std::size_t bits = 1 + static_cast<std::size_t>(splitmix64_value(seed, index * 1024) % largest_bits);
+    const std::size_t word_count = (bits + 63) / 64;
+    std::vector<std::uint64_t> words(word_count);
+    for (std::size_t word = 0; word < word_count; ++word) {
+        words[word] = splitmix64_value(seed, index * 1024 + 1 + word);
+    }
+    const std::size_t top_bits = bits - (word_count - 1) * 64;
+    if (top_bits < 64) {
+        words.back() &= (std::uint64_t{1} << top_bits) - 1;
+    }
+    words.back() |= std::uint64_t{1} << (top_bits - 1);
+    return words;
+}
+
+/// True when the library's product, quotient, and remainder of a and b
+/// match the independent arithmetic: a * b equals the schoolbook product, and
+/// a = q * b + r with r below b and equal to the schoolbook remainder.
+bool arithmetic_matches(const std::vector<std::uint64_t>& a_words, const std::vector<std::uint64_t>& b_words) {
+    const BigInteger a = BigInteger::from_words(a_words);
+    const BigInteger b = BigInteger::from_words(b_words);
+    const Digits a_digits = digits_from_words(a_words);
+    const Digits b_digits = digits_from_words(b_words);
+    if (digits_from_words((a * b).words()) != multiply_digits(a_digits, b_digits)) {
+        return false;
+    }
+    const BigInteger::DivisionResult division = a.divide(b);
+    const Digits quotient = digits_from_words(division.quotient.words());
+    const Digits remainder = digits_from_words(division.remainder.words());
+    return compare_digits(remainder, b_digits) < 0 && remainder == remainder_of(a_digits, b_digits) &&
+           add_digits(multiply_digits(quotient, b_digits), remainder) == a_digits;
+}
+
+/// One factoring input of big-factor with the answer it was built from: one
+/// to three primes of 20 to 60 bits, each squared at random, and on most
+/// inputs a prime of 80 to 200 bits. Every prime comes from the library's
+/// next_prime and is confirmed with independent Miller-Rabin tests by the
+/// check.
+struct BuiltFactorization {
+    std::vector<std::pair<BigInteger, unsigned>> parts;
+};
+
+BuiltFactorization build_factoring_input(std::uint64_t seed, std::uint64_t index) {
+    std::uint64_t draw = index * 64;
+    const auto next = [&] { return splitmix64_value(seed, draw++); };
+    BuiltFactorization built;
+    const std::uint64_t small_count = 1 + next() % 3;
+    for (std::uint64_t count = 0; count < small_count; ++count) {
+        const unsigned bits = 20 + static_cast<unsigned>(next() % 41);
+        const std::uint64_t start = (next() >> (64 - bits)) | (std::uint64_t{1} << (bits - 1));
+        const std::uint64_t prime = *prime_capacitor::next_prime(start);
+        built.parts.emplace_back(BigInteger(prime), 1 + static_cast<unsigned>(next() % 2));
+    }
+    if (next() % 4 != 0) {
+        const std::size_t bits = 80 + static_cast<std::size_t>(next() % 121);
+        std::vector<std::uint64_t> words((bits + 63) / 64);
+        for (std::uint64_t& word : words) {
+            word = next();
+        }
+        const std::size_t top_bits = bits - (words.size() - 1) * 64;
+        if (top_bits < 64) {
+            words.back() &= (std::uint64_t{1} << top_bits) - 1;
+        }
+        words.back() |= std::uint64_t{1} << (top_bits - 1);
+        built.parts.emplace_back(prime_capacitor::next_prime(BigInteger::from_words(words)), 1);
+    }
+    std::sort(built.parts.begin(), built.parts.end());
+    // Two equal primes become one part with the exponents added.
+    std::vector<std::pair<BigInteger, unsigned>> merged;
+    for (const auto& part : built.parts) {
+        if (!merged.empty() && merged.back().first == part.first) {
+            merged.back().second += part.second;
+        } else {
+            merged.push_back(part);
+        }
+    }
+    built.parts = merged;
+    return built;
+}
+
+/// True when the answer of factor is correct for the parts that n was built
+/// from, and every built prime passes the independent Miller-Rabin test for
+/// bases 2, 3, and 5. A correct answer lists each built prime p with its
+/// exponent k either alone, as p^k with the status prime, or inside a part
+/// with the status composite that the search did not split. Such a part,
+/// raised to its exponent e, holds p^k for each built prime it contains, so
+/// e divides k and p appears k / e times in the part. complete is set to true
+/// when every part is prime.
+bool factoring_matches(const BuiltFactorization& built, bool& complete) {
+    Digits product{1};
+    for (const auto& [prime, exponent] : built.parts) {
+        const Digits prime_digits = digits_from_words(prime.words());
+        for (const std::uint32_t base : independent_bases) {
+            if (!passes_independent_miller_rabin(prime_digits, base)) {
+                return false;
+            }
+        }
+        for (unsigned step = 0; step < exponent; ++step) {
+            product = multiply_digits(product, prime_digits);
+        }
+    }
+    const std::vector<std::uint64_t> words = words_from_digits(product);
+    const std::vector<prime_capacitor::FactorPart> found = prime_capacitor::factor(BigInteger::from_words(words));
+
+    std::vector<bool> used(built.parts.size(), false);
+    complete = true;
+    for (const prime_capacitor::FactorPart& part : found) {
+        if (part.status != prime_capacitor::PartStatus::prime &&
+            part.status != prime_capacitor::PartStatus::composite) {
+            return false;
+        }
+        complete = complete && part.status == prime_capacitor::PartStatus::prime;
+        Digits rest = digits_from_words(part.value.words());
+        unsigned primes_inside = 0;
+        unsigned prime_factors_inside = 0;
+        for (std::size_t index = 0; index < built.parts.size(); ++index) {
+            const Digits prime_digits = digits_from_words(built.parts[index].first.words());
+            if (used[index] || !remainder_of(rest, prime_digits).empty()) {
+                continue;
+            }
+            if (built.parts[index].second % part.exponent != 0) {
+                return false;
+            }
+            used[index] = true;
+            ++primes_inside;
+            for (unsigned copy = 0; copy < built.parts[index].second / part.exponent; ++copy) {
+                // The library divides, and the schoolbook product confirms
+                // the quotient.
+                const BigInteger library_quotient =
+                    BigInteger::from_words(words_from_digits(rest)) / built.parts[index].first;
+                const Digits quotient = digits_from_words(library_quotient.words());
+                if (multiply_digits(quotient, prime_digits) != rest) {
+                    return false;
+                }
+                rest = quotient;
+                ++prime_factors_inside;
+            }
+        }
+        if (rest != Digits{1} || primes_inside == 0) {
+            return false;
+        }
+        if ((part.status == prime_capacitor::PartStatus::prime) != (prime_factors_inside == 1)) {
+            return false;
+        }
+    }
+    return std::find(used.begin(), used.end(), false) == used.end();
+}
+
+/// Compares the BigInteger product, quotient, and remainder with the
+/// independent arithmetic on pseudo-random pairs, and checks that factor for
+/// BigInteger returns exactly the primes that each pseudo-random input was
+/// built from.
+bool check_big_factor(std::uint64_t seed, unsigned thread_count) {
+    const std::string_view check_name = "big-factor";
+    const Stopwatch stopwatch;
+    std::cout << "Check big-factor: compares BigInteger products and divisions with independent arithmetic on "
+              << format_count(big_arithmetic_pair_count) << " pairs of up to " << big_arithmetic_largest_bits
+              << " bits, and factors " << format_count(big_factor_count)
+              << " numbers built from known primes, from seed " << seed << ", on "
+              << count_of(thread_count, "thread", "threads") << '.' << std::endl;
+
+    std::vector<FactorCheckTally> tallies(thread_count);
+    std::atomic<std::uint64_t> incomplete{0};
+    const auto merge = [&tallies](unsigned thread_index, const FactorCheckTally& block_tally) {
+        FactorCheckTally& tally = tallies[thread_index];
+        tally.checked += block_tally.checked;
+        tally.mismatches += block_tally.mismatches;
+        tally.first_mismatches.add_all(block_tally.first_mismatches);
+    };
+    const auto record = [](FactorCheckTally& tally, std::uint64_t index, bool matches) {
+        ++tally.checked;
+        if (!matches) {
+            ++tally.mismatches;
+            tally.first_mismatches.add(index);
+        }
+    };
+
+    // ### Arithmetic ###
+    const std::uint64_t arithmetic_seed = seed ^ big_arithmetic_seed_offset;
+    run_in_blocks(check_name, "pairs", big_arithmetic_pair_count, 100, thread_count,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned thread_index) {
+                      FactorCheckTally block_tally;
+                      for (std::uint64_t index = begin; index < end; ++index) {
+                          bool matches = false;
+                          try {
+                              matches = arithmetic_matches(
+                                  random_words(arithmetic_seed, 2 * index, big_arithmetic_largest_bits),
+                                  random_words(arithmetic_seed, 2 * index + 1, big_arithmetic_largest_bits / 2));
+                          } catch (const std::exception&) {
+                              matches = false;
+                          }
+                          record(block_tally, index, matches);
+                      }
+                      merge(thread_index, block_tally);
+                  });
+
+    // ### Factoring ###
+    // A factoring index is reported after the arithmetic indexes, so the two
+    // kinds of mismatch can be told apart.
+    const std::uint64_t factoring_seed = seed ^ big_factor_seed_offset;
+    run_in_blocks(check_name, "numbers", big_factor_count, 1, thread_count,
+                  [&](std::uint64_t begin, std::uint64_t end, unsigned thread_index) {
+                      FactorCheckTally block_tally;
+                      for (std::uint64_t index = begin; index < end; ++index) {
+                          bool matches = false;
+                          bool complete = false;
+                          try {
+                              matches = factoring_matches(build_factoring_input(factoring_seed, index), complete);
+                          } catch (const std::exception&) {
+                              matches = false;
+                          }
+                          if (matches && !complete) {
+                              ++incomplete;
+                          }
+                          record(block_tally, big_arithmetic_pair_count + index, matches);
+                      }
+                      merge(thread_index, block_tally);
+                  });
+
+    FactorCheckTally total;
+    for (const FactorCheckTally& tally : tallies) {
+        total.checked += tally.checked;
+        total.mismatches += tally.mismatches;
+        total.first_mismatches.add_all(tally.first_mismatches);
+    }
+    std::string details = "checked " + count_of(total.checked, "case", "cases") + " and found " +
+                          count_of(total.mismatches, "mismatch", "mismatches") + ". The search left " +
+                          count_of(incomplete.load(), "factoring input", "factoring inputs") +
+                          " with a correct part labeled composite, which is allowed, because the search finds "
+                          "factors with high odds rather than certainty.";
+    if (!total.first_mismatches.empty()) {
+        details += " The smallest mismatching case numbers are " + total.first_mismatches.to_text() +
+                   ". Numbers below " + format_count(big_arithmetic_pair_count) +
+                   " are arithmetic pairs and the rest are factoring inputs. Please report them, because a mismatch "
+                   "is a defect in the library.";
+    }
+    return report_result(total.mismatches == 0, check_name, details, stopwatch);
+}
+
 // ### Command Line ###
 
 /// What the command line asked for.
@@ -2445,6 +2723,7 @@ struct Options {
     bool run_proth = false;
     bool run_counts = false;
     bool run_factor = false;
+    bool run_big_factor = false;
     bool show_help = false;
 
     std::optional<std::uint64_t> limit;
@@ -2460,7 +2739,7 @@ struct Options {
 
     bool any_check_named() const {
         return run_exhaustive || run_bounded || run_random || run_pseudoprimes || run_gaps || run_big_small ||
-               run_big_random || run_mersenne || run_proth || run_counts || run_factor;
+               run_big_random || run_mersenne || run_proth || run_counts || run_factor || run_big_factor;
     }
 
     /// True when a check that uses --count and --seed is named.
@@ -2475,9 +2754,9 @@ void print_help() {
            "  prime-capacitor-verify [check ...] [options]\n"
            "\n"
            "With no check named, the tool runs gaps, random, bounded, exhaustive,\n"
-           "big-small, big-random, mersenne, proth, counts, and factor, and also\n"
-           "pseudoprimes when you give --file. The full run takes a few minutes,\n"
-           "depending on the computer.\n"
+           "big-small, big-random, mersenne, proth, counts, factor, and big-factor,\n"
+           "and also pseudoprimes when you give --file. The full run takes a few\n"
+           "minutes, depending on the computer.\n"
            "\n"
            "Checks:\n"
            "  exhaustive    Compares the fixed-base test with a prime table from a sieve\n"
@@ -2523,13 +2802,18 @@ void print_help() {
            "                multiplying it out and by the bounded-base test, which the\n"
            "                factoring code does not use. It takes a few seconds on four\n"
            "                threads.\n"
+           "  big-factor    Compares BigInteger products, quotients, and remainders with\n"
+           "                arithmetic written separately from the library on 20,000 pairs\n"
+           "                of up to 4,096 bits, and checks that factor for BigInteger\n"
+           "                returns exactly the primes that each of 200 numbers was built\n"
+           "                from. It takes under 10 seconds on four threads.\n"
            "\n"
            "Options:\n"
            "  --limit N     The limit for exhaustive and bounded, from 1 to 68,719,476,736.\n"
            "  --count C     The number of values for random (default 20,000,000), big-small\n"
            "                (default 2,000,000), and big-random (default 2,000).\n"
-           "  --seed S      The seed for random, big-small, big-random, counts, and\n"
-           "                factor. The default is 1.\n"
+           "  --seed S      The seed for random, big-small, big-random, counts, factor,\n"
+           "                and big-factor. The default is 1.\n"
            "  --bits B      The largest bit length for big-random, from 65 to 4,096. The\n"
            "                values take every bit length from 65 to B in turn. The\n"
            "                default is 256.\n"
@@ -2641,6 +2925,10 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
             options.run_factor = true;
             continue;
         }
+        if (argument == "big-factor") {
+            options.run_big_factor = true;
+            continue;
+        }
         if (argument.substr(0, 2) != "--") {
             return report_usage_error("\"" + std::string(argument) + "\" is not a check that this tool knows.");
         }
@@ -2735,9 +3023,10 @@ std::optional<int> parse_command_line(int argument_count, char** arguments, Opti
     if (options.count && !options.any_counted_check_named()) {
         return report_usage_error("The option --count applies to the random, big-small, and big-random checks only.");
     }
-    if (options.seed && !options.any_counted_check_named() && !options.run_counts && !options.run_factor) {
-        return report_usage_error("The option --seed applies to the random, big-small, big-random, counts, and "
-                                  "factor checks only.");
+    if (options.seed && !options.any_counted_check_named() && !options.run_counts && !options.run_factor &&
+        !options.run_big_factor) {
+        return report_usage_error("The option --seed applies to the random, big-small, big-random, counts, factor, "
+                                  "and big-factor checks only.");
     }
     if ((options.maximum_power || options.ranges) && !options.run_counts) {
         return report_usage_error("The options --maximum-power and --ranges apply to the counts check only.");
@@ -2816,6 +3105,9 @@ int run_checks(const Options& options) {
     }
     if (run_all || options.run_factor) {
         record(check_factor(seed, thread_count));
+    }
+    if (run_all || options.run_big_factor) {
+        record(check_big_factor(seed, thread_count));
     }
     if (options.file) {
         record(check_pseudoprimes(*options.file, thread_count));

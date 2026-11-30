@@ -4,9 +4,12 @@ number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
 Last Modified: 2026-11-30
-Summary: C++17 interface for factoring 64-bit integers and for exact helpers
-         modulo a prime: square and k-th roots, primitive roots, sums of
-         squares, primes in a progression, and proven prime count bounds.
+Summary: C++17 interface for factoring 64-bit and large integers, for
+         removing the small prime factors of large integers, for finding one
+         factor with the p - 1, p + 1, and elliptic curve methods, for
+         Miller's method, and for exact helpers modulo a prime: square and
+         k-th roots, primitive roots, sums of squares, primes in a
+         progression, and proven prime count bounds.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -31,10 +34,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
 
+#include "big-integer.hpp"
 #include "prime-capacitor.h"
 
 namespace prime_capacitor {
@@ -100,6 +105,345 @@ PRIME_CAPACITOR_API void factor_range(std::uint64_t first, std::uint64_t last, c
 /// number with two different prime factors. Never throws. Safe to use from
 /// several threads at once.
 PRIME_CAPACITOR_API std::optional<PrimeFactor> prime_power(std::uint64_t n) noexcept;
+
+// ### Small Prime Factors Of Large Numbers ###
+
+/// The largest bound that factor_with_bound and SmallPrimeProducts accept:
+/// 2^24, which is 16,777,216. There are 1,077,871 primes up to it.
+inline constexpr std::uint64_t maximum_factor_bound = std::uint64_t{1} << 24;
+
+/// The largest cofactor, in bits, that factor_with_bound and
+/// SmallPrimeProducts give the strong probable-prime test to base 2: 8,192.
+///
+/// The test takes one modular squaring per bit of the cofactor, so its time
+/// grows with the cube of the cofactor's length, while the time to find the
+/// small primes grows much more slowly. On one core of a 2026 Intel Xeon
+/// processor the test took about 0.1 seconds at 8,192 bits, 0.7 seconds at
+/// 16,384 bits, and 6 seconds at 32,768 bits, against a few milliseconds to
+/// find the primes up to 2^16 at those sizes. A larger cofactor is returned
+/// untested, as CofactorKind::unknown.
+inline constexpr std::size_t maximum_tested_cofactor_bits = 8192;
+
+/// What is known about the cofactor of a BoundedFactorization: the part of n
+/// that has no prime factor up to the bound.
+enum class CofactorKind {
+    /// The cofactor is 1, so the factors are the whole factorization of n.
+    one,
+    /// The cofactor is above 1 and proven prime. A cofactor below
+    /// (bound + 1)^2 has no room for two primes above the bound, so it is
+    /// prime. With bounds up to maximum_factor_bound such a cofactor is below
+    /// 2^64 and is factored completely instead, so the functions below
+    /// return one in that case.
+    prime,
+    /// The cofactor is proven composite: it failed the strong probable-prime
+    /// test to base 2. Its prime factors are all above the bound.
+    composite,
+    /// The cofactor is at least 2^64 and either passed the strong
+    /// probable-prime test to base 2, so it is very likely prime but not
+    /// proven, or has more than maximum_tested_cofactor_bits bits and was not
+    /// tested. Pass it to is_prime for an exact answer.
+    unknown
+};
+
+/// The result of factoring with a bound: the prime factors up to the bound
+/// and what is left.
+///
+/// n equals the product of each prime raised to its exponent, times the
+/// cofactor. The factors are in ascending order. Every prime up to the bound
+/// that divides n is in factors, and the cofactor has no prime factor up to
+/// the bound. When the cofactor would be below 2^64, it is factored
+/// completely with factor(), so factors can also hold primes above the
+/// bound, the cofactor is 1, and the kind is CofactorKind::one.
+struct BoundedFactorization {
+    std::vector<PrimeFactor> factors;
+    BigInteger cofactor;
+    CofactorKind cofactor_kind = CofactorKind::one;
+};
+
+/// Factor with a bound. Finds every prime up to bound that divides n, with
+/// its exponent, and returns them with the cofactor left over. For example,
+/// with bound 1,000, 2^64 * 3 * 1,000,003 * 1,000,033 * (2^61 - 1) gives the
+/// factors {2, 64} and {3, 1} and the cofactor 1,000,003 * 1,000,033 *
+/// (2^61 - 1), which failed the strong probable-prime test, so its kind is
+/// CofactorKind::composite. The answer is exact.
+///
+/// bound must be from 2 to maximum_factor_bound, and n at least 1. An n below
+/// 2^64 is factored completely with factor(), whatever the bound.
+///
+/// For n of at most 6,080 bits (fewer than 96 words of 64 bits) the primes
+/// are tried one at a time, each with about one multiplication per word of
+/// n. Larger n build a SmallPrimeProducts for the bound and use it once; keep
+/// a SmallPrimeProducts instead when factoring many numbers with one bound.
+/// Near 96 words the two methods took about the same time for most bounds
+/// measured; with some bounds, such as 2^16, the tree was faster from 48
+/// words on, by less than a millisecond.
+///
+/// A cofactor of 2^64 or more and up to maximum_tested_cofactor_bits bits is
+/// given the strong probable-prime test to base 2, which for such sizes
+/// usually takes longer than finding the primes: about 0.1 seconds at 8,192
+/// bits on the processor described at maximum_tested_cofactor_bits. A larger
+/// cofactor is not tested. Before returning, the library checks that the
+/// factors and the cofactor multiply back to n.
+///
+/// Throws std::invalid_argument when n is 0 or bound is outside its range,
+/// std::bad_alloc when memory runs out, and InternalError only if the
+/// library detects a defect in itself. Safe to use from several threads at
+/// once. It does not run in constant time.
+PRIME_CAPACITOR_API BoundedFactorization factor_with_bound(const BigInteger& n, std::uint64_t bound);
+
+namespace detail {
+class PrimeProductTree;
+} // namespace detail
+
+/// The primes up to a bound and a tree of their products, kept to find the
+/// small prime factors of many large numbers quickly.
+///
+/// The bottom of the tree holds the primes, packed several to a 64-bit word,
+/// and each node above holds the product of the two nodes below it, up to
+/// nodes of about 4,096 words. factor takes the greatest common divisor of
+/// the odd part of n and the product of every prime, found modulo n from the
+/// top nodes, which holds each prime up to the bound that divides n. It then
+/// walks down the tree to find those primes, and divides each one out.
+///
+/// The tree takes memory and time to build, both growing with the bound. On
+/// one core of a 2026 Intel Xeon processor, the bound 2^20 takes about 0.015
+/// seconds and 4 MB, and the largest bound, 2^24, about 0.2 seconds and
+/// 65 MB. With the bound 2^24, finding the primes takes about 5
+/// milliseconds for a random number of 1,024 bits and about 0.6 seconds for
+/// one of 131,072 bits, against about 0.05 and 5 seconds for trying each
+/// prime in turn. The strong probable-prime test of the cofactor adds to
+/// that, as described at maximum_tested_cofactor_bits.
+/// A number made of thousands of distinct primes near the bound takes
+/// longer, about 2 seconds at 128,000 bits, because the tree is searched
+/// along thousands of paths.
+///
+/// Copies share one tree, which never changes, so a copy is cheap and every
+/// copy can be used by several threads at once.
+class SmallPrimeProducts {
+public:
+    /// Builds the tree for the primes from 2 to bound. Throws
+    /// std::invalid_argument when bound is below 2 or above
+    /// maximum_factor_bound, and std::bad_alloc when memory runs out.
+    PRIME_CAPACITOR_API explicit SmallPrimeProducts(std::uint64_t bound);
+
+    /// Copies share the tree. These declarations also make a move copy, so
+    /// an object that was moved from keeps its tree and still works.
+    SmallPrimeProducts(const SmallPrimeProducts&) = default;
+    SmallPrimeProducts& operator=(const SmallPrimeProducts&) = default;
+    ~SmallPrimeProducts() = default;
+
+    /// The bound given to the constructor.
+    PRIME_CAPACITOR_API std::uint64_t bound() const noexcept;
+
+    /// Factor with this bound: the same answer as factor_with_bound(n,
+    /// bound()). Throws std::invalid_argument when n is 0, std::bad_alloc
+    /// when memory runs out, and InternalError only if the library detects a
+    /// defect in itself. Safe to use from several threads at once.
+    PRIME_CAPACITOR_API BoundedFactorization factor(const BigInteger& n) const;
+
+private:
+    std::shared_ptr<const detail::PrimeProductTree> tree_;
+};
+
+// ### Factoring Large Numbers ###
+
+/// What is known about one part of the answer of factor for a BigInteger.
+enum class PartStatus {
+    /// The part is proven prime.
+    prime = PC_PART_PRIME,
+    /// The part is proven composite, but the search did not split it.
+    composite = PC_PART_COMPOSITE,
+    /// The part was neither proven prime nor proven composite, so it can be
+    /// either. This happens when the part has more than
+    /// maximum_tested_cofactor_bits bits, so it was not tested, or when it
+    /// passed the strong probable-prime tests to bases 2 and 3 but has more
+    /// than FactorOptions::maximum_proof_bits bits, so it was not proven
+    /// prime. Some composite numbers pass both tests. Pass the part to
+    /// is_prime for an exact answer. An unknown part is not searched.
+    unknown = PC_PART_UNKNOWN
+};
+
+/// One part of the answer of factor for a BigInteger: value raised to
+/// exponent divides n, and status says whether value is prime.
+struct FactorPart {
+    BigInteger value;
+    unsigned exponent = 1;
+    PartStatus status = PartStatus::prime;
+};
+
+/// The largest search size that FactorOptions::search_digits accepts: 65
+/// digits, the largest row of the curve table that the search follows.
+inline constexpr unsigned maximum_search_digits = PC_MAXIMUM_SEARCH_DIGITS;
+
+/// How much work factor does on a BigInteger. The defaults take about 2
+/// seconds for a 512-bit number with no factor that the search finds; see
+/// factor for the timings.
+struct FactorOptions {
+    /// The primes up to this bound are found exactly, as by
+    /// factor_with_bound. From 2 to maximum_factor_bound. The default is
+    /// 2^20, which is 1,048,576.
+    std::uint64_t trial_division_bound = PC_DEFAULT_TRIAL_DIVISION_BOUND;
+
+    /// The size, in decimal digits, of the prime factors that the search is
+    /// set up to find. 0 turns the search off, so only the primes up to
+    /// trial_division_bound are found. Other values from 1 to
+    /// maximum_search_digits are rounded up to the next row of the curve
+    /// table: 20, 25, 30, and so on to 65. Each row takes several times as
+    /// long as the one before it. The default is 20.
+    unsigned search_digits = PC_DEFAULT_SEARCH_DIGITS;
+
+    /// The largest part, in bits, that is proven prime with is_prime. A part
+    /// that passes the base-2 and base-3 tests and is larger than this is
+    /// reported as PartStatus::unknown. From 0 to maximum_big_integer_bits. The
+    /// default is 1,024 bits, for which a proof takes about 2 seconds on one
+    /// core with the AVX-512 IFMA instructions and about 10 seconds without
+    /// them. The proof time grows quickly with the size; see is_prime.
+    std::size_t maximum_proof_bits = PC_DEFAULT_MAXIMUM_PROOF_BITS;
+
+    /// The number of threads for the proofs, as for is_prime: 1 for the
+    /// calling thread only, all_processors (0) for one thread per processor,
+    /// and at most maximum_thread_count. The search runs on the calling
+    /// thread.
+    unsigned thread_count = 1;
+};
+
+/// Factor a large number. Returns parts in ascending order of value, each
+/// with an exponent and a status, whose product is n. The values have no
+/// common factor with each other. factor(1) is an empty list. For example,
+/// (2^67 - 1) * 3^5 gives {3, 5, prime}, {193707721, 1, prime}, and
+/// {761838257287, 1, prime}.
+///
+/// The steps:
+///
+/// 1. An n below 2^64 is factored completely with the 64-bit factor.
+/// 2. The primes up to options.trial_division_bound are found exactly, as by
+///    factor_with_bound.
+/// 3. Each part left over is written as a perfect power when it is one and
+///    has at most maximum_big_integer_bits bits, then tested. A part below 2^64 is factored completely. A part of at most
+///    maximum_tested_cofactor_bits bits gets the strong probable-prime test to
+///    base 2; one that passes and is at most options.maximum_proof_bits is
+///    proven prime or composite with is_prime. A larger one that passes also
+///    gets the test to base 3, which every composite Mersenne number 2^p - 1
+///    fails although it passes the test to base 2.
+/// 4. A part proven composite is searched for a factor with Pollard's p - 1
+///    method, Williams' p + 1 method, and the elliptic curve method (ECM),
+///    with the bounds and curve counts that the GMP-ECM program advises for
+///    factors of options.search_digits digits. Each factor found splits its
+///    part, and the new parts go back to step 3.
+///
+/// Every step is exact and repeatable: the same n and options always give
+/// the same answer. Only primes and proven composites are labeled so. The
+/// search finds a factor of up to search_digits digits with good odds, not
+/// certainty, and finds larger factors only by luck. A number above about
+/// 100 digits made of two large primes of similar size needs the general
+/// number field sieve, such as the CADO-NFS program, which this library does
+/// not have.
+///
+/// On one core of a 2026 Intel Xeon processor, the search with the default
+/// 20 digits took about 0.5 seconds for a 256-bit part with no factor found,
+/// 2 seconds at 512 bits, 3 seconds at 1,024 bits, 24 seconds at 2,048 bits,
+/// and 40 seconds at 4,096 bits. With 25 digits it took about 10 times as
+/// long. Parts that are found prime or that are too large to test are not
+/// searched.
+///
+/// Throws std::invalid_argument when n is 0 or an option is outside its
+/// range, std::bad_alloc when memory runs out, and InternalError only if the
+/// library detects a defect in itself, including when the parts do not
+/// multiply back to n. Safe to use from several threads at once. It does not
+/// run in constant time, so do not use it on values that must stay secret.
+PRIME_CAPACITOR_API std::vector<FactorPart> factor(const BigInteger& n, const FactorOptions& options);
+PRIME_CAPACITOR_API std::vector<FactorPart> factor(const BigInteger& n);
+
+/// The bounds b1 and b2 of the methods below must be below this value,
+/// 1,099,540,988,100 (about 1.1 * 10^12), the limit of the internal prime
+/// sieve.
+inline constexpr std::uint64_t maximum_search_bound = PC_MAXIMUM_SEARCH_BOUND;
+
+// ### Finding One Factor ###
+//
+// Each method below looks for a prime factor p of n for which a group with
+// about p elements has an order made only of small primes. The first stage
+// uses every prime power up to b1. The second stage, which runs only when
+// b2 is above b1, also allows one prime above b1 and up to b2. A method that
+// succeeds returns a factor d of n with 1 < d < n. d is not always prime:
+// when several primes of n are found in the same step, d is their product. A
+// method that finds nothing returns no value, which proves nothing about n.
+//
+// n must be odd and at least 3. The methods are meant for composite numbers
+// that are not perfect powers and have no small prime factors; remove those
+// first with factor_with_bound. A prime n gives no value. b1 must be at least
+// 2, and b1 and b2 must be below maximum_search_bound, the limit of the
+// internal prime sieve. Each throws std::invalid_argument when an
+// argument is outside these rules, and std::bad_alloc when memory runs out.
+// The time grows with b1 and b2 and with the square of the length of n. Each
+// is safe to use from several threads at once.
+
+/// Pollard's p - 1 method with 3 as the starting value. Finds a prime p of n
+/// when the order of 3 modulo p, which divides p - 1, is made of the prime
+/// powers up to b1 and at most one prime up to b2.
+PRIME_CAPACITOR_API std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1,
+                                                                    std::uint64_t b2);
+
+/// Williams' p + 1 method, run once for each of the first seeds starting
+/// values, from 1 to 10. Each run finds a prime p of n when either p + 1 or
+/// p - 1, depending on the starting value and on p, is made of small primes
+/// as for find_factor_p_minus_1. The GMP-ECM program advises three runs.
+PRIME_CAPACITOR_API std::optional<BigInteger> find_factor_p_plus_1(const BigInteger& n, std::uint64_t b1,
+                                                                   std::uint64_t b2, unsigned seeds);
+
+/// The elliptic curve method of Lenstra, on curve_count Montgomery curves
+/// chosen by Suyama's parametrization with sigma = first_sigma, first_sigma
+/// + 1, and so on. Each curve finds a prime p of n when the number of points
+/// of the curve modulo p is made of small primes as for find_factor_p_minus_1.
+/// Each curve has a new chance, so the method can find factors that p - 1 and
+/// p + 1 cannot. first_sigma must be at least 6, and first_sigma +
+/// curve_count below 2^63. The same arguments always give the same answer.
+PRIME_CAPACITOR_API std::optional<BigInteger> find_factor_ecm(const BigInteger& n, std::uint64_t b1,
+                                                              std::uint64_t b2, unsigned curve_count,
+                                                              std::uint64_t first_sigma);
+
+/// Miller's method. Factors n completely, given any m that is a multiple of
+/// lambda(n), the smallest positive e with a^e = 1 (mod n) for every a with
+/// no common factor with n. For example, for an RSA key with modulus n = p *
+/// q, the product e * d - 1 of the public and private exponents is such a
+/// multiple, so the key's private exponent reveals p and q. Returns the
+/// prime factors in ascending order with their exponents, all with
+/// PartStatus::prime.
+///
+/// Parts below 2^64 are factored with the 64-bit factor. A larger part is
+/// split by bases 2, 3, 5, ... and is proven to be a prime power when no
+/// base up to Bach's bound, 2 * ln(part)^2, splits it. This proof rests on
+/// the generalized Riemann hypothesis, which was proven in 2026. A part that
+/// splits usually does so with the first few bases. A part that is prime
+/// takes one power modulo the part for each prime up to that bound, about
+/// 22,000 for a 512-bit part.
+///
+/// Throws std::invalid_argument when n or m is 0, or when m is not a
+/// multiple of lambda(n). The method finds most wrong m values when a base a
+/// has a^m != 1 (mod n), and the library checks every answer by computing
+/// lambda(n) exactly from the factorization. Throws std::bad_alloc when memory runs out, and
+/// InternalError only if the library detects a defect in itself.
+PRIME_CAPACITOR_API std::vector<FactorPart> factor_from_lambda_multiple(const BigInteger& n, const BigInteger& m);
+
+// ### Helpers Modulo A Large Prime ###
+//
+// Each helper checks that p is prime with is_prime, which takes most of the
+// time for a large p: about 2 seconds for a 1,024-bit prime on one core with
+// the AVX-512 IFMA instructions. Each throws std::invalid_argument when p is
+// not prime, std::length_error when p has more than maximum_big_integer_bits
+// bits, and std::bad_alloc when memory runs out. Each answer is checked
+// before it is returned. Each is safe to use from several threads at once.
+
+/// Square root modulo a large prime, as sqrt_mod_prime for 64-bit numbers:
+/// the smaller x of the two with x^2 = a (mod p), or no value when a is not a
+/// square modulo p. Any a is accepted and reduced modulo p first.
+PRIME_CAPACITOR_API std::optional<BigInteger> sqrt_mod_prime(const BigInteger& a, const BigInteger& p);
+
+/// Two squares of a large prime: the x and y with x^2 + y^2 = p and x > y >
+/// 0, which are unique. They exist exactly when p is 2 or leaves a
+/// remainder of 1 when divided by 4; for p = 2 the answer is {1, 1}. Returns
+/// no value when p leaves a remainder of 3. Uses Cornacchia's algorithm.
+PRIME_CAPACITOR_API std::optional<std::pair<BigInteger, BigInteger>> two_squares_of_prime(const BigInteger& p);
 
 // ### Helpers Modulo A Prime ###
 //

@@ -3,9 +3,10 @@ This file is part of Prime Capacitor
 big-integer.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
-Summary: C++17 interface for integers of up to 131,072 bits: the BigInteger class
-         and is prime, next prime, and previous prime for it.
+Last Modified: 2026-11-30
+Summary: C++17 interface for integers of up to 2,097,152 bits: the BigInteger
+         class with its arithmetic, and is prime, next prime, and previous
+         prime for numbers of up to 131,072 bits.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -40,9 +41,16 @@ namespace prime_capacitor {
 
 enum class Mode;
 
-/// The largest number of bits that a BigInteger can hold: 131,072 (2^17). A
-/// number of this size has up to 39,457 decimal digits. Reading or writing
-/// the decimal text of a number of this size takes well under a second.
+/// The largest number of bits that a BigInteger can hold: 2,097,152 (2^21).
+/// A number of this size has up to 631,306 decimal digits. Every operation
+/// that would produce a larger value throws std::length_error.
+inline constexpr std::size_t big_integer_capacity_bits = PC_BIG_INTEGER_CAPACITY_BITS;
+
+/// The largest number of bits that is prime, next prime, previous prime, and
+/// is_prime_bounded_base accept for a BigInteger: 131,072 (2^17). A number of
+/// this size has up to 39,457 decimal digits. Those functions throw
+/// std::length_error for a larger input, and next prime also when its result
+/// would be larger.
 inline constexpr std::size_t maximum_big_integer_bits = PC_BIG_INTEGER_MAX_BITS;
 
 /// The input size that BigInteger::from_decimal accepts when the caller does
@@ -68,17 +76,25 @@ public:
     using std::invalid_argument::invalid_argument;
 };
 
-/// A non-negative integer of up to maximum_big_integer_bits bits.
+/// A non-negative integer of up to big_integer_capacity_bits bits.
 ///
-/// The class exists to pass large numbers to the library and to read the
-/// answers back. It offers only the arithmetic that callers need to build
-/// inputs: adding and subtracting 64-bit values and powers of two.
+/// The class passes large numbers to the library and reads the answers back,
+/// and it has the arithmetic of the natural numbers: addition, subtraction,
+/// multiplication, division with remainder, shifts, and, as free functions,
+/// the greatest common divisor, inverses and powers modulo a number, and the
+/// integer square root. Every result is exact.
 ///
-/// Every operation that would produce a value above the maximum throws
-/// std::length_error. Objects are values: they can be copied, moved, and
-/// compared, and a const object can be used by several threads at once.
+/// Every operation that would produce a value above the capacity throws
+/// std::length_error, and every operation that would produce a negative
+/// value or divide by zero throws std::domain_error. Every operation that
+/// builds a value throws std::bad_alloc when memory runs out. Objects are
+/// values: they can be copied, moved, and compared, and a const object can be
+/// used by several threads at once. The operations do not run in constant
+/// time, so they are not suited to secret values in cryptography.
 class BigInteger {
 public:
+    struct DivisionResult;
+
     /// Zero.
     PRIME_CAPACITOR_API BigInteger() noexcept;
 
@@ -90,7 +106,7 @@ public:
     /// The text must hold only the digits 0 to 9, with no sign, spaces, or
     /// separators. Leading zeros are allowed. The value must have at most
     /// maximum_bits bits, and maximum_bits must be from 1 to
-    /// maximum_big_integer_bits.
+    /// big_integer_capacity_bits.
     ///
     /// Throws InvalidNumberError when the text is not a decimal integer,
     /// std::length_error when the value has more than maximum_bits bits, and
@@ -101,10 +117,13 @@ public:
                                                        std::size_t maximum_bits = default_maximum_input_bits);
 
     /// 2 raised to exponent. Throws std::length_error when exponent is
-    /// maximum_big_integer_bits or more.
+    /// big_integer_capacity_bits or more.
     PRIME_CAPACITOR_API static BigInteger power_of_two(std::size_t exponent);
 
-    /// The value in decimal, with no leading zeros. Zero is "0".
+    /// The value in decimal, with no leading zeros. Zero is "0". Measured on
+    /// one core of an Intel Xeon processor, a number of the full capacity
+    /// takes about 0.6 seconds to write, and from_decimal reads it back in
+    /// about 0.05 seconds.
     PRIME_CAPACITOR_API std::string to_decimal() const;
 
     /// The number of bits needed to write the value in binary. Zero needs 0 bits.
@@ -113,13 +132,62 @@ public:
     /// The value as a 64-bit integer, or no value when it does not fit.
     PRIME_CAPACITOR_API std::optional<std::uint64_t> to_uint64() const noexcept;
 
+    /// True when the value is zero.
+    bool is_zero() const noexcept { return words_.empty(); }
+
+    /// True when the value is even. Zero is even.
+    bool is_even() const noexcept { return words_.empty() || (words_[0] & 1u) == 0; }
+
     /// The value plus a 64-bit integer. Throws std::length_error when the sum
-    /// has more than maximum_big_integer_bits bits.
+    /// has more than big_integer_capacity_bits bits.
     PRIME_CAPACITOR_API BigInteger plus(std::uint64_t value) const;
+
+    /// The value plus other. Throws std::length_error when the sum has more
+    /// than big_integer_capacity_bits bits.
+    PRIME_CAPACITOR_API BigInteger plus(const BigInteger& other) const;
 
     /// The value minus a 64-bit integer. Throws std::domain_error when the
     /// result would be negative.
     PRIME_CAPACITOR_API BigInteger minus(std::uint64_t value) const;
+
+    /// The value minus other. Throws std::domain_error when other is larger,
+    /// since the result would be negative.
+    PRIME_CAPACITOR_API BigInteger minus(const BigInteger& other) const;
+
+    /// The value times a 64-bit integer. Throws std::length_error when the
+    /// product has more than big_integer_capacity_bits bits.
+    PRIME_CAPACITOR_API BigInteger times(std::uint64_t factor) const;
+
+    /// The value times other. Throws std::length_error when the product has
+    /// more than big_integer_capacity_bits bits. A product that is surely
+    /// too large is refused before any arithmetic. Large products use the
+    /// Karatsuba method, so the time grows with about the 1.6th power of
+    /// the size.
+    PRIME_CAPACITOR_API BigInteger times(const BigInteger& other) const;
+
+    /// The quotient and the remainder of the value divided by divisor: the
+    /// quotient is the value divided by divisor and rounded down, and the
+    /// remainder is the value minus quotient times divisor, which is below
+    /// divisor. The time grows with the size of the divisor times the size
+    /// of the quotient. Throws std::domain_error when divisor is zero.
+    PRIME_CAPACITOR_API DivisionResult divide(const BigInteger& divisor) const;
+
+    /// The quotient of divide: the value divided by divisor, rounded down.
+    /// Throws std::domain_error when divisor is zero.
+    PRIME_CAPACITOR_API BigInteger divided_by(const BigInteger& divisor) const;
+
+    /// The remainder of divide, from 0 to divisor - 1. Throws
+    /// std::domain_error when divisor is zero.
+    PRIME_CAPACITOR_API BigInteger modulo(const BigInteger& divisor) const;
+
+    /// The value times 2^bits. Zero shifted by any count is zero. Throws
+    /// std::length_error when the result has more than
+    /// big_integer_capacity_bits bits.
+    PRIME_CAPACITOR_API BigInteger shifted_left(std::size_t bits) const;
+
+    /// The value divided by 2^bits, rounded down. A count of bit_length() or
+    /// more gives zero.
+    PRIME_CAPACITOR_API BigInteger shifted_right(std::size_t bits) const;
 
     /// Compares two values: negative when this one is smaller, 0 when they are
     /// equal, and positive when this one is larger.
@@ -131,11 +199,18 @@ public:
 
     /// Builds a value from 64-bit words, lowest word first. Zero words at the
     /// end are allowed and removed. Throws std::length_error when the value
-    /// has more than maximum_big_integer_bits bits.
+    /// has more than big_integer_capacity_bits bits.
     PRIME_CAPACITOR_API static BigInteger from_words(std::vector<std::uint64_t> words);
 
 private:
     std::vector<std::uint64_t> words_;
+};
+
+/// The result of BigInteger::divide: quotient * divisor + remainder equals
+/// the value that was divided, and remainder is below divisor.
+struct BigInteger::DivisionResult {
+    BigInteger quotient;
+    BigInteger remainder;
 };
 
 inline bool operator==(const BigInteger& a, const BigInteger& b) noexcept { return a.compare(b) == 0; }
@@ -144,6 +219,44 @@ inline bool operator<(const BigInteger& a, const BigInteger& b) noexcept { retur
 inline bool operator<=(const BigInteger& a, const BigInteger& b) noexcept { return a.compare(b) <= 0; }
 inline bool operator>(const BigInteger& a, const BigInteger& b) noexcept { return a.compare(b) > 0; }
 inline bool operator>=(const BigInteger& a, const BigInteger& b) noexcept { return a.compare(b) >= 0; }
+
+// The arithmetic operators call the member functions above and throw as
+// they do.
+
+inline BigInteger operator+(const BigInteger& a, const BigInteger& b) { return a.plus(b); }
+inline BigInteger operator+(const BigInteger& a, std::uint64_t b) { return a.plus(b); }
+inline BigInteger operator-(const BigInteger& a, const BigInteger& b) { return a.minus(b); }
+inline BigInteger operator-(const BigInteger& a, std::uint64_t b) { return a.minus(b); }
+inline BigInteger operator*(const BigInteger& a, const BigInteger& b) { return a.times(b); }
+inline BigInteger operator*(const BigInteger& a, std::uint64_t b) { return a.times(b); }
+inline BigInteger operator/(const BigInteger& a, const BigInteger& b) { return a.divided_by(b); }
+inline BigInteger operator%(const BigInteger& a, const BigInteger& b) { return a.modulo(b); }
+inline BigInteger operator<<(const BigInteger& a, std::size_t bits) { return a.shifted_left(bits); }
+inline BigInteger operator>>(const BigInteger& a, std::size_t bits) { return a.shifted_right(bits); }
+
+/// The greatest common divisor of a and b: the largest number that divides
+/// both. gcd(a, 0) is a, so gcd(0, 0) is 0. Uses Lehmer's method. Throws
+/// std::bad_alloc when memory runs out.
+PRIME_CAPACITOR_API BigInteger gcd(const BigInteger& a, const BigInteger& b);
+
+/// The inverse of a modulo modulus: the x from 0 to modulus - 1 for which
+/// a * x leaves the remainder 1 when divided by modulus. Returns no value
+/// when a and modulus have a common factor above 1, since no inverse exists
+/// then. Every number has the inverse 0 modulo 1. Throws std::domain_error
+/// when modulus is zero.
+PRIME_CAPACITOR_API std::optional<BigInteger> inverse_modulo(const BigInteger& a, const BigInteger& modulus);
+
+/// The integer square root of a: the largest x with x * x at most a. Throws
+/// std::bad_alloc when memory runs out.
+PRIME_CAPACITOR_API BigInteger integer_square_root(const BigInteger& a);
+
+/// base raised to exponent, modulo modulus: a value from 0 to modulus - 1.
+/// 0 raised to 0 is 1, so an exponent of 0 gives 1 modulo modulus, which is 0
+/// when modulus is 1. Odd moduli use Montgomery multiplication. The time
+/// grows with the bit length of exponent times the square of the size of
+/// modulus. Throws std::domain_error when modulus is zero.
+PRIME_CAPACITOR_API BigInteger power_modulo(const BigInteger& base, const BigInteger& exponent,
+                                            const BigInteger& modulus);
 
 /// Is prime for a BigInteger. Returns true when n is prime. The answer is
 /// exact for every n.
@@ -171,7 +284,8 @@ inline bool operator>=(const BigInteger& a, const BigInteger& b) noexcept { retu
 /// Without them it takes about 5 times as long. Above about 4,096 bits it
 /// takes from many minutes to many hours.
 ///
-/// Throws std::bad_alloc when memory runs out. Safe to use from several
+/// Throws std::length_error when n has more than maximum_big_integer_bits
+/// bits, and std::bad_alloc when memory runs out. Safe to use from several
 /// threads at once. It does not run in constant time.
 PRIME_CAPACITOR_API bool is_prime(const BigInteger& n, Mode mode);
 PRIME_CAPACITOR_API bool is_prime(const BigInteger& n);
@@ -196,8 +310,10 @@ PRIME_CAPACITOR_API bool is_prime(const BigInteger& n);
 /// thread.
 ///
 /// Throws std::invalid_argument when thread_count is above
-/// maximum_thread_count, and std::bad_alloc when memory runs out. The thread
-/// count is checked for every input, including small ones.
+/// maximum_thread_count, std::length_error when n has more than
+/// maximum_big_integer_bits bits, and std::bad_alloc when memory runs out.
+/// The thread count is checked for every input, including small ones, and
+/// before the size of n.
 PRIME_CAPACITOR_API bool is_prime(const BigInteger& n, Mode mode, unsigned thread_count);
 
 /// Next prime for a BigInteger: the smallest prime greater than n. The search
@@ -206,9 +322,9 @@ PRIME_CAPACITOR_API bool is_prime(const BigInteger& n, Mode mode, unsigned threa
 /// Every number between n and the result is proven composite, by a small
 /// factor or by a failed Miller-Rabin test, and the result is proven prime
 /// with the bounded-base test, which the search uses even for Mersenne and
-/// Proth numbers. Throws std::length_error when the result would have more
-/// than maximum_big_integer_bits bits, and std::bad_alloc when memory runs
-/// out.
+/// Proth numbers. Throws std::length_error when n or the result would have
+/// more than maximum_big_integer_bits bits, and std::bad_alloc when memory
+/// runs out.
 PRIME_CAPACITOR_API BigInteger next_prime(const BigInteger& n, Mode mode);
 PRIME_CAPACITOR_API BigInteger next_prime(const BigInteger& n);
 
@@ -221,7 +337,8 @@ PRIME_CAPACITOR_API BigInteger next_prime(const BigInteger& n, Mode mode, unsign
 
 /// Previous prime for a BigInteger: the largest prime less than n, or no value
 /// when n is 2 or less. The search is strict and proves its answer as
-/// next_prime does. Throws std::bad_alloc when memory runs out.
+/// next_prime does. Throws std::length_error when n has more than
+/// maximum_big_integer_bits bits, and std::bad_alloc when memory runs out.
 PRIME_CAPACITOR_API std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode);
 PRIME_CAPACITOR_API std::optional<BigInteger> previous_prime(const BigInteger& n);
 
@@ -236,13 +353,15 @@ PRIME_CAPACITOR_API std::optional<BigInteger> previous_prime(const BigInteger& n
 /// no test for special forms: Miller-Rabin with every prime base up to
 /// ln(n)^2, computed from the bit length of n as for 64-bit inputs. Returns
 /// true when n is prime. The answer is exact for every n. A prime above about
-/// 4,096 bits takes hours. Throws std::bad_alloc when memory runs out.
+/// 4,096 bits takes hours. Throws std::length_error when n has more than
+/// maximum_big_integer_bits bits, and std::bad_alloc when memory runs out.
 PRIME_CAPACITOR_API bool is_prime_bounded_base(const BigInteger& n);
 
 /// The bounded-base test as above, spread over thread_count threads as
 /// described for is_prime. Inputs below 2^64 always run on the calling thread.
 /// Throws std::invalid_argument when thread_count is above
-/// maximum_thread_count, and std::bad_alloc when memory runs out.
+/// maximum_thread_count, std::length_error when n has more than
+/// maximum_big_integer_bits bits, and std::bad_alloc when memory runs out.
 PRIME_CAPACITOR_API bool is_prime_bounded_base(const BigInteger& n, unsigned thread_count);
 
 } // namespace prime_capacitor

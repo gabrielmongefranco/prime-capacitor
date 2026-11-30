@@ -27,9 +27,12 @@ rests on.
 The tests run with `ctest`. By default each test runs its quick tier. With GCC
 13.3, in an optimized build on a 4-core cloud computer with the AVX-512 IFMA
 instructions, the quick tier took about 15 seconds, one test at a time,
-measured on 2026-11-30. Most of that time is spent in `test-prime-count`,
-which takes 6 seconds. No other test takes more than 1.5 seconds. The
-[usage page](usage.md) has the build commands.
+measured on 2026-11-30 before the tests for large-number arithmetic and
+factoring were added. Most of that time was spent in `test-prime-count`,
+which took 6 seconds, and no other test took more than 1.5 seconds. The new
+tests add several seconds, and the new total has not been measured on a
+computer with no other work. The [usage page](usage.md) has the build
+commands.
 
 | Test | Coverage in the quick tier | Added by the long tier |
 |---|---|---|
@@ -43,14 +46,19 @@ which takes 6 seconds. No other test takes more than 1.5 seconds. The
 | `test-mersenne` | Every Mersenne number 2^p - 1 for p up to 128, and for p of 257, 521, and 607, against a Lucas-Lehmer test written for the tests; the primes next to each power of two from 2^21 to 2^64 | No long tier |
 | `test-tricky-composites` | Composite numbers that fool weaker tests: numbers that pass every prime base up to 31, 37, or 41, Carmichael numbers, squares of primes, and products such as p(2p - 1). Each is proven composite by multiplying its factors back. | No long tier |
 | `test-prime-count` | Prime counts and the n-th prime against published values up to 10^11 and the 10^9-th prime, against an independent sieve, and against `is_prime` on every number near 2^32, 2^53, and the top of the 64-bit range | Published values up to 10^13 and the 10^11-th prime, the numbers near 2^63, and more x values, ranges, and positions |
-| `test-big-integer` | Reading and writing decimal text, arithmetic, and every kind of invalid input, including a ten-million-digit number that must be rejected quickly | No long tier |
+| `test-big-integer` | Reading and writing decimal text, building values from words and powers of two, comparisons, and the public arithmetic (addition, subtraction, multiplication, division, shifts, greatest common divisors, inverses and powers modulo a number, and integer square roots) against slow reference arithmetic on 32-bit pieces. It also covers values at the capacity of 2,097,152 bits, conversions of up to 262,144 bits, and every kind of invalid input, including a ten-million-digit number that must be rejected quickly. | Conversions up to the capacity, the decimal text of 2^2097152 - 1 against the reference conversion, its integer square root, and a power modulo a 2,097,152-bit modulus |
+| `test-big-arithmetic` | The word arithmetic behind `BigInteger`, against slow arithmetic written for the test or against the identity that defines each result: addition, subtraction, and shifts; schoolbook and Karatsuba products and squares at every size up to 80 words and at 300 words, also with small thresholds so that small numbers go through many levels of the Karatsuba method; division, greatest common divisors, inverses, and roots on 150 random pairs of up to 12 words and on numbers of 20,000 bits; powers modulo moduli of up to 2 words; and the Montgomery helpers | Products up to 160 words and at 2,500 words, 3,000 pairs of up to 48 words, numbers of 200,000 bits, and moduli of up to 5 words |
+| `test-big-factor` | `factor_with_bound`, `SmallPrimeProducts`, and the tree of prime products and trial division behind them. Each input is built from known primes with arithmetic written for the test: 120 built numbers, 30 random numbers of up to 100 words against slow trial division, numbers below 2^64 against `factor`, numbers with published factorizations, and a ternary Fuss-Catalan number of index 4,096 factored completely. It also covers the largest bound, cofactors too large to test, one `SmallPrimeProducts` used by several threads, the exact division, the shape of the tree, the base-2 test, and the check that throws `InternalError` when the parts do not multiply back. | 1,500 built numbers, 200 random numbers of up to 160 words, and the Fuss-Catalan number of index 16,384 |
+| `test-factor-finding` | The p - 1, p + 1, and elliptic curve methods. For 150 random primes below 2^34, the test works out with its own slow arithmetic whether each method must find the prime with the given bounds, and checks the answer both ways. It also sweeps small B1 values, builds 3 primes of about 100 bits whose p - 1 or p + 1 has only small prime factors, with and without a second stage, and runs curves whose point orders it confirms with its own curve arithmetic. Every factor returned is checked by division, and the methods run on four threads at once. | 4,000 primes in the exact sweeps, 200 in the sweeps with small B1, 20 built primes, and 100 primes of about 40 bits for ECM instead of 6 |
+| `test-big-modular` | Bach's bound; perfect powers against brute force below 2^14; square roots modulo every prime below 400 for every a, modulo 40 random 64-bit primes, and modulo large primes of 65 to 192 bits, Proth primes, and 2^521 - 1; two squares for every prime below 20,000 that leaves a remainder of 1 when divided by 4, against the 64-bit function; and Miller's method on small numbers, RSA moduli built from primes of 66 to 128 bits, prime powers, and Carmichael numbers | Primes below 2,000 for square roots, 400 random 64-bit primes, large primes of up to 768 bits and a Proth prime above 2^1000, two squares below 300,000, perfect powers below 2^20, and RSA moduli with primes of up to 256 bits |
+| `test-big-number-theory` | The public functions for large numbers: `factor` on published factorizations such as 2^67 - 1, 2^128 + 1, and 2^256 - 1, each of the four statuses, numbers built from random primes, and parts that share factors; the three factor-finding functions; `factor_from_lambda_multiple` on moduli built from random primes; and `sqrt_mod_prime` and `two_squares_of_prime` for large primes. Every answer is checked by multiplying it back together. | 30 built numbers instead of 6, and 12 moduli for Miller's method instead of 3 |
 | `test-special-forms` | The tests for Mersenne numbers and Proth numbers against the published lists of such primes, an independent Lucas-Lehmer test written with slow reference arithmetic for exponents up to 700, and the bounded-base test on numbers of up to 256 bits. It includes Fermat numbers up to F12, perfect squares, base-2 Fermat pseudoprimes of Proth form below and above 2^64, a Proth number that a small prime base divides, and numbers of neither form. It also checks the arithmetic modulo a Mersenne number where it wraps around. | The Mersenne sweep up to 4,423 instead of 2,300, the reference Lucas-Lehmer test up to 1,300, the bounded-base comparison up to 500 bits, more Proth numbers, the full check of F13, and F14 |
 | `test-threads` | The same answers for every thread count on composite numbers and strong pseudoprimes of 78 to 701 bits and on primes of up to 521 bits, through C++ and C, plus the checks of the thread count and searches near 2^512 with four threads. The bounded-base test also runs with only 4 to 20 bases at a time, so numbers of a few hundred bits reach the later chunks of bases and leave fewer groups of bases than threads. | The primes next to 2^512, 2^607 - 1, and 2^700 - 1113, and larger primes for every thread count |
 | `test-ifma-arithmetic` | The AVX-512 IFMA code against the 64-bit arithmetic, step by step and for whole exponentiations, on moduli of 65 to 1,300 bits, at 4,200 bits, and at the largest size of 53,194 bits, including the edge values 0, n - 1, and 2n - 1. It also runs the bounded-base test with each kind of arithmetic forced, with several chunk sizes and thread counts. On a processor without IFMA it prints that the comparison was skipped. | Every modulus size up to 4,200 bits, and primes from the test vectors of up to 192 bits instead of 128 |
-| `test-size-limits` | The largest number of 131,072 bits is read, written, and tested, one bit more is refused, `from_decimal` still refuses 1,025 bits by default, and the C buffer holds the largest number in decimal | No long tier |
+| `test-size-limits` | The largest input of the primality functions, 131,072 bits, is read, written, and tested, and every overload of those functions refuses one bit more. A `BigInteger` holds 2^2097152 - 1 and refuses one bit more. `from_decimal` still refuses 1,025 bits by default, and both C buffer sizes hold the largest values in decimal. | No long tier |
 | `test-factor` | `factor` and `factor_range` against a smallest-factor sieve written for the test, for every number up to 10^6; published factorizations such as 2^64 - 1, Fermat and Mersenne numbers, Carmichael numbers, and strong pseudoprimes; ranges across the table limit, near 10^12, near 2^63, and ending at 2^64 - 1; 20,000 random numbers checked by multiplying their factors; 20 products of two primes near 2^32; every power of several primes through `prime_power`; the errors; the trial-division path with the rho method turned off; and factoring, ranges, and helpers on four threads at once, compared with one thread | The sieve up to 10^7, longer ranges, 1,000,000 random numbers, and 400 products of two primes near 2^32 |
 | `test-modular` | Each helper modulo a prime checked by its definition with arithmetic written for the test: the smallest non-residue for every prime up to 10^5, every square root modulo every prime below 2,000, every k-th root modulo every prime below 60 by brute force, primitive roots for every prime up to 5,000, and 64-bit primes with many small factors in p - 1. Sums of two and four squares against a brute-force search up to 20,000, primes in a progression for every modulus up to 300, and the proven bounds against published prime counts up to 10^19 and published n-th primes up to the 10^17-th. It also checks both limits of Lamzouri, Li, and Soundararajan on every case it tries. | Primes up to 10^6 for the non-residue, k-th roots modulo every prime below 200, primitive roots up to 50,000, sums of squares up to 200,000, and progressions for every modulus up to 1,500 |
-| `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers, factoring, and the helpers modulo a prime | No long tier |
+| `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers, factoring, the helpers modulo a prime, and `pc_factor_decimal` with its options, its statuses, and a visit function that stops early | No long tier |
 | Smoke tests | Short runs of the benchmark program and of the verification tool | A longer run of the verification tool, `prime-capacitor-verify-long` |
 
 #### Quick and long tiers
@@ -60,7 +68,9 @@ known hard inputs: strong pseudoprimes, Carmichael numbers, values near 2^64,
 the edges of each table and chunk of bases, every thread count, and the special
 forms. It uses fewer or smaller inputs than the long tier. The long tier does
 every quick check and adds the large sweeps. It took about 76 seconds in the
-same optimized build, measured on 2026-11-30.
+same optimized build, measured on 2026-11-30 before the tests for large-number
+arithmetic and factoring were added. Its new total has not been measured on a
+computer with no other work.
 
 To run the long tier, configure the build with the option
 `PRIME_CAPACITOR_LONG_TESTS`, then build and test as usual:
@@ -127,7 +137,9 @@ build/bin/prime-capacitor-verify
 ```
 
 That command runs every check except the pseudoprime list, which needs a file.
-It uses all processor cores, and took 68 seconds on a 4-core cloud computer. The
+It uses all processor cores, and took 68 seconds on a 4-core cloud computer
+before the `big-factor` check was added. That check took about 7 more
+seconds. The
 `counts` check uses up to 1.6 GB of memory, because each range near 2^64 needs
 about 400 MB. The table shows the results with GCC 13.3 on a 4-core cloud
 computer with an Intel Xeon processor, measured on 2026-11-29. The pseudoprimes
@@ -147,6 +159,7 @@ file.
 | Every Proth number k * 2^m + 1 with an odd k below 256 and m up to 600, against an independent Proth test | `proth` | No mismatch in 76,031 numbers. Both found 1,454 primes, and the answers for k = 1 and k = 3 match the published lists. Every answer was proven. | 0.6 seconds |
 | Prime counts up to 10^k for k from 0 to 14 and the 10^k-th prime for k from 0 to 12, against published values, and 100 ranges of 100,000 numbers spread over the 64-bit range against `is_prime` | `counts` | No problem found. The ranges held 468,476 primes. | 18 seconds |
 | `factor_range` against a smallest-factor sieve for every integer up to 10,000,000, and against `factor` on 40 ranges of 20,000 integers, the first ending at 2^64 - 1. Every factorization is confirmed by multiplying it out and by the bounded-base test, which the factoring code does not use. Measured on 2026-11-30. | `factor` | No mismatch in 10,800,000 integers. | 3.3 seconds |
+| `BigInteger` products, quotients, and remainders on 20,000 pseudo-random pairs of up to 4,096 and 2,048 bits, against arithmetic written separately from the library. Then `factor` for a `BigInteger` on 200 numbers built from one to three primes of 20 to 60 bits, each squared at random, and on most inputs a prime of 80 to 200 bits. Each built prime is confirmed with an independent Miller-Rabin test to bases 2, 3, and 5, which checks it only in part, and every quotient is confirmed by an independent product. Measured on 2026-11-30 with 4 threads. | `big-factor` | No mismatch in 20,200 cases. The search left 2 inputs with a composite part that was correct but not split, which the check allows, because the search finds factors with high odds rather than certainty. | About 7 seconds |
 | Every base-2 pseudoprime below 2^64 | `pseudoprimes --file` | All 118,968,378 numbers are reported composite. 31,894,014 of them are strong pseudoprimes, which matches the published count. | 44 seconds |
 
 #### Pseudoprime list check
@@ -245,7 +258,8 @@ is faster for primes. The IFMA instructions make the other prime rows of the
 GCC 13 column 5 to 6.4 times as fast. Without them, on the same computer, a
 128-bit prime took 3.4 ms, a 256-bit prime 33 ms, and a 512-bit prime 0.50 s.
 The benchmark also times 1,024-bit proofs, the same proofs
-with several threads, and larger Mersenne and Proth primes. The
+with several threads, larger Mersenne and Proth primes, and the arithmetic and
+factoring of large numbers. The
 [benchmarks page](benchmarks.md) lists those times, and the
 [usage page](usage.md) lists the times for 384 to 2,048 bits.
 
@@ -299,6 +313,12 @@ With a larger prime table whose limit is 2^32, measured with GCC 13.3 on
   below 2^64. The library relies on both as published.
 - The fallback that `factor` uses when the rho method fails has never been needed
   by a real input. The tests reach it only by turning the rho method off.
+- For primes above 2^34, the tests check that the factor-finding methods find
+  the primes built for them, and that every factor returned divides n. They do
+  not check that a method finds every prime that its bounds allow.
+- The search in `factor` for large numbers finds factors with high odds, not
+  certainty, so a composite part that it does not split is not a defect. The
+  `big-factor` check counts such parts instead of failing.
 - The proven bounds from `prime_count_bounds` and `nth_prime_bounds` rest on an
   estimate of the floating-point error, widened tenfold, and not on interval
   arithmetic. The tests confirm them against published values only.

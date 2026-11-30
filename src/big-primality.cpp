@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-primality.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: Is prime, next prime, and previous prime for numbers of up to
          131,072 bits. Numbers of 2^64 and above are proven prime with the
          tests for Mersenne and Proth numbers when they have one of those
@@ -537,6 +537,11 @@ bool passes_bounded_base_test(const std::vector<Word>& n, unsigned thread_count,
     return setup.passes_odd_prime_bases(bound, thread_count, chunk_size);
 }
 
+bool passes_strong_test_to_base_2(const std::vector<Word>& n) {
+    MillerRabinSetup setup(n);
+    return setup.passes_base_2();
+}
+
 namespace {
 
 /// Checks a thread count from a caller and returns the number of threads to
@@ -564,7 +569,8 @@ unsigned threads_to_use(unsigned thread_count) {
 // ### Searches ###
 
 constexpr std::size_t maximum_words = maximum_big_integer_bits / 64;
-static_assert(maximum_big_integer_bits == 131072, "update the bit count in throw_next_prime_too_large");
+static_assert(maximum_big_integer_bits == 131072,
+              "update the bit count in throw_next_prime_too_large and check_input_size");
 static_assert(bounded_base_limit_for_bit_length(maximum_big_integer_bits) < odd_prime_generator_limit,
               "the odd prime generator must reach the largest base of the bounded-base test");
 
@@ -608,6 +614,17 @@ Words subtract_small(const Words& value, Word amount) {
 [[noreturn]] void throw_next_prime_too_large() {
     throw std::length_error("The next prime has more than 131,072 bits, which is more than the library supports. "
                             "Use a smaller number.");
+}
+
+/// Refuses an input with more bits than the primality functions accept. A
+/// BigInteger can hold more, for arithmetic, but the bounded-base test needs
+/// every prime base up to ln(n)^2, and the odd prime generator lists bases
+/// only up to the bound for maximum_big_integer_bits.
+void check_input_size(const BigInteger& n) {
+    if (n.bit_length() > maximum_big_integer_bits) {
+        throw std::length_error("The number has more than 131,072 bits, which is the largest size that the prime "
+                                "tests and prime searches accept. Use a number of at most 131,072 bits.");
+    }
 }
 
 /// Searches odd candidates first, first + 2, first + 4, ... (upward) or first,
@@ -703,6 +720,7 @@ const Words& words_of(const BigInteger& n) noexcept {
 
 bool is_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
     const unsigned threads = detail::threads_to_use(thread_count);
+    detail::check_input_size(n);
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         return is_prime(*small, mode);
     }
@@ -729,6 +747,7 @@ bool is_prime(const BigInteger& n) {
 
 bool is_prime_bounded_base(const BigInteger& n, unsigned thread_count) {
     const unsigned threads = detail::threads_to_use(thread_count);
+    detail::check_input_size(n);
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         return is_prime_bounded_base(*small);
     }
@@ -745,6 +764,7 @@ bool is_prime_bounded_base(const BigInteger& n) {
 
 BigInteger next_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
     const unsigned threads = detail::threads_to_use(thread_count);
+    detail::check_input_size(n);
     detail::Words first;
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         if (const std::optional<std::uint64_t> found = next_prime(*small, mode)) {
@@ -777,6 +797,7 @@ BigInteger next_prime(const BigInteger& n) {
 
 std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
     const unsigned threads = detail::threads_to_use(thread_count);
+    detail::check_input_size(n);
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
         const std::optional<std::uint64_t> found = previous_prime(*small, mode);
         return found ? std::optional<BigInteger>(BigInteger(*found)) : std::nullopt;

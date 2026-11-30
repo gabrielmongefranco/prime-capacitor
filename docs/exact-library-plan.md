@@ -146,12 +146,15 @@ evidence, which is why this plan uses it as a second check.
 
 #### Big integers
 
-The C++ library handles large numbers of up to 131,072 bits. An earlier
-release stopped at 4,096 bits.
+The C++ library handles large numbers of up to 131,072 bits for these three
+questions. An earlier release stopped at 4,096 bits. The `BigInteger` class
+itself now holds up to 2,097,152 bits, for the arithmetic and factoring that
+the [implementation plan](implementation-plan.md) adds.
 
 - Python and JavaScript have big integers built in. C++ does not, so the core
-  has its own small implementation in `src/big-integer.cpp` and
-  `src/big-arithmetic.hpp`. Open decision 4 explains the choice.
+  has its own implementation in `src/big-integer.cpp`,
+  `src/big-number-arithmetic.cpp`, and `src/big-arithmetic.hpp`. Open
+  decision 4 explains the choice.
 - Numbers below 2^64 that arrive as large numbers use the 64-bit code.
 - "Is prime" runs trial division, then the exact tests for Mersenne numbers
   (the Lucas-Lehmer test) and Proth numbers (Proth's theorem), and then the

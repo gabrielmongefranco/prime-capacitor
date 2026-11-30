@@ -106,8 +106,9 @@ pc_prime_factor to_c_factor(const prime_capacitor::PrimeFactor& factor) noexcept
 /// Reads the input of a function for large numbers, or returns the status
 /// that explains why it cannot be read.
 pc_status read_decimal(const char* text, std::size_t text_length, std::size_t maximum_bits,
-                       prime_capacitor::BigInteger& value) noexcept {
-    if (text == nullptr || maximum_bits == 0 || maximum_bits > PC_BIG_INTEGER_MAX_BITS) {
+                       prime_capacitor::BigInteger& value,
+                       std::size_t largest_maximum_bits = PC_BIG_INTEGER_MAX_BITS) noexcept {
+    if (text == nullptr || maximum_bits == 0 || maximum_bits > largest_maximum_bits) {
         return PC_INVALID_ARGUMENT;
     }
     try {
@@ -389,6 +390,47 @@ pc_status pc_factor_range_u64(uint64_t first, uint64_t last, pc_factor_visitor v
             }
             return visit(n, converted, found.size(), user_data) == 0;
         });
+        return PC_OK;
+    });
+}
+
+void pc_factor_options_default(pc_factor_options* options) {
+    if (options == nullptr) {
+        return;
+    }
+    const prime_capacitor::FactorOptions defaults;
+    options->trial_division_bound = defaults.trial_division_bound;
+    options->search_digits = defaults.search_digits;
+    options->maximum_proof_bits = static_cast<uint32_t>(defaults.maximum_proof_bits);
+    options->thread_count = defaults.thread_count;
+}
+
+pc_status pc_factor_decimal(const char* text, size_t text_length, size_t maximum_bits,
+                            const pc_factor_options* options, pc_factor_part_visitor visit, void* user_data) {
+    if (visit == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    prime_capacitor::BigInteger input;
+    const pc_status read_status = read_decimal(text, text_length, maximum_bits, input, PC_BIG_INTEGER_CAPACITY_BITS);
+    if (read_status != PC_OK) {
+        return read_status;
+    }
+    prime_capacitor::FactorOptions converted;
+    if (options != nullptr) {
+        converted.trial_division_bound = options->trial_division_bound;
+        converted.search_digits = options->search_digits;
+        converted.maximum_proof_bits = options->maximum_proof_bits;
+        converted.thread_count = options->thread_count;
+    }
+    return run_call([&] {
+        const std::vector<prime_capacitor::FactorPart> parts = prime_capacitor::factor(input, converted);
+        for (const prime_capacitor::FactorPart& part : parts) {
+            const std::string digits = part.value.to_decimal();
+            if (visit(digits.c_str(), digits.size(), static_cast<uint32_t>(part.exponent),
+                      static_cast<pc_part_status>(part.status), user_data) != 0) {
+                break;
+            }
+        }
         return PC_OK;
     });
 }

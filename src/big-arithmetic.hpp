@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-arithmetic.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: Arithmetic on numbers stored as arrays of 64-bit words, lowest word
          first: carries, comparison, small remainders, full squares, and
          Montgomery multiplication modulo a large odd number. On x86-64
@@ -388,7 +388,18 @@ class BigMontgomery {
 public:
     /// Prepares the constants for n, given as k words with a nonzero top word.
     /// n must be odd and at least 3.
-    BigMontgomery(const Word* modulus, std::size_t word_count)
+    ///
+    /// R mod n is found by doubling 1 a total of 64 * k times, which takes time
+    /// that grows with k^2. That is small next to a primality test, which does
+    /// thousands of multiplications, but not next to a short power. A caller
+    /// that needs only a few multiplications finds R mod n with one division
+    /// and passes it to the constructor below.
+    BigMontgomery(const Word* modulus, std::size_t word_count) : BigMontgomery(modulus, word_count, nullptr) {}
+
+    /// Prepares the constants for n as the constructor above does, but takes
+    /// R mod n from the k words at radix_remainder instead of finding it.
+    /// When radix_remainder is null, R mod n is found by doubling.
+    BigMontgomery(const Word* modulus, std::size_t word_count, const Word* radix_remainder)
         : modulus_(modulus, modulus + word_count),
           negative_inverse_(0 - inverse_modulo_2_to_64(modulus[0])),
           scratch_(2 * word_count + 2, 0),
@@ -396,10 +407,13 @@ public:
           one_(word_count, 0),
           minus_one_(word_count, 0) {
         use_adx_ = row_kernel_available();
-        // R mod n, found by doubling 1 a total of 64 * k times.
-        one_[0] = 1;
-        for (std::size_t step = 0; step < 64 * word_count; ++step) {
-            double_value(one_.data());
+        if (radix_remainder != nullptr) {
+            one_.assign(radix_remainder, radix_remainder + word_count);
+        } else {
+            one_[0] = 1;
+            for (std::size_t step = 0; step < 64 * word_count; ++step) {
+                double_value(one_.data());
+            }
         }
         minus_one_ = modulus_;
         subtract_words(minus_one_.data(), one_.data(), word_count);

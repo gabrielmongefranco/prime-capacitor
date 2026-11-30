@@ -786,6 +786,94 @@ static int count_range_visits(uint64_t n, const pc_prime_factor *factors, size_t
     return state->stop_after != 0 && state->visited >= state->stop_after;
 }
 
+/*
+ * Collects the parts of a large factorization as text such as
+ * "3^5 193707721^1", with c after a composite part and u after an unknown one.
+ */
+struct part_visit_state {
+    char text[512];
+    size_t parts;
+    size_t stop_after;
+    bool lengths_match;
+    bool statuses_prime;
+};
+
+static int collect_parts(const char *digits, size_t digit_count, uint32_t exponent, pc_part_status status,
+                         void *user_data) {
+    struct part_visit_state *state = (struct part_visit_state *)user_data;
+    size_t used = strlen(state->text);
+    ++state->parts;
+    state->lengths_match = state->lengths_match && strlen(digits) == digit_count;
+    state->statuses_prime = state->statuses_prime && status == PC_PART_PRIME;
+    snprintf(state->text + used, sizeof state->text - used, "%s%s^%" PRIu32 "%s", used == 0 ? "" : " ", digits,
+             exponent, status == PC_PART_COMPOSITE ? "c" : (status == PC_PART_UNKNOWN ? "u" : ""));
+    return state->stop_after != 0 && state->parts >= state->stop_after;
+}
+
+static void reset_parts(struct part_visit_state *state, size_t stop_after) {
+    memset(state, 0, sizeof *state);
+    state->stop_after = stop_after;
+    state->lengths_match = true;
+    state->statuses_prime = true;
+}
+
+static void test_large_factoring(void) {
+    /* 3^5 * (2^67 - 1) */
+    static const char input[] = "35860470479291368341261";
+    struct part_visit_state state;
+    pc_factor_options options;
+
+    pc_factor_options_default(NULL);
+    pc_factor_options_default(&options);
+    CHECK_EQUAL(options.trial_division_bound, PC_DEFAULT_TRIAL_DIVISION_BOUND);
+    CHECK_EQUAL(options.search_digits, PC_DEFAULT_SEARCH_DIGITS);
+    CHECK_EQUAL(options.maximum_proof_bits, PC_DEFAULT_MAXIMUM_PROOF_BITS);
+    CHECK_EQUAL(options.thread_count, 1);
+
+    reset_parts(&state, 0);
+    CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 128, NULL, collect_parts, &state), PC_OK);
+    CHECK_TEXT(state.text, "3^5 193707721^1 761838257287^1");
+    CHECK(state.lengths_match);
+    CHECK(state.statuses_prime);
+
+    reset_parts(&state, 1);
+    CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 128, &options, collect_parts, &state), PC_OK);
+    CHECK_TEXT(state.text, "3^5");
+
+    /* With the search off, 2^67 - 1 stays whole and is reported composite. */
+    options.search_digits = 0;
+    reset_parts(&state, 0);
+    CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 128, &options, collect_parts, &state), PC_OK);
+    CHECK_TEXT(state.text, "3^5 147573952589676412927^1c");
+    CHECK(!state.statuses_prime);
+
+    /* 2^127 - 1 is prime, but above a proof size of 64 bits it is unknown. */
+    pc_factor_options_default(&options);
+    options.maximum_proof_bits = 64;
+    reset_parts(&state, 0);
+    CHECK_EQUAL(pc_factor_decimal("170141183460469231731687303715884105727", 39, 128, &options, collect_parts, &state),
+                PC_OK);
+    CHECK_TEXT(state.text, "170141183460469231731687303715884105727^1u");
+
+    reset_parts(&state, 0);
+    CHECK_EQUAL(pc_factor_decimal("1", 1, 8, NULL, collect_parts, &state), PC_OK);
+    CHECK_EQUAL(state.parts, 0);
+    CHECK_EQUAL(pc_factor_decimal("0", 1, 8, NULL, collect_parts, &state), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 128, NULL, NULL, &state), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_factor_decimal(NULL, 0, 128, NULL, collect_parts, &state), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_factor_decimal("12x", 3, 128, NULL, collect_parts, &state), PC_INVALID_NUMBER);
+    CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 64, NULL, collect_parts, &state), PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(pc_factor_decimal(input, strlen(input), PC_BIG_INTEGER_CAPACITY_BITS + 1, NULL, collect_parts,
+                                  &state),
+                PC_INVALID_ARGUMENT);
+    pc_factor_options_default(&options);
+    options.trial_division_bound = PC_MAXIMUM_TRIAL_DIVISION_BOUND + 1;
+    CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 128, &options, collect_parts, &state), PC_INVALID_ARGUMENT);
+    pc_factor_options_default(&options);
+    options.search_digits = PC_MAXIMUM_SEARCH_DIGITS + 1;
+    CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 128, &options, collect_parts, &state), PC_INVALID_ARGUMENT);
+}
+
 static void test_factoring(void) {
     pc_prime_factor factors[PC_MAX_PRIME_FACTORS_U64];
     size_t count = 99;
@@ -920,6 +1008,7 @@ int main(void) {
     test_decimal_largest_numbers();
     test_decimal_threads();
     test_factoring();
+    test_large_factoring();
     test_modular_helpers();
 
     if (failure_count != 0) {

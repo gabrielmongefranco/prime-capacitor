@@ -82,8 +82,18 @@ messages, help, and documentation. For example, "participant", not "subject" or
 - **fixed-base test:** the Miller-Rabin test with seven fixed bases, for inputs below 2^64.
 - **bounded-base test:** the Miller-Rabin test with every prime base up to `ln(n)^2`
   (up to `2 * ln(n)^2` for n below 3,000), for inputs of any size.
-- **large number:** an integer of 2^64 or more, up to 131,072 bits, held in the
-  `BigInteger` class. Not "bignum" or "big int" in prose.
+- **large number:** an integer of 2^64 or more, held in the `BigInteger` class.
+  Not "bignum" or "big int" in prose.
+- **capacity:** the largest size a `BigInteger` can hold, 2,097,152 bits (2^21).
+  Arithmetic and factoring work up to it. "Is prime", next prime, and previous
+  prime accept up to 131,072 bits, which is a separate, smaller limit.
+- **bounded factoring:** finding every prime factor up to a bound with
+  `factor_with_bound` or `SmallPrimeProducts`. What is left is the cofactor.
+- **part:** one entry in the answer of `factor` for a large number: a value, its
+  exponent, and its status, which is prime, composite, or unknown. Only prime
+  and composite are proven.
+- **factor search:** the p - 1, p + 1, and elliptic curve methods that `factor` runs
+  on a composite part. It finds factors with high odds, not certainty.
 - **Mersenne number:** a number 2^p - 1. The library proves it prime or composite
   with the Lucas-Lehmer test.
 - **Proth number:** a number k * 2^m + 1 with k odd and k < 2^m. The library proves

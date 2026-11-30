@@ -72,15 +72,15 @@ endif()
 # PRIME_CAPACITOR_LONG_TESTS adds a longer run to the long tier. It runs every
 # check that needs no download, with larger limits: the counts check covers
 # pi(10^k) up to 10^12, the 10^k-th prime up to 10^10, and 8 ranges of 100,000
-# integers, the first of them at the top of the 64-bit range. The factor check
-# runs with its default sizes. It takes about 16 seconds in a Release build on
-# four processors, and the counts check can
-# use up to about 1.6 GB of memory. The full checks, with the default limits,
+# integers, the first of them at the top of the 64-bit range. The factor and
+# big-factor checks run with their default sizes. It takes about 23 seconds in
+# a Release build on four processors, and the counts check can use up to about
+# 1.6 GB of memory. The full checks, with the default limits,
 # take minutes and are run by hand.
 if(CMAKE_TESTING_ENABLED AND PRIME_CAPACITOR_LONG_TESTS)
     add_test(NAME prime-capacitor-verify-long
         COMMAND prime-capacitor-verify gaps random bounded exhaustive big-small big-random mersenne proth counts
-            factor --limit 100000000 --count 200000 --bits 256 --maximum-exponent 2281 --maximum-proth-exponent 400
+            factor big-factor --limit 100000000 --count 200000 --bits 256 --maximum-exponent 2281 --maximum-proth-exponent 400
             --maximum-power 12 --ranges 8)
     set_tests_properties(prime-capacitor-verify-long PROPERTIES TIMEOUT 3600 LABELS "verify;long")
 endif()
