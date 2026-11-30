@@ -406,8 +406,7 @@ void check_several_threads() {
     for (unsigned index = 0; index < thread_count; ++index) {
         const std::uint64_t first = start + index * numbers_per_thread;
         CHECK_EQUAL_AT(first, results[index].size(), std::size_t{2 * numbers_per_thread});
-        for (std::uint64_t offset = 0; offset < numbers_per_thread && 2 * offset + 1 < results[index].size();
-             ++offset) {
+        for (std::size_t offset = 0; offset < numbers_per_thread && 2 * offset + 1 < results[index].size(); ++offset) {
             const Factors expected = factor(first + offset);
             check_same_factors(first + offset, results[index][2 * offset], expected, "factor_range on a thread");
             check_same_factors(first + offset, results[index][2 * offset + 1], expected, "factor on a thread");
