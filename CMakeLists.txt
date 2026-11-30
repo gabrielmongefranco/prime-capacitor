@@ -119,6 +119,7 @@ endif()
 ### Library ###
 
 add_library(prime-capacitor
+    src/big-factor.cpp
     src/big-integer.cpp
     src/big-number-arithmetic.cpp
     src/big-primality.cpp

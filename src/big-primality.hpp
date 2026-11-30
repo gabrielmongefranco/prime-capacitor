@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-primality.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-11-30
 Summary: Internal interface of the bounded-base test for large numbers, so
          that the tests can run it with a small number of bases at a time.
 Notes: See README file for documentation and full license information.
@@ -51,6 +51,13 @@ inline constexpr std::size_t bounded_base_chunk_size = std::size_t{1} << 16;
 /// std::invalid_argument when chunk_size is 0.
 bool passes_bounded_base_test(const std::vector<Word>& n, unsigned thread_count,
                               std::size_t chunk_size = bounded_base_chunk_size);
+
+/// The strong probable-prime test of n to base 2 alone, the first step of
+/// the bounded-base test. n must be odd and at least 3, given as words with a
+/// nonzero top word. A false answer proves n composite; a true answer leaves
+/// n very likely prime but not proven. It takes one modular squaring of n
+/// per bit of n, so its time grows with the cube of the length of n.
+bool passes_strong_test_to_base_2(const std::vector<Word>& n);
 
 } // namespace prime_capacitor::detail
 

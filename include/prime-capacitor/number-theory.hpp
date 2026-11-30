@@ -4,7 +4,8 @@ number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
 Last Modified: 2026-11-30
-Summary: C++17 interface for factoring 64-bit integers and for exact helpers
+Summary: C++17 interface for factoring 64-bit integers, for removing the
+         small prime factors of large integers, and for exact helpers
          modulo a prime: square and k-th roots, primitive roots, sums of
          squares, primes in a progression, and proven prime count bounds.
 Notes: See README file for documentation and full license information.
@@ -31,10 +32,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
 
+#include "big-integer.hpp"
 #include "prime-capacitor.h"
 
 namespace prime_capacitor {
@@ -100,6 +103,145 @@ PRIME_CAPACITOR_API void factor_range(std::uint64_t first, std::uint64_t last, c
 /// number with two different prime factors. Never throws. Safe to use from
 /// several threads at once.
 PRIME_CAPACITOR_API std::optional<PrimeFactor> prime_power(std::uint64_t n) noexcept;
+
+// ### Small Prime Factors Of Large Numbers ###
+
+/// The largest bound that factor_with_bound and SmallPrimeProducts accept:
+/// 2^24, which is 16,777,216. There are 1,077,871 primes up to it.
+inline constexpr std::uint64_t maximum_factor_bound = std::uint64_t{1} << 24;
+
+/// The largest cofactor, in bits, that factor_with_bound and
+/// SmallPrimeProducts give the strong probable-prime test to base 2: 8,192.
+///
+/// The test takes one modular squaring per bit of the cofactor, so its time
+/// grows with the cube of the cofactor's length, while the time to find the
+/// small primes grows much more slowly. On one core of a 2026 Intel Xeon
+/// processor the test took about 0.1 seconds at 8,192 bits, 0.7 seconds at
+/// 16,384 bits, and 6 seconds at 32,768 bits, against a few milliseconds to
+/// find the primes up to 2^16 at those sizes. A larger cofactor is returned
+/// untested, as CofactorKind::unknown.
+inline constexpr std::size_t maximum_tested_cofactor_bits = 8192;
+
+/// What is known about the cofactor of a BoundedFactorization: the part of n
+/// that has no prime factor up to the bound.
+enum class CofactorKind {
+    /// The cofactor is 1, so the factors are the whole factorization of n.
+    one,
+    /// The cofactor is above 1 and proven prime. A cofactor below
+    /// (bound + 1)^2 has no room for two primes above the bound, so it is
+    /// prime. With bounds up to maximum_factor_bound such a cofactor is below
+    /// 2^64 and is factored completely instead, so the functions below
+    /// return one in that case.
+    prime,
+    /// The cofactor is proven composite: it failed the strong probable-prime
+    /// test to base 2. Its prime factors are all above the bound.
+    composite,
+    /// The cofactor is at least 2^64 and either passed the strong
+    /// probable-prime test to base 2, so it is very likely prime but not
+    /// proven, or has more than maximum_tested_cofactor_bits bits and was not
+    /// tested. Pass it to is_prime for an exact answer.
+    unknown
+};
+
+/// The result of factoring with a bound: the prime factors up to the bound
+/// and what is left.
+///
+/// n equals the product of each prime raised to its exponent, times the
+/// cofactor. The factors are in ascending order. Every prime up to the bound
+/// that divides n is in factors, and the cofactor has no prime factor up to
+/// the bound. When the cofactor would be below 2^64, it is factored
+/// completely with factor(), so factors can also hold primes above the
+/// bound, the cofactor is 1, and the kind is CofactorKind::one.
+struct BoundedFactorization {
+    std::vector<PrimeFactor> factors;
+    BigInteger cofactor;
+    CofactorKind cofactor_kind = CofactorKind::one;
+};
+
+/// Factor with a bound. Finds every prime up to bound that divides n, with
+/// its exponent, and returns them with the cofactor left over. For example,
+/// with bound 1,000, 2^64 * 3 * 1,000,003 * 1,000,033 * (2^61 - 1) gives the
+/// factors {2, 64} and {3, 1} and the cofactor 1,000,003 * 1,000,033 *
+/// (2^61 - 1), which failed the strong probable-prime test, so its kind is
+/// CofactorKind::composite. The answer is exact.
+///
+/// bound must be from 2 to maximum_factor_bound, and n at least 1. An n below
+/// 2^64 is factored completely with factor(), whatever the bound.
+///
+/// For n of at most 6,080 bits (fewer than 96 words of 64 bits) the primes
+/// are tried one at a time, each with about one multiplication per word of
+/// n. Larger n build a SmallPrimeProducts for the bound and use it once; keep
+/// a SmallPrimeProducts instead when factoring many numbers with one bound.
+/// Near 96 words the two methods took about the same time for most bounds
+/// measured; with some bounds, such as 2^16, the tree was faster from 48
+/// words on, by less than a millisecond.
+///
+/// A cofactor of 2^64 or more and up to maximum_tested_cofactor_bits bits is
+/// given the strong probable-prime test to base 2, which for such sizes
+/// usually takes longer than finding the primes: about 0.1 seconds at 8,192
+/// bits on the processor described at maximum_tested_cofactor_bits. A larger
+/// cofactor is not tested. Before returning, the library checks that the
+/// factors and the cofactor multiply back to n.
+///
+/// Throws std::invalid_argument when n is 0 or bound is outside its range,
+/// std::bad_alloc when memory runs out, and InternalError only if the
+/// library detects a defect in itself. Safe to use from several threads at
+/// once. It does not run in constant time.
+PRIME_CAPACITOR_API BoundedFactorization factor_with_bound(const BigInteger& n, std::uint64_t bound);
+
+namespace detail {
+class PrimeProductTree;
+} // namespace detail
+
+/// The primes up to a bound and a tree of their products, kept to find the
+/// small prime factors of many large numbers quickly.
+///
+/// The bottom of the tree holds the primes, packed several to a 64-bit word,
+/// and each node above holds the product of the two nodes below it, up to
+/// nodes of about 4,096 words. factor takes the greatest common divisor of
+/// the odd part of n and the product of every prime, found modulo n from the
+/// top nodes, which holds each prime up to the bound that divides n. It then
+/// walks down the tree to find those primes, and divides each one out.
+///
+/// The tree takes memory and time to build, both growing with the bound. On
+/// one core of a 2026 Intel Xeon processor, the bound 2^20 takes about 0.015
+/// seconds and 4 MB, and the largest bound, 2^24, about 0.2 seconds and
+/// 65 MB. With the bound 2^24, finding the primes takes about 5
+/// milliseconds for a random number of 1,024 bits and about 0.6 seconds for
+/// one of 131,072 bits, against about 0.05 and 5 seconds for trying each
+/// prime in turn. The strong probable-prime test of the cofactor adds to
+/// that, as described at maximum_tested_cofactor_bits.
+/// A number made of thousands of distinct primes near the bound takes
+/// longer, about 2 seconds at 128,000 bits, because the tree is searched
+/// along thousands of paths.
+///
+/// Copies share one tree, which never changes, so a copy is cheap and every
+/// copy can be used by several threads at once.
+class SmallPrimeProducts {
+public:
+    /// Builds the tree for the primes from 2 to bound. Throws
+    /// std::invalid_argument when bound is below 2 or above
+    /// maximum_factor_bound, and std::bad_alloc when memory runs out.
+    PRIME_CAPACITOR_API explicit SmallPrimeProducts(std::uint64_t bound);
+
+    /// Copies share the tree. These declarations also make a move copy, so
+    /// an object that was moved from keeps its tree and still works.
+    SmallPrimeProducts(const SmallPrimeProducts&) = default;
+    SmallPrimeProducts& operator=(const SmallPrimeProducts&) = default;
+    ~SmallPrimeProducts() = default;
+
+    /// The bound given to the constructor.
+    PRIME_CAPACITOR_API std::uint64_t bound() const noexcept;
+
+    /// Factor with this bound: the same answer as factor_with_bound(n,
+    /// bound()). Throws std::invalid_argument when n is 0, std::bad_alloc
+    /// when memory runs out, and InternalError only if the library detects a
+    /// defect in itself. Safe to use from several threads at once.
+    PRIME_CAPACITOR_API BoundedFactorization factor(const BigInteger& n) const;
+
+private:
+    std::shared_ptr<const detail::PrimeProductTree> tree_;
+};
 
 // ### Helpers Modulo A Prime ###
 //

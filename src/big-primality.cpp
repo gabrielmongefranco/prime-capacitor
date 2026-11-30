@@ -537,6 +537,11 @@ bool passes_bounded_base_test(const std::vector<Word>& n, unsigned thread_count,
     return setup.passes_odd_prime_bases(bound, thread_count, chunk_size);
 }
 
+bool passes_strong_test_to_base_2(const std::vector<Word>& n) {
+    MillerRabinSetup setup(n);
+    return setup.passes_base_2();
+}
+
 namespace {
 
 /// Checks a thread count from a caller and returns the number of threads to
