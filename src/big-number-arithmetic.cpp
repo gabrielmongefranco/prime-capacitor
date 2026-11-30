@@ -146,6 +146,84 @@ std::size_t bit_length_of(const Words& a) noexcept {
     return bit_length_of_words(a.data(), a.size());
 }
 
+/// The number of zero bits below the lowest set bit of a nonzero a.
+std::size_t trailing_zero_bits(const Words& a) noexcept {
+    std::size_t index = 0;
+    while (a[index] == 0) {
+        ++index;
+    }
+    std::size_t bits = 64 * index;
+    for (Word word = a[index]; (word & 1u) == 0; word >>= 1) {
+        ++bits;
+    }
+    return bits;
+}
+
+bool is_one(const Words& a) noexcept {
+    return significant_length(a) == 1 && a[0] == 1;
+}
+
+/// floor(a / 2^(64 * count)): a without its lowest count words, normalized.
+Words high_words(const Words& a, std::size_t count) {
+    const std::size_t length = significant_length(a);
+    if (count >= length) {
+        return Words();
+    }
+    return Words(a.begin() + static_cast<std::ptrdiff_t>(count), a.begin() + static_cast<std::ptrdiff_t>(length));
+}
+
+/// a mod 2^(64 * count): the lowest count words of a, normalized.
+Words low_words(const Words& a, std::size_t count) {
+    Words result(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(std::min(count, a.size())));
+    normalize(result);
+    return result;
+}
+
+/// a * 2^(64 * count), for a normalized a.
+Words shift_words_left(const Words& a, std::size_t count) {
+    if (a.empty()) {
+        return Words();
+    }
+    Words result(count + a.size(), 0);
+    std::copy(a.begin(), a.end(), result.begin() + static_cast<std::ptrdiff_t>(count));
+    return result;
+}
+
+/// Cuts value to its low bits in place: value = value mod 2^bits, normalized.
+void truncate_in_place(Words& value, std::size_t bits) noexcept {
+    const std::size_t word_count = (bits + 63) / 64;
+    if (value.size() > word_count) {
+        value.resize(word_count);
+    }
+    const unsigned top_bits = static_cast<unsigned>(bits % 64);
+    if (top_bits != 0 && value.size() == word_count) {
+        value.back() &= (Word{1} << top_bits) - 1;
+    }
+    normalize(value);
+}
+
+/// (2^bits - value) mod 2^bits, for a value below 2^bits, in place.
+void negate_modulo_power_of_two(Words& value, std::size_t bits) {
+    normalize(value);
+    if (value.empty()) {
+        return;
+    }
+    // Two's complement over the words that hold bits bits: invert, add 1,
+    // then cut to bits bits. value is not zero, so adding 1 never carries
+    // out of the top word.
+    value.resize((bits + 63) / 64, 0);
+    Word carry = 1;
+    for (Word& word : value) {
+        word = add_with_carry(~word, 0, carry);
+    }
+    truncate_in_place(value, bits);
+}
+
+[[noreturn]] void report_failed_self_check() {
+    throw InternalError("Prime Capacitor computed a result that failed its own check. This is a defect in the "
+                        "library. Please report it.");
+}
+
 // ### Division of Two Words by One ###
 
 /// The quotient of (high * 2^64 + low) / divisor, with the remainder in
@@ -401,22 +479,123 @@ Word magnitude(std::int64_t value) noexcept {
     return value < 0 ? Word{0} - static_cast<Word>(value) : static_cast<Word>(value);
 }
 
-/// first * x + second * y, where exactly one of first and second may be
-/// negative and the true result is not negative. Throws InternalError when
-/// the result would be negative, which would mean a defect in the caller.
-Words signed_combination(std::int64_t first, const Words& x, std::int64_t second, const Words& y) {
-    const Words first_part = multiply_by_word(x, magnitude(first));
-    const Words second_part = multiply_by_word(y, magnitude(second));
-    if (first >= 0 && second >= 0) {
-        return add(first_part, second_part);
+[[noreturn]] void report_negative_lehmer_value() {
+    throw InternalError("Prime Capacitor computed a negative remainder in Lehmer's greatest common divisor method. "
+                        "This is a defect in the library. Please report it.");
+}
+
+/// One row (first, second) of a Lehmer matrix, set up for the pass that
+/// computes first * x + second * y. A row never has two negative entries,
+/// so the result is either |first| x + |second| y or the difference of the
+/// two terms, larger minus smaller.
+struct LehmerRow {
+    Word x_multiplier;
+    Word y_multiplier;
+    bool subtracts;      // True when the entries have opposite signs.
+    bool y_term_is_kept; // True when the y term is the one kept, so x is subtracted.
+};
+
+LehmerRow lehmer_row(std::int64_t first, std::int64_t second) {
+    if (first < 0 && second < 0) {
+        report_negative_lehmer_value();
     }
-    const Words& positive = first >= 0 ? first_part : second_part;
-    const Words& negative = first >= 0 ? second_part : first_part;
-    if (compare(positive, negative) < 0) {
-        throw InternalError("Prime Capacitor computed a negative remainder in Lehmer's greatest common divisor method. "
-                            "This is a defect in the library. Please report it.");
+    return LehmerRow{magnitude(first), magnitude(second), first < 0 || second < 0, first < 0};
+}
+
+/// One word of a row's result: x_term and y_term are the words of
+/// |first| x and |second| y, and chain carries the carry or borrow.
+template <bool subtracts>
+Word combine_row_word(Word x_term, Word y_term, bool y_term_is_kept, Word& chain) noexcept {
+    if constexpr (subtracts) {
+        const Word kept = y_term_is_kept ? y_term : x_term;
+        const Word taken = y_term_is_kept ? x_term : y_term;
+        return subtract_with_borrow(kept, taken, chain);
+    } else {
+        static_cast<void>(y_term_is_kept);
+        return add_with_carry(x_term, y_term, chain);
     }
-    return subtract(positive, negative);
+}
+
+/// True when the words above a row's result cancel: the multiplier carries
+/// left over and the final carry or borrow add up to zero, so the true result
+/// fits in the words written and is not negative.
+template <bool subtracts>
+bool row_top_cancels(Word x_carry, Word y_carry, bool y_term_is_kept, Word chain) noexcept {
+    if constexpr (subtracts) {
+        const Word kept = y_term_is_kept ? y_carry : x_carry;
+        const Word taken = y_term_is_kept ? x_carry : y_carry;
+        // The multiplier carries are below 2^61, so taken + chain cannot wrap.
+        return kept == taken + chain;
+    } else {
+        static_cast<void>(y_term_is_kept);
+        return x_carry == 0 && y_carry == 0 && chain == 0;
+    }
+}
+
+/// Replaces x and y, both of count words, with row_one(x, y) and
+/// row_two(x, y) in one pass. Word i of both old numbers is read before word
+/// i of the new numbers is written, so no other memory is needed. Throws
+/// InternalError when a result would be negative or would not fit in count
+/// words, which would mean a defect in the caller.
+template <bool first_subtracts, bool second_subtracts>
+void apply_lehmer_rows(Word* x, Word* y, std::size_t count, const LehmerRow& row_one, const LehmerRow& row_two) {
+    Word carry_one_x = 0;
+    Word carry_one_y = 0;
+    Word carry_two_x = 0;
+    Word carry_two_y = 0;
+    Word chain_one = 0;
+    Word chain_two = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const Word x_word = x[i];
+        const Word y_word = y[i];
+        const Word one_x = multiply_add(x_word, row_one.x_multiplier, carry_one_x, 0, carry_one_x);
+        const Word one_y = multiply_add(y_word, row_one.y_multiplier, carry_one_y, 0, carry_one_y);
+        const Word two_x = multiply_add(x_word, row_two.x_multiplier, carry_two_x, 0, carry_two_x);
+        const Word two_y = multiply_add(y_word, row_two.y_multiplier, carry_two_y, 0, carry_two_y);
+        x[i] = combine_row_word<first_subtracts>(one_x, one_y, row_one.y_term_is_kept, chain_one);
+        y[i] = combine_row_word<second_subtracts>(two_x, two_y, row_two.y_term_is_kept, chain_two);
+    }
+    if (!row_top_cancels<first_subtracts>(carry_one_x, carry_one_y, row_one.y_term_is_kept, chain_one) ||
+        !row_top_cancels<second_subtracts>(carry_two_x, carry_two_y, row_two.y_term_is_kept, chain_two)) {
+        report_negative_lehmer_value();
+    }
+}
+
+/// Replaces x and y, both normalized with y at most x, with
+/// first * x + second * y and third * x + fourth * y, in place.
+void apply_lehmer_matrix(Words& x, Words& y, std::int64_t first, std::int64_t second, std::int64_t third,
+                         std::int64_t fourth) {
+    const LehmerRow row_one = lehmer_row(first, second);
+    const LehmerRow row_two = lehmer_row(third, fourth);
+    const std::size_t count = x.size();
+    y.resize(count, 0);
+    if (row_one.subtracts) {
+        if (row_two.subtracts) {
+            apply_lehmer_rows<true, true>(x.data(), y.data(), count, row_one, row_two);
+        } else {
+            apply_lehmer_rows<true, false>(x.data(), y.data(), count, row_one, row_two);
+        }
+    } else if (row_two.subtracts) {
+        apply_lehmer_rows<false, true>(x.data(), y.data(), count, row_one, row_two);
+    } else {
+        apply_lehmer_rows<false, false>(x.data(), y.data(), count, row_one, row_two);
+    }
+    normalize(x);
+    normalize(y);
+}
+
+/// Replaces s and t with first * s + second * t and third * s + fourth * t,
+/// in place, for one-word multipliers. The vectors grow by one word for the
+/// carries and are then normalized.
+void apply_cofactor_matrix(Words& s, Words& t, Word first, Word second, Word third, Word fourth) {
+    const std::size_t count = std::max(s.size(), t.size()) + 1;
+    s.resize(count, 0);
+    t.resize(count, 0);
+    const LehmerRow row_one{first, second, false, false};
+    const LehmerRow row_two{third, fourth, false, false};
+    apply_lehmer_rows<false, false>(s.data(), t.data(), count, row_one, row_two);
+    normalize(s);
+    normalize(t);
 }
 
 /// The state of Euclid's algorithm on two numbers. When the algorithm starts
@@ -460,6 +639,14 @@ void euclid_division_step(EuclidState& state) {
 /// many full divisions by a few multiplications by one word. When the first
 /// quotient is already uncertain, one full division runs instead.
 void run_euclid(EuclidState& state) {
+    // Every number and cofactor stays within one word of the first number's
+    // size, so reserving that once keeps the passes from allocating.
+    const std::size_t capacity = state.first.size() + 1;
+    state.second.reserve(capacity);
+    if (state.track_cofactors) {
+        state.first_cofactor.reserve(capacity);
+        state.second_cofactor.reserve(capacity);
+    }
     while (!state.second.empty()) {
         if (state.first.size() <= 1) {
             euclid_division_step(state);
@@ -509,24 +696,41 @@ void run_euclid(EuclidState& state) {
             euclid_division_step(state);
             continue;
         }
-        Words first = signed_combination(a, state.first, b, state.second);
-        Words second = signed_combination(c, state.first, d, state.second);
-        state.first = std::move(first);
-        state.second = std::move(second);
+        apply_lehmer_matrix(state.first, state.second, a, b, c, d);
         if (state.track_cofactors) {
             // The terms of each new cofactor have the same sign, so their
             // magnitudes add.
-            Words first_cofactor = add(multiply_by_word(state.first_cofactor, magnitude(a)),
-                                       multiply_by_word(state.second_cofactor, magnitude(b)));
-            Words second_cofactor = add(multiply_by_word(state.first_cofactor, magnitude(c)),
-                                        multiply_by_word(state.second_cofactor, magnitude(d)));
-            state.first_cofactor = std::move(first_cofactor);
-            state.second_cofactor = std::move(second_cofactor);
+            apply_cofactor_matrix(state.first_cofactor, state.second_cofactor, magnitude(a), magnitude(b),
+                                  magnitude(c), magnitude(d));
         }
         if (odd_step_count) {
             state.first_index_is_odd = !state.first_index_is_odd;
         }
     }
+}
+
+/// The inverse of a modulo an odd or even modulus above 1, for a below the
+/// modulus, by Euclid's algorithm with Lehmer's method and the cofactors,
+/// or no value when gcd(a, modulus) is not 1.
+std::optional<Words> inverse_by_lehmer(const Words& a, const Words& modulus) {
+    EuclidState state;
+    state.first = normalized_copy(modulus);
+    state.second = normalized_copy(a);
+    state.first_cofactor = Words();
+    state.second_cofactor = Words{1};
+    state.first_index_is_odd = false;
+    state.track_cofactors = true;
+    run_euclid(state);
+    if (!is_one(state.first)) {
+        return std::nullopt;
+    }
+    // The cofactor is below the modulus in magnitude, so one correction
+    // brings a negative cofactor into the range from 0 to modulus - 1.
+    Words cofactor = divide(state.first_cofactor, modulus).remainder;
+    if (state.first_index_is_odd || cofactor.empty()) {
+        return cofactor;
+    }
+    return subtract(modulus, cofactor);
 }
 
 // ### Roots ###
@@ -580,10 +784,17 @@ Words root_of_normalized(const Words& a, unsigned k) {
         Words next = add(multiply_by_word(estimate, k - 1), divide(a, power).quotient);
         divide_by_word(next, k);
         if (compare(next, estimate) >= 0) {
-            return estimate;
+            break;
         }
         estimate = std::move(next);
     }
+    // The last step gives floor(a / estimate^(k - 1)) >= estimate, so
+    // estimate^k <= a. A start below the root is the only way the loop could
+    // stop too low, and this check catches it.
+    if (compare(power_small(add(estimate, Words{1}), k), a) <= 0) {
+        report_failed_self_check();
+    }
+    return estimate;
 }
 
 // ### Powers Modulo a Number ###
@@ -603,28 +814,25 @@ unsigned window_bits_for(std::size_t exponent_bits) noexcept {
     return 5;
 }
 
-/// base^exponent modulo an odd modulus of 3 or more, for base below the
-/// modulus and exponent of 1 or more, with Montgomery multiplication and a
-/// fixed window of exponent bits.
-Words power_modulo_odd(const Words& base, const Words& exponent, const Words& modulus) {
-    const std::size_t k = modulus.size();
-    // R mod n with one division, which costs far less than the doubling the
-    // two-argument constructor does when the exponent is short.
-    Words radix_remainder = divide(shift_left(Words{1}, 64 * k), modulus).remainder;
-    radix_remainder.resize(k, 0);
-    const BigMontgomery arithmetic(modulus.data(), k, radix_remainder.data());
+/// base_form^exponent in the Montgomery arithmetic that the two functions
+/// give, for an exponent of 1 or more, with a fixed window of exponent bits.
+/// multiply_in_place(value, factor) sets value to value * factor and
+/// square_in_place(value) sets value to value^2, both in Montgomery form.
+template <typename MultiplyInPlace, typename SquareInPlace>
+Words power_by_window(const Words& base_form, const Words& one, const Words& exponent,
+                      MultiplyInPlace multiply_in_place, SquareInPlace square_in_place) {
     const std::size_t exponent_bits = bit_length_of(exponent);
     const unsigned window = window_bits_for(exponent_bits);
 
     std::vector<Words> table(std::size_t{1} << window);
-    table[0] = arithmetic.one();
-    table[1] = to_montgomery(arithmetic, base);
+    table[0] = one;
+    table[1] = base_form;
     for (std::size_t i = 2; i < table.size(); ++i) {
-        table[i].resize(k);
-        arithmetic.multiply(table[i - 1].data(), table[1].data(), table[i].data());
+        table[i] = table[i - 1];
+        multiply_in_place(table[i], table[1]);
     }
 
-    Words result = arithmetic.one();
+    Words result = one;
     bool started = false;
     std::size_t position = exponent_bits;
     while (position > 0) {
@@ -633,32 +841,75 @@ Words power_modulo_odd(const Words& base, const Words& exponent, const Words& mo
         const Word bits = bits_at(exponent, position, count);
         if (started) {
             for (unsigned step = 0; step < count; ++step) {
-                arithmetic.square(result.data(), result.data());
+                square_in_place(result);
             }
         }
         if (bits != 0) {
             if (started) {
-                arithmetic.multiply(result.data(), table[static_cast<std::size_t>(bits)].data(), result.data());
+                multiply_in_place(result, table[static_cast<std::size_t>(bits)]);
             } else {
                 result = table[static_cast<std::size_t>(bits)];
                 started = true;
             }
         }
     }
+    return result;
+}
+
+/// base^exponent modulo an odd modulus of 3 or more, for base below the
+/// modulus and exponent of 1 or more, with Montgomery multiplication:
+/// BigMontgomery for moduli below large_montgomery_threshold_words words and
+/// LargeMontgomery for larger ones.
+Words power_modulo_odd(const Words& base, const Words& exponent, const Words& modulus) {
+    const std::size_t k = modulus.size();
+    if (k >= large_montgomery_threshold_words) {
+        const LargeMontgomery arithmetic(modulus);
+        const Words result = power_by_window(
+            arithmetic.to_montgomery(base), arithmetic.one(), exponent,
+            [&arithmetic](Words& value, const Words& factor) { value = arithmetic.multiply(value, factor); },
+            [&arithmetic](Words& value) { value = arithmetic.square(value); });
+        return arithmetic.from_montgomery(result);
+    }
+    // R mod n with one division, which costs far less than the doubling the
+    // two-argument constructor does when the exponent is short.
+    Words radix_remainder = divide(shift_left(Words{1}, 64 * k), modulus).remainder;
+    radix_remainder.resize(k, 0);
+    const BigMontgomery arithmetic(modulus.data(), k, radix_remainder.data());
+    const Words result = power_by_window(
+        to_montgomery(arithmetic, base), arithmetic.one(), exponent,
+        [&arithmetic](Words& value, const Words& factor) {
+            arithmetic.multiply(value.data(), factor.data(), value.data());
+        },
+        [&arithmetic](Words& value) { arithmetic.square(value.data(), value.data()); });
     return from_montgomery(arithmetic, result.data());
 }
 
-/// base^exponent modulo any modulus of 2 or more, for base below the modulus
-/// and exponent of 1 or more, with plain products and divisions.
-Words power_modulo_plain(const Words& base, const Words& exponent, const Words& modulus) {
-    Words result = base;
-    for (std::size_t position = bit_length_of(exponent) - 1; position-- > 0;) {
-        result = divide(square(result), modulus).remainder;
+/// The x below 2^bits * odd_modulus with x = x1 (mod odd_modulus) and
+/// x = x2 (mod 2^bits), for x1 below odd_modulus, x2 below 2^bits, and an
+/// odd modulus of 3 or more: x = x1 + m * (((x2 - x1) * m^-1) mod 2^bits)
+/// with m = odd_modulus. This is the Chinese remainder theorem for the two
+/// moduli, which have no common factor.
+Words join_odd_and_power_of_two_parts(const Words& x1, const Words& x2, const Words& odd_modulus,
+                                      std::size_t bits) {
+    Words x1_low = x1;
+    truncate_in_place(x1_low, bits);
+    const Words difference = subtract_modulo_power_of_two(x2, x1_low, bits);
+    const Words odd_inverse = inverse_modulo_power_of_two(odd_modulus, bits);
+    const Words step = multiply_modulo_power_of_two(difference, odd_inverse, bits);
+    return add(x1, multiply(odd_modulus, step));
+}
+
+/// base^exponent modulo 2^bits for bits from 1 to 64, in one word.
+Word power_modulo_word_power_of_two(Word base, const Words& exponent, std::size_t bits) noexcept {
+    const Word mask = bits == 64 ? ~Word{0} : (Word{1} << bits) - 1;
+    Word result = 1;
+    for (std::size_t position = bit_length_of(exponent); position-- > 0;) {
+        result *= result;
         if (bit_at(exponent, position)) {
-            result = divide(multiply(result, base), modulus).remainder;
+            result *= base;
         }
     }
-    return result;
+    return result & mask;
 }
 
 } // namespace
@@ -817,7 +1068,10 @@ Word divide_by_word(Words& a, Word divisor) {
     return remainder >> shift;
 }
 
-DivisionResult divide(const Words& a, const Words& b) {
+namespace {
+
+/// divide by Knuth's algorithm D, or by divide_by_word for a one-word b.
+DivisionResult divide_knuth(const Words& a, const Words& b) {
     const std::size_t a_count = significant_length(a);
     const std::size_t b_count = significant_length(b);
     if (b_count == 0) {
@@ -905,6 +1159,170 @@ DivisionResult divide(const Words& a, const Words& b) {
     return DivisionResult{std::move(quotient), std::move(remainder)};
 }
 
+// ### Divide-and-Conquer Division ###
+
+/// Sets partial to partial - subtrahend * 2^(64 * offset) and keeps
+/// quotient in step with it. While partial is smaller, which means the
+/// quotient guessed from the top words was too large, quotient drops by 1
+/// and partial gains divisor * 2^(64 * offset), as in the while-loops of
+/// Algorithm 1.8. For a normalized divisor this runs at most four times
+/// (Theorem 1.4 of Modern Computer Arithmetic); more would mean a defect.
+void subtract_with_correction(Words& partial, const Words& subtrahend, std::size_t offset, Words& quotient,
+                              const Words& divisor) {
+    const Words shifted_subtrahend = shift_words_left(subtrahend, offset);
+    if (compare(partial, shifted_subtrahend) < 0) {
+        const Words shifted_divisor = shift_words_left(divisor, offset);
+        unsigned corrections = 0;
+        do {
+            if (++corrections > 4) {
+                report_failed_self_check();
+            }
+            quotient = subtract(quotient, Words{1});
+            partial = add(partial, shifted_divisor);
+        } while (compare(partial, shifted_subtrahend) < 0);
+    }
+    partial = subtract(partial, shifted_subtrahend);
+}
+
+DivisionResult divide_top_bit_set(const Words& a, const Words& b, std::size_t threshold);
+
+/// floor(a / b) and the remainder for a normalized a of n + m words and a
+/// normalized b of n words whose top bit is set, with n > m + 1, so the
+/// quotient is much shorter than b.
+///
+/// Algorithm 1.8 alone would split only the quotient here, and its smallest
+/// divisions would still have divisors of nearly n words, so the time would
+/// grow with n * m. Instead, the quotient q' of the top words, A' = a div
+/// beta^s by B' = b div beta^s with beta = 2^64 and s = n - m - 1, comes from
+/// a division of 2m + 1 by m + 1 words. B' keeps the top word of b, so
+/// B' >= beta^(m + 1) / 2, and A' < beta^(2m + 1), so A' / B' < 2 beta^m.
+/// The true quotient q then satisfies q < (A' + 1) / B', so q <= q' + 1,
+/// and q >= A' / (B' + 1) > A' / B' - 4 / beta, so q >= q' - 1. One product
+/// q' * b and at most one correction each way give the exact result.
+DivisionResult divide_with_short_quotient(const Words& a, const Words& b, std::size_t m, std::size_t threshold) {
+    const std::size_t dropped = b.size() - m - 1;
+    DivisionResult estimate = divide_top_bit_set(high_words(a, dropped), high_words(b, dropped), threshold);
+    Words quotient = std::move(estimate.quotient);
+    Words product = multiply(quotient, b);
+    if (compare(product, a) > 0) {
+        quotient = subtract(quotient, Words{1});
+        product = subtract(product, b);
+        if (compare(product, a) > 0) {
+            report_failed_self_check();
+        }
+    }
+    Words remainder = subtract(a, product);
+    if (compare(remainder, b) >= 0) {
+        quotient = add(quotient, Words{1});
+        remainder = subtract(remainder, b);
+        if (compare(remainder, b) >= 0) {
+            report_failed_self_check();
+        }
+    }
+    return DivisionResult{std::move(quotient), std::move(remainder)};
+}
+
+/// Algorithm 1.8 (RecursiveDivRem) of Modern Computer Arithmetic, section
+/// 1.4.3, for a normalized dividend a of n + m words and a normalized
+/// divisor b of n words whose top bit is set, with n >= m. A quotient of
+/// fewer than threshold words uses Knuth's algorithm D, and a quotient much
+/// shorter than the divisor uses divide_with_short_quotient.
+DivisionResult divide_top_bit_set(const Words& a, const Words& b, std::size_t threshold) {
+    const std::size_t n = b.size();
+    if (a.size() <= n) {
+        if (compare(a, b) < 0) {
+            return DivisionResult{Words(), a};
+        }
+        return divide_knuth(a, b);
+    }
+    const std::size_t m = a.size() - n;
+    if (m < threshold) {
+        return divide_knuth(a, b);
+    }
+    if (n > m + 1) {
+        return divide_with_short_quotient(a, b, m, threshold);
+    }
+    // B = B1 * beta^k + B0 with beta = 2^64. B1 has the same top word as B,
+    // so it is normalized too.
+    const std::size_t k = m / 2;
+    const Words divisor_high = high_words(b, k);
+    const Words divisor_low = low_words(b, k);
+
+    // ### Top Half of the Quotient ###
+    // (Q1, R1) from A div beta^(2k) and B1, then
+    // A' = R1 * beta^(2k) + (A mod beta^(2k)) - Q1 * B0 * beta^k.
+    DivisionResult top = divide_top_bit_set(high_words(a, 2 * k), divisor_high, threshold);
+    Words partial = add(shift_words_left(top.remainder, 2 * k), low_words(a, 2 * k));
+    subtract_with_correction(partial, multiply(top.quotient, divisor_low), k, top.quotient, b);
+
+    // ### Bottom Half of the Quotient ###
+    // (Q0, R0) from A' div beta^k and B1, then
+    // A'' = R0 * beta^k + (A' mod beta^k) - Q0 * B0.
+    DivisionResult bottom = divide_top_bit_set(high_words(partial, k), divisor_high, threshold);
+    Words remainder = add(shift_words_left(bottom.remainder, k), low_words(partial, k));
+    subtract_with_correction(remainder, multiply(bottom.quotient, divisor_low), 0, bottom.quotient, b);
+
+    return DivisionResult{add(shift_words_left(top.quotient, k), bottom.quotient), std::move(remainder)};
+}
+
+} // namespace
+
+DivisionResult divide(const Words& a, const Words& b) {
+    const std::size_t a_count = significant_length(a);
+    const std::size_t b_count = significant_length(b);
+    if (b_count >= recursive_division_threshold_words && a_count >= b_count &&
+        a_count - b_count + 1 >= recursive_division_threshold_words) {
+        return divide_recursive(a, b, recursive_division_threshold_words);
+    }
+    return divide_knuth(a, b);
+}
+
+DivisionResult divide_recursive(const Words& a, const Words& b, std::size_t threshold) {
+    threshold = std::max<std::size_t>(threshold, 2);
+    const std::size_t a_count = significant_length(a);
+    const std::size_t b_count = significant_length(b);
+    if (b_count == 0) {
+        throw std::domain_error("The divisor is zero. Divide by a number other than zero.");
+    }
+    if (b_count == 1 || compare_padded(a.data(), a_count, b.data(), b_count) < 0) {
+        return divide_knuth(a, b);
+    }
+    // Shifting both numbers left until the divisor's top bit is set leaves
+    // the quotient as it is and multiplies the remainder by 2^shift.
+    const unsigned shift = 64 - bit_length(b[b_count - 1]);
+    const Words divisor = shift_left(b, shift);
+    const Words dividend = shift_left(a, shift);
+    const std::size_t n = divisor.size();
+
+    DivisionResult result;
+    if (dividend.size() <= 2 * n) {
+        result = divide_top_bit_set(dividend, divisor, threshold);
+    } else {
+        // ### Unbalanced Division ###
+        // Algorithm 1.9: the quotient is found one block of n words at a
+        // time from the top. Each block divides at most 2n words, the last
+        // remainder followed by the next n words of the dividend, by the
+        // divisor. Only the first block's quotient can need n + 1 words.
+        Words quotient(dividend.size() - n + 1, 0);
+        std::size_t position = dividend.size() - 2 * n;
+        DivisionResult block = divide_top_bit_set(high_words(dividend, position), divisor, threshold);
+        add_into(quotient.data() + position, quotient.size() - position, block.quotient.data(), block.quotient.size());
+        while (position > 0) {
+            const std::size_t step = std::min(n, position);
+            position -= step;
+            const Words piece =
+                add(shift_words_left(block.remainder, step), low_words(high_words(dividend, position), step));
+            block = divide_top_bit_set(piece, divisor, threshold);
+            add_into(quotient.data() + position, quotient.size() - position, block.quotient.data(),
+                     block.quotient.size());
+        }
+        normalize(quotient);
+        result = DivisionResult{std::move(quotient), std::move(block.remainder)};
+    }
+    result.remainder = shift_right(result.remainder, shift);
+    return result;
+}
+
 // ### Greatest Common Divisor and Inverses ###
 
 Words gcd(const Words& a, const Words& b) {
@@ -919,30 +1337,85 @@ Words gcd(const Words& a, const Words& b) {
 }
 
 std::optional<Words> inverse_modulo(const Words& a, const Words& modulus) {
-    if (significant_length(modulus) == 0) {
+    const Words reduced_modulus = normalized_copy(modulus);
+    if (reduced_modulus.empty()) {
         throw std::domain_error("The modulus is zero. Use a modulus of 1 or more.");
     }
-    EuclidState state;
-    state.first = normalized_copy(modulus);
-    state.second = divide(a, modulus).remainder;
-    state.first_cofactor = Words();
-    state.second_cofactor = Words{1};
-    state.first_index_is_odd = false;
-    state.track_cofactors = true;
-    if (compare(state.first, Words{1}) == 0) {
+    if (is_one(reduced_modulus)) {
         return Words(); // Every number is 0 modulo 1, and 0 is its own inverse there.
     }
-    run_euclid(state);
-    if (compare(state.first, Words{1}) != 0) {
+    const Words reduced = divide(a, reduced_modulus).remainder;
+    if (reduced.empty()) {
         return std::nullopt;
     }
-    // The cofactor is below the modulus in magnitude, so one correction
-    // brings a negative cofactor into the range from 0 to modulus - 1.
-    Words cofactor = divide(state.first_cofactor, modulus).remainder;
-    if (state.first_index_is_odd || cofactor.empty()) {
-        return cofactor;
+
+    std::optional<Words> inverse;
+    const std::size_t twos = trailing_zero_bits(reduced_modulus);
+    if (twos == 0) {
+        inverse = inverse_by_lehmer(reduced, reduced_modulus);
+    } else if ((reduced[0] & 1u) == 0) {
+        return std::nullopt; // a and the modulus are both even.
+    } else {
+        // ### Even Modulus ###
+        // modulus = 2^twos * m with m odd: the inverse modulo m and the
+        // inverse modulo 2^twos, joined as in power_modulo.
+        const Words odd_part = shift_right(reduced_modulus, twos);
+        const Words inverse_modulo_two_power = inverse_modulo_power_of_two(reduced, twos);
+        if (is_one(odd_part)) {
+            inverse = inverse_modulo_two_power;
+        } else {
+            const std::optional<Words> odd_inverse =
+                inverse_by_lehmer(divide(reduced, odd_part).remainder, odd_part);
+            if (!odd_inverse) {
+                return std::nullopt;
+            }
+            inverse = join_odd_and_power_of_two_parts(*odd_inverse, inverse_modulo_two_power, odd_part, twos);
+        }
     }
-    return subtract(modulus, cofactor);
+    if (!inverse) {
+        return std::nullopt;
+    }
+    // ### Check the Inverse ###
+    if (compare(*inverse, reduced_modulus) >= 0 ||
+        !is_one(divide(multiply(reduced, *inverse), reduced_modulus).remainder)) {
+        report_failed_self_check();
+    }
+    return inverse;
+}
+
+Words inverse_modulo_power_of_two(const Words& odd_value, std::size_t bits) {
+    if (significant_length(odd_value) == 0 || (odd_value[0] & 1u) == 0) {
+        throw std::domain_error("The number is even, so it has no inverse modulo a power of 2. Use an odd number.");
+    }
+    if (bits == 0) {
+        return Words();
+    }
+    // The precisions from bits down to at most 64, each about half the one
+    // before, so each step of Newton's iteration below doubles the precision.
+    std::vector<std::size_t> precisions;
+    for (std::size_t precision = bits; precision > 64; precision = (precision + 1) / 2) {
+        precisions.push_back(precision);
+    }
+    Words inverse{inverse_modulo_2_to_64(odd_value[0])};
+    std::size_t precision = 64;
+    for (std::size_t index = precisions.size(); index-- > 0;) {
+        const std::size_t target = precisions[index];
+        // odd_value * inverse = 1 + 2^precision * h (mod 2^target). Then
+        // inverse * (2 - odd_value * inverse) = inverse - 2^precision *
+        // (inverse * h), so the new bits are -(inverse * h) mod
+        // 2^(target - precision), placed above the old ones.
+        const Words product = multiply_modulo_power_of_two(odd_value, inverse, target);
+        if (!is_one(truncate_to_bits(product, precision))) {
+            report_failed_self_check();
+        }
+        const std::size_t new_bits = target - precision;
+        Words correction = multiply_modulo_power_of_two(inverse, shift_right(product, precision), new_bits);
+        negate_modulo_power_of_two(correction, new_bits);
+        inverse = add(inverse, shift_left(correction, precision));
+        precision = target;
+    }
+    truncate_in_place(inverse, bits);
+    return inverse;
 }
 
 // ### Roots ###
@@ -968,7 +1441,7 @@ Words power_modulo(const Words& base, const Words& exponent, const Words& modulu
     if (reduced_modulus.empty()) {
         throw std::domain_error("The modulus is zero. Use a modulus of 1 or more.");
     }
-    if (compare(reduced_modulus, Words{1}) == 0) {
+    if (is_one(reduced_modulus)) {
         return Words();
     }
     if (significant_length(exponent) == 0) {
@@ -981,7 +1454,97 @@ Words power_modulo(const Words& base, const Words& exponent, const Words& modulu
     if ((reduced_modulus[0] & 1u) != 0) {
         return power_modulo_odd(reduced_base, exponent, reduced_modulus);
     }
-    return power_modulo_plain(reduced_base, exponent, reduced_modulus);
+
+    // ### Even Modulus ###
+    // modulus = 2^twos * m with m odd: the power modulo m and the power
+    // modulo 2^twos, joined by the Chinese remainder theorem.
+    const std::size_t twos = trailing_zero_bits(reduced_modulus);
+    const Words odd_part = shift_right(reduced_modulus, twos);
+    const Words two_power_part = power_modulo_power_of_two(reduced_base, exponent, twos);
+    if (is_one(odd_part)) {
+        return two_power_part;
+    }
+    const Words base_modulo_odd_part = divide(reduced_base, odd_part).remainder;
+    const Words odd_part_result =
+        base_modulo_odd_part.empty() ? Words() : power_modulo_odd(base_modulo_odd_part, exponent, odd_part);
+    Words result = join_odd_and_power_of_two_parts(odd_part_result, two_power_part, odd_part, twos);
+    Words result_low = result;
+    truncate_in_place(result_low, twos);
+    if (compare(result, reduced_modulus) >= 0 || result_low != two_power_part) {
+        report_failed_self_check();
+    }
+    return result;
+}
+
+Words power_modulo_power_of_two(const Words& base, const Words& exponent, std::size_t bits) {
+    if (bits == 0) {
+        return Words();
+    }
+    if (significant_length(exponent) == 0) {
+        return Words{1};
+    }
+    Words reduced_base = normalized_copy(base);
+    truncate_in_place(reduced_base, bits);
+    if (reduced_base.empty()) {
+        return Words();
+    }
+    if (bits <= 64) {
+        const Word result = power_modulo_word_power_of_two(reduced_base[0], exponent, bits);
+        return result == 0 ? Words() : Words{result};
+    }
+    Words result = reduced_base;
+    for (std::size_t position = bit_length_of(exponent) - 1; position-- > 0 && !result.empty();) {
+        result = square(result);
+        truncate_in_place(result, bits);
+        if (bit_at(exponent, position)) {
+            result = multiply_modulo_power_of_two(result, reduced_base, bits);
+        }
+    }
+    return result;
+}
+
+Words truncate_to_bits(const Words& a, std::size_t bits) {
+    Words result = low_words(a, (bits + 63) / 64);
+    truncate_in_place(result, bits);
+    return result;
+}
+
+Words multiply_modulo_power_of_two(const Words& a, const Words& b, std::size_t bits) {
+    Words product = multiply(truncate_to_bits(a, bits), truncate_to_bits(b, bits));
+    truncate_in_place(product, bits);
+    return product;
+}
+
+Words subtract_modulo_power_of_two(const Words& a, const Words& b, std::size_t bits) {
+    const Words low_a = truncate_to_bits(a, bits);
+    const Words low_b = truncate_to_bits(b, bits);
+    if (compare(low_a, low_b) >= 0) {
+        return subtract(low_a, low_b);
+    }
+    Words difference = subtract(low_b, low_a);
+    negate_modulo_power_of_two(difference, bits);
+    return difference;
+}
+
+Words divide_exactly_modulo_power_of_two(const Words& value, Word odd_divisor, std::size_t bits) {
+    if ((odd_divisor & 1u) == 0) {
+        throw std::domain_error("The divisor is even, so it has no inverse modulo a power of 2. Use an odd divisor.");
+    }
+    Words quotient = truncate_to_bits(value, bits);
+    quotient.resize((bits + 63) / 64, 0);
+    const Word divisor_inverse = inverse_modulo_2_to_64(odd_divisor);
+    // Word i of the quotient makes word i of what is left zero; the high
+    // word of its product with the divisor, and any borrow, is taken from
+    // the next word.
+    Word carry = 0;
+    for (Word& word : quotient) {
+        Word borrow = 0;
+        const Word left = subtract_with_borrow(word, carry, borrow);
+        word = left * divisor_inverse;
+        carry = multiply_full(word, odd_divisor).high + borrow;
+    }
+    truncate_in_place(quotient, bits);
+    return quotient;
 }
 
 // ### Montgomery Form ###
@@ -1029,6 +1592,53 @@ void subtract_modulo(const BigMontgomery& modulus, const Word* a, const Word* b,
             result[i] = add_with_carry(result[i], n[i], carry);
         }
     }
+}
+
+
+// ### Montgomery Arithmetic for Large Moduli ###
+
+LargeMontgomery::LargeMontgomery(const Words& odd_modulus) : modulus_(normalized_copy(odd_modulus)) {
+    if (modulus_.empty() || (modulus_[0] & 1u) == 0 || compare(modulus_, Words{3}) < 0) {
+        throw std::domain_error("The modulus is even or below 3. Use an odd modulus of 3 or more.");
+    }
+    const std::size_t radix_bits = 64 * size();
+    negative_inverse_ = inverse_modulo_power_of_two(modulus_, radix_bits);
+    negate_modulo_power_of_two(negative_inverse_, radix_bits);
+    one_ = divide(shift_left(Words{1}, radix_bits), modulus_).remainder;
+}
+
+Words LargeMontgomery::to_montgomery(const Words& value) const {
+    const Words reduced = divide(value, modulus_).remainder;
+    return divide(shift_left(reduced, 64 * size()), modulus_).remainder;
+}
+
+Words LargeMontgomery::from_montgomery(const Words& value) const {
+    return reduce(value);
+}
+
+Words LargeMontgomery::multiply(const Words& a, const Words& b) const {
+    return reduce(::prime_capacitor::detail::multiply(a, b));
+}
+
+Words LargeMontgomery::square(const Words& a) const {
+    return reduce(::prime_capacitor::detail::square(a));
+}
+
+Words LargeMontgomery::reduce(const Words& product) const {
+    const std::size_t k = size();
+    // Q = mu * C mod R, so C + Q * n is a multiple of R.
+    Words multiple = ::prime_capacitor::detail::multiply(low_words(product, k), negative_inverse_);
+    multiple.resize(std::min(multiple.size(), k));
+    normalize(multiple);
+    Words sum = add(product, ::prime_capacitor::detail::multiply(multiple, modulus_));
+    if (significant_length(sum.data(), std::min(sum.size(), k)) != 0) {
+        report_failed_self_check();
+    }
+    Words result = high_words(sum, k);
+    if (compare(result, modulus_) >= 0) {
+        result = subtract(result, modulus_);
+    }
+    return result;
 }
 
 } // namespace prime_capacitor::detail

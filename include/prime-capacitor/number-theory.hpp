@@ -318,8 +318,8 @@ struct FactorOptions {
 /// 1. An n below 2^64 is factored completely with the 64-bit factor.
 /// 2. The primes up to options.trial_division_bound are found exactly, as by
 ///    factor_with_bound.
-/// 3. Each part left over is written as a perfect power when it is one and
-///    has at most maximum_big_integer_bits bits, then tested. A part below 2^64 is factored completely. A part of at most
+/// 3. Each part left over is written as a perfect power when it is one,
+///    then tested. A part below 2^64 is factored completely. A part of at most
 ///    maximum_tested_cofactor_bits bits gets the strong probable-prime test to
 ///    base 2; one that passes and is at most options.maximum_proof_bits is
 ///    proven prime or composite with is_prime. A larger one that passes also

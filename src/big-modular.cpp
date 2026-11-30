@@ -5,9 +5,10 @@ Author(s): Gabriel Mongefranco
 Created: 2026-11-30
 Last Modified: 2026-11-30
 Summary: Number theory helpers for natural numbers of any size: perfect
-         powers, square roots modulo a prime by the Tonelli-Shanks method, a
-         prime as a sum of two squares by Cornacchia's method, and Miller's
-         method, which splits n with a known multiple of lambda(n).
+         powers and exact k-th roots by the 2-adic method, square roots
+         modulo a prime by the Tonelli-Shanks method, a prime as a sum of
+         two squares by Cornacchia's method, and Miller's method, which
+         splits n with a known multiple of lambda(n).
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -97,6 +98,33 @@ Word lowest_word_of_power(Word base, unsigned exponent) noexcept {
         exponent >>= 1;
     }
     return result;
+}
+
+/// z with z^k * n = 1 (mod 2^64), for odd n and odd k: Algorithm N2 of
+/// Bernstein's paper in one word. Each step
+/// z <- (z * (k + 1) - n * z^(k + 1)) / k doubles the number of correct low
+/// bits, so six steps from z = 1, which is right modulo 2, reach 64 bits.
+/// The division by k is a product with the inverse of k modulo 2^64.
+Word negative_root_word(Word n, unsigned k) noexcept {
+    const Word inverse_of_k = inverse_modulo_2_to_64(k);
+    Word z = 1;
+    for (int step = 0; step < 6; ++step) {
+        const Word power = lowest_word_of_power(z, k) * z; // z^(k + 1); k + 1 may not fit in unsigned.
+        z = (z * (Word{k} + 1) - n * power) * inverse_of_k;
+    }
+    return z;
+}
+
+/// floor(value / 2^start) mod 2^count: count bits of value from bit start.
+Words bits_from(const Words& value, std::size_t start, std::size_t count) {
+    const std::size_t first_word = start / 64;
+    if (first_word >= value.size()) {
+        return Words();
+    }
+    const std::size_t last_word = std::min(value.size(), first_word + (count + 63) / 64 + 1);
+    const Words slice(value.begin() + static_cast<std::ptrdiff_t>(first_word),
+                      value.begin() + static_cast<std::ptrdiff_t>(last_word));
+    return truncate_to_bits(shift_right(slice, start % 64), count);
 }
 
 /// base^exponent modulo a modulus below 2^32, so every product fits in a word.
@@ -366,6 +394,110 @@ bool may_be_kth_power(const Words& n, unsigned k) {
     return true;
 }
 
+Words two_adic_root(const Words& odd_n, unsigned k, std::size_t bits) {
+    const Words n = normalized_copy(odd_n);
+    if (n.empty() || (n[0] & 1u) == 0) {
+        throw std::invalid_argument("The number is even or zero. Use an odd number.");
+    }
+    if ((k & 1u) == 0) {
+        throw std::invalid_argument("The root index is even. Use an odd root index.");
+    }
+    if (bits == 0) {
+        return Words();
+    }
+    if (k == 1) {
+        return truncate_to_bits(n, bits);
+    }
+    if (bits <= 64) {
+        const Word z = negative_root_word(n[0], k);
+        return truncate_to_bits(Words{n[0] * lowest_word_of_power(z, k - 1)}, bits);
+    }
+
+    // ### Newton's Iteration ###
+    // The precisions from bits down to at most 64, each about half the one
+    // before, as in Algorithm N2, which finds the root at b bits from the
+    // root at ceil(b / 2) bits.
+    std::vector<std::size_t> precisions;
+    for (std::size_t precision = bits; precision > 64; precision = (precision + 1) / 2) {
+        precisions.push_back(precision);
+    }
+    Words z{negative_root_word(n[0], k)};
+    const Words k_plus_one{Word{k} + 1};
+    for (std::size_t index = precisions.size(); index-- > 0;) {
+        const std::size_t target = precisions[index];
+        // Steps 3 to 5 of Algorithm N2: z <- ((k + 1) z - n z^(k + 1)) / k.
+        const Words power = power_modulo_power_of_two(z, k_plus_one, target);
+        const Words scaled = multiply_modulo_power_of_two(z, k_plus_one, target);
+        const Words difference =
+            subtract_modulo_power_of_two(scaled, multiply_modulo_power_of_two(n, power, target), target);
+        z = divide_exactly_modulo_power_of_two(difference, k, target);
+    }
+    // r = n * z^(k - 1) mod 2^bits.
+    return multiply_modulo_power_of_two(n, power_modulo_power_of_two(z, Words{Word{k} - 1}, bits), bits);
+}
+
+std::optional<Words> exact_root(const Words& n, unsigned k) {
+    if (k == 0) {
+        throw std::domain_error("The root index is 0. Use a root index of 1 or more.");
+    }
+    const Words value = normalized_copy(n);
+    if (k == 1 || value.empty() || is_one(value)) {
+        return value;
+    }
+    // A k-th power of 2 or more has at least k + 1 bits.
+    const std::size_t bits = bit_length_of(value);
+    if (k >= bits) {
+        return std::nullopt;
+    }
+    const std::size_t twos = trailing_zero_bits(value);
+    if (twos % k != 0) {
+        return std::nullopt;
+    }
+    const std::size_t odd_bits = bits - twos;
+
+    // ### Candidate Root ###
+    Words root;
+    if (odd_bits == 1) {
+        root = Words{1};
+    } else if ((k & 1u) == 0) {
+        if (!may_be_kth_power(value, k)) {
+            return std::nullopt;
+        }
+        // The root of value itself, which already carries the factors of 2.
+        root = integer_root(value, k);
+        if (lowest_word_of_power(root[0], k) != value[0] || compare(power_of(root, k), value) != 0) {
+            return std::nullopt;
+        }
+        return root;
+    } else {
+        if (k < two_adic_screen_exponent && !may_be_kth_power(value, k)) {
+            return std::nullopt;
+        }
+        // A true root of the odd part m has exactly root_bits bits, and it is
+        // the only odd number below 2^root_bits whose k-th power matches m
+        // in its low root_bits bits (Lemma 21.5).
+        const std::size_t root_bits = (odd_bits - 1) / k + 1;
+        const std::size_t check_bits = std::min(odd_bits, 2 * root_bits + 64);
+        const Words odd_part_low = bits_from(value, twos, check_bits);
+        root = two_adic_root(odd_part_low, k, root_bits);
+        if (bit_length_of(root) != root_bits) {
+            return std::nullopt;
+        }
+        // The first step of Algorithm C2, on more bits than the root fixed.
+        if (check_bits > root_bits &&
+            compare(power_modulo_power_of_two(root, Words{k}, check_bits), odd_part_low) != 0) {
+            return std::nullopt;
+        }
+    }
+    root = shift_left(root, twos / k);
+
+    // ### Check the Root ###
+    if (compare(power_of(root, k), value) != 0) {
+        return std::nullopt;
+    }
+    return root;
+}
+
 PerfectPower perfect_power(const Words& n) {
     PerfectPower result{normalized_copy(n), 1};
     // A k-th power of 2 or more has at least k + 1 bits.
@@ -376,12 +508,12 @@ PerfectPower perfect_power(const Words& n) {
     for (const unsigned k : primes_up_to(bits - 1)) {
         // Once a k-th root is found, it is not a perfect power for any
         // smaller prime, or the number would have been one too.
-        while (bit_length_of(result.root) > k && may_be_kth_power(result.root, k)) {
-            Words root = integer_root(result.root, k);
-            if (lowest_word_of_power(root[0], k) != result.root[0] || compare(power_of(root, k), result.root) != 0) {
+        while (bit_length_of(result.root) > k) {
+            std::optional<Words> root = exact_root(result.root, k);
+            if (!root) {
                 break;
             }
-            result.root = std::move(root);
+            result.root = std::move(*root);
             result.exponent *= k;
         }
     }

@@ -62,8 +62,7 @@ static_assert(PC_DEFAULT_MAXIMUM_PROOF_BITS <= maximum_big_integer_bits,
 const BigInteger one{1};
 
 /// One part while factor works on it. A settled part has its final status.
-/// power_checked is true once the part is known not to be a perfect power,
-/// or is too large for that check.
+/// power_checked is true once the part is known not to be a perfect power.
 struct WorkingPart {
     BigInteger value;
     unsigned exponent;
@@ -264,9 +263,9 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
     }
 
     const std::size_t bits = part.value.bit_length();
-    // The perfect-power check takes about 0.3 seconds at 131,072 bits but
-    // about a minute at the full capacity, so larger parts skip it.
-    if (!part.power_checked && bits <= maximum_big_integer_bits) {
+    // The perfect-power check takes about 1 second at the full capacity, so
+    // every part gets it.
+    if (!part.power_checked) {
         part.power_checked = true;
         const detail::PerfectPower power = detail::perfect_power(part.value.words());
         if (power.exponent > 1) {
