@@ -33,7 +33,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <string>
 #include <vector>
 
-#include "prime-capacitor/power-forms.hpp"
+// Only the documented umbrella header is included, so this test also checks
+// that it declares the functions for numbers of the form b^n + c.
 #include "prime-capacitor/prime-capacitor.hpp"
 #include "test-support.hpp"
 

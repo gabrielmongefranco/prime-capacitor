@@ -219,5 +219,6 @@ private:
 
 #include "big-integer.hpp"
 #include "number-theory.hpp"
+#include "power-forms.hpp"
 
 #endif // PRIME_CAPACITOR_PRIME_CAPACITOR_HPP

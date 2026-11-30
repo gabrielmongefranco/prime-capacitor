@@ -315,7 +315,8 @@ bool power_is_plus_or_minus_one(std::uint64_t b, std::uint64_t exponent, std::ui
     if (b == 2) {
         // The power is taken from the highest bit down, so the multiplication
         // by 2 is a doubling, and b needs no conversion to Montgomery form.
-        // For 2^67 - 1 this cut the time of the search by about 40 percent.
+        // A full Montgomery power, with b converted to Montgomery form, makes
+        // the search for factors of 2^67 - 1 take about 1.7 times as long.
         const detail::MontgomeryModulus modulus(candidate);
         std::uint64_t value = modulus.one();
         for (unsigned bit = detail::bit_length(exponent); bit-- > 0;) {

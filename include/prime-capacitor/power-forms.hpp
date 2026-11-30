@@ -59,8 +59,8 @@ namespace prime_capacitor {
 /// of a 2026 Intel Xeon processor, in a Release build with GCC 13, n = 2^64 - 1
 /// took about 0.28 microseconds for the odd m = 2^64 - 59, 0.42 microseconds
 /// for the even m = 2^64 - 2, and 0.04 microseconds for m = 2^63.
-/// Square-and-multiply with shift-and-add products, which the split replaces,
-/// took about 22 microseconds for m = 2^64 - 2.
+/// For comparison, square-and-multiply with shift-and-add products, without
+/// the split, takes about 22 microseconds for m = 2^64 - 2.
 ///
 /// Throws std::invalid_argument when m is 0, and InternalError only if the
 /// library detects a defect in itself. Safe to use from several threads at
@@ -164,10 +164,11 @@ enum class PowerFormSign {
 /// and o, and a step that is a multiple of another step is skipped. For b = 2
 /// and an odd n it also skips the numbers outside the classes 1 and 7 modulo 8
 /// (for 2^n - 1) or 1 and 3 modulo 8 (for 2^n + 1). The project's research
-/// page notes that the Great Internet Mersenne Prime Search (GIMPS) uses these
-/// classes for its trial factoring. Every number tried
-/// costs one modular power, of up to 64 squarings, and a number that passes is
-/// then proven prime.
+/// page notes that the Great Internet Mersenne Prime Search (GIMPS) trial
+/// factors 2^p - 1, for a prime p, by trying only numbers of the form
+/// 2kp + 1 in the classes 1 and 7 modulo 8. Every number tried costs one
+/// modular power, of up to 64 squarings, and a number that passes is then
+/// proven prime.
 ///
 /// The time grows with the sum of limit / s over the steps that are kept, and
 /// the caller chooses it with limit, which may be any 64-bit value. For 2^q - 1
