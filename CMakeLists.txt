@@ -124,6 +124,7 @@ add_library(prime-capacitor
     src/big-number-arithmetic.cpp
     src/big-primality.cpp
     src/c-interface.cpp
+    src/factor-finding.cpp
     src/factor.cpp
     src/ifma-arithmetic.cpp
     src/modular.cpp

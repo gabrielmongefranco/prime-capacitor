@@ -125,3 +125,16 @@ if(PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
     # not export, so it builds its own copy of the arithmetic it checks.
     target_sources(test-big-arithmetic PRIVATE "${PROJECT_SOURCE_DIR}/src/big-number-arithmetic.cpp")
 endif()
+prime_capacitor_add_test(test-factor-finding test-factor-finding.cpp HAS_LONG_TIER)
+if(PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS EQUAL 0)
+    # The test checks internal functions only, which a shared library does
+    # not export, so it builds its own copy of the code it checks and of the
+    # internal code that code uses: the prime sieve in prime-table.cpp, and
+    # the searches and tests that prime-table.cpp calls.
+    target_sources(test-factor-finding PRIVATE
+        "${PROJECT_SOURCE_DIR}/src/factor-finding.cpp"
+        "${PROJECT_SOURCE_DIR}/src/big-number-arithmetic.cpp"
+        "${PROJECT_SOURCE_DIR}/src/prime-table.cpp"
+        "${PROJECT_SOURCE_DIR}/src/search.cpp"
+        "${PROJECT_SOURCE_DIR}/src/primality-tests.cpp")
+endif()
