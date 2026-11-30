@@ -87,9 +87,31 @@ inline constexpr std::size_t maximum_audit_modulus_count = 1048576;
 /// 0.96 seconds, 10,000 moduli took 37 seconds and a peak of 89 MiB of
 /// memory for the whole program, 32,768 moduli (2^26 bits) took 237 seconds
 /// and 317 MiB, and 131,072 moduli (2^28 bits, this limit) took 2,147
-/// seconds (36 minutes) and 1,336 MiB. The limit keeps one call under about
-/// an hour and 2 GB on such a computer.
+/// seconds (36 minutes) and 1,336 MiB. The limit keeps one call of
+/// batch_gcd under about an hour and 2 GB on such a computer.
+///
+/// The limit does not bound the checks of single moduli in audit_moduli,
+/// whose time grows faster than the size of each modulus. With the default
+/// options, one modulus took about 0.03 seconds at 2,048 bits and 0.07
+/// seconds at 4,096 bits, for products of two primes. Random odd numbers
+/// with no prime factor up to 65,536, which took 15 to 20 percent less at
+/// those sizes, took 0.3 seconds at 8,192 bits and 1.2 to 1.3 seconds at
+/// 16,384 bits. Most of the time for large moduli goes to the exponent
+/// window. So at this limit, with the default options, the checks of single
+/// moduli add about 1 hour for 131,072 moduli of 2,048 bits, about 3 hours
+/// for 32,768 moduli of 8,192 bits, and about 6 hours for 16,384 moduli of
+/// 16,384 bits. Options that turn on longer searches add their own time for
+/// each modulus, as KeyAuditOptions lists. When many moduli share primes
+/// with each other, as in a chain, step 4 of audit_moduli can also take
+/// several times the time of batch_gcd, as audit_moduli describes.
 inline constexpr std::uint64_t maximum_audit_total_bits = std::uint64_t{1} << 28;
+
+/// The most positions that one finding of audit_moduli lists in
+/// related_moduli: 10. A modulus repeated k times, or shared primes among k
+/// moduli, would otherwise give each of the k moduli a list of about k
+/// positions, so memory and output would grow with k squared. With this
+/// limit they grow in proportion to the number of moduli.
+inline constexpr std::size_t maximum_audit_related_moduli = 10;
 
 /// The longest input line that read_moduli and parse_modulus accept: 8,192
 /// bytes, not counting the line ending, before spaces are trimmed.
@@ -318,8 +340,10 @@ enum class KeyCheck {
     /// The modulus has a small prime factor, or is below 2^64 and composite.
     small_factor,
     /// The library could not show that the modulus is composite: it is prime,
-    /// or it passed the strong probable-prime test to base 2. A real RSA
-    /// modulus always fails that test.
+    /// or it passed the strong probable-prime test to base 2. Almost every
+    /// product of two primes fails that test, but a few pass it, so this
+    /// finding can also mark a valid RSA modulus. One example is
+    /// 769,602,407,941 * 1,539,204,815,881 = 1,184,575,732,616,401,157,311,021.
     not_proven_composite,
     /// The modulus shares a prime with another modulus in the list.
     shared_prime,
@@ -350,8 +374,14 @@ struct KeyFinding {
     std::optional<BigInteger> factor;
     /// The positions of other moduli in the list, in ascending order: the
     /// other copies for duplicate_modulus, and the moduli that share a prime
-    /// with this one for shared_prime. Empty for the other checks.
+    /// with this one for shared_prime. Empty for the other checks. It holds
+    /// at most maximum_audit_related_moduli positions. For duplicate_modulus
+    /// they are the first other copies in the list; for shared_prime, which
+    /// related moduli are listed is not specified, but it is the same on
+    /// every run.
     std::vector<std::size_t> related_moduli;
+    /// True when more moduli are related than related_moduli lists.
+    bool more_related_moduli = false;
 };
 
 /// The findings for one modulus, in the order of KeyCheck. index is the
@@ -427,7 +457,8 @@ struct KeyAuditOptions {
 /// The steps run in this order, each on the whole list:
 ///
 /// 1. duplicate_modulus: equal moduli are found by sorting. Each copy gets a
-///    finding that lists the other copies. The later steps run once, on the
+///    finding that lists the other copies, up to
+///    maximum_audit_related_moduli of them. The later steps run once, on the
 ///    first copy, and every copy gets the same findings.
 /// 2. small_factor, when small_factor_bound is not 0: factor_with_bound. The
 ///    finding's factor is the smallest prime found below the modulus. A
@@ -442,15 +473,26 @@ struct KeyAuditOptions {
 ///    factor too, so neither gets this finding. Larger moduli are not tested.
 /// 4. shared_prime, when shared_prime_check is on and the list holds at
 ///    least two different moduli: batch_gcd over the different moduli. The
-///    finding lists every modulus that shares a prime with this one, and its
-///    factor is the shared part when that is below the modulus. When each
-///    prime of the modulus is shared, the factor is the first greatest
-///    common divisor with a partner that lies strictly between 1 and the
-///    modulus, if there is one. Two moduli share a prime exactly when the
-///    batch answers of both share one, so partners are looked for only
-///    among the moduli with an answer above 1, grouped by equal answers,
-///    and pairs of different answers are compared only when batch_gcd over
-///    the different answers shows that some of them share a prime.
+///    finding lists moduli that share a prime with this one, up to
+///    maximum_audit_related_moduli of them, and its factor is the batch
+///    answer when that is below the modulus. Two moduli share a prime
+///    exactly when their batch answers share one, so partners are looked
+///    for only among the moduli with an answer above 1, grouped by equal
+///    answers. When batch_gcd over the different answers shows that some of
+///    them share a prime, as in a chain of moduli p1 * p2, p2 * p3, p3 * p4,
+///    and so on, those answers are split into a coprime base: numbers above
+///    1 that share no prime with each other, such that each answer is a
+///    product of powers of them. The base is built by halving the list of
+///    answers, building the base of each half, and merging the two bases.
+///    A merge finds the pairs of parts that share a prime with batches over
+///    halves of the two bases, so its work grows with the number of such
+///    pairs, which is at most the number of primes, and never with the
+///    square of the number of answers. Two answers share a prime exactly
+///    when they have a common part. When each prime of the modulus is
+///    shared, its factor is its smallest part, when that is below the
+///    modulus; a modulus whose answer is one part and not a power of a
+///    smaller one gets no factor, since no greatest common divisor with the
+///    other moduli splits it.
 /// 5. roca_fingerprint, when roca_check is on and the modulus has at least
 ///    roca_minimum_modulus_bits bits: has_roca_fingerprint.
 /// 6. close_primes, when fermat_steps or exponent_window_bits is not 0 and
@@ -473,7 +515,19 @@ struct KeyAuditOptions {
 ///
 /// With the default options, a 2,048-bit modulus takes about 0.03 seconds,
 /// plus its share of batch_gcd; KeyAuditOptions lists the cost of each
-/// check.
+/// check. The checks of single moduli take longer for larger moduli, and
+/// maximum_audit_total_bits gives the time for a list at that limit.
+///
+/// Step 4 takes longest when every batch answer shares a prime with another
+/// answer, as in a chain p1 * p2, p2 * p3, and so on, where every modulus
+/// but the two ends shares both of its primes. Because of the coprime base,
+/// the command-line tool running only this check then took about 6 to 7.5
+/// times as long as for the same number of moduli that share nothing, on
+/// the processor described above: a chain of 10,000 moduli of 122 bits took
+/// 3.3 seconds, against 0.44 seconds for moduli that share nothing; 80,000
+/// such moduli took 73 seconds, against 11 seconds; and a chain of 3,000
+/// moduli of 1,024 bits took 10.8 seconds, against 1.8 seconds. Memory
+/// stays in proportion to the size of the list.
 PRIME_CAPACITOR_API std::vector<ModulusAudit> audit_moduli(const std::vector<BigInteger>& moduli,
                                                            const KeyAuditOptions& options);
 

@@ -6,7 +6,7 @@
 # Summary: Builds the full verification tool, which runs the long checks of the
 #          library, and registers a short run of it as a test, and a longer
 #          run when PRIME_CAPACITOR_LONG_TESTS is ON. Also builds the key
-#          audit tool and registers two short runs of it as tests.
+#          audit tool and registers three short runs of it as tests.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -70,6 +70,12 @@ if(CMAKE_TESTING_ENABLED)
         COMMAND prime-capacitor-audit-keys "${PROJECT_SOURCE_DIR}/tests/audit-keys-invalid-input.txt")
     set_tests_properties(prime-capacitor-audit-keys-invalid PROPERTIES
         PASS_REGULAR_EXPRESSION "Error: line 29: Byte 1 of the line has the value 0x2D,"
+        TIMEOUT 300
+        LABELS "audit")
+    add_test(NAME prime-capacitor-audit-keys-repeated
+        COMMAND prime-capacitor-audit-keys "${PROJECT_SOURCE_DIR}/tests/audit-keys-repeated-input.txt")
+    set_tests_properties(prime-capacitor-audit-keys-repeated PROPERTIES
+        PASS_REGULAR_EXPRESSION "finding line=38 check=duplicate_modulus related_lines=27,28,29,30,31,32,33,34,35,36 more_related_lines=yes"
         TIMEOUT 300
         LABELS "audit")
 endif()

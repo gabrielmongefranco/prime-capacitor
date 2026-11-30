@@ -1215,6 +1215,249 @@ void test_audit(std::vector<BigInteger>& prime_pool, RandomGenerator& random) {
     CHECK(audit_moduli({}).empty());
 }
 
+// ### Related Lists And Shared Primes ###
+
+/// Options that run only the duplicate and shared-prime checks.
+KeyAuditOptions shared_only_options() {
+    KeyAuditOptions options;
+    options.small_factor_bound = 0;
+    options.primality_check = false;
+    options.roca_check = false;
+    options.fermat_steps = 0;
+    options.exponent_window_bits = 0;
+    return options;
+}
+
+/// The 64-bit primes from the first one after start, in ascending order.
+std::vector<std::uint64_t> consecutive_primes(std::uint64_t start, std::size_t count) {
+    std::vector<std::uint64_t> primes;
+    std::uint64_t candidate = start;
+    while (primes.size() < count) {
+        const std::uint64_t prime = prime_capacitor::next_prime(candidate).value_or(0);
+        CHECK(prime != 0);
+        if (prime == 0) {
+            break;
+        }
+        primes.push_back(prime);
+        candidate = prime + 1;
+    }
+    return primes;
+}
+
+/// A modulus repeated many times, and many moduli that share one prime, list
+/// at most maximum_audit_related_moduli related positions each, so memory
+/// and output grow in proportion to the list and not with its square.
+void test_related_limits(std::vector<BigInteger>& prime_pool, RandomGenerator& random) {
+    using prime_capacitor::audit_moduli;
+    using prime_capacitor::maximum_audit_related_moduli;
+    while (prime_pool.size() < 3) {
+        prime_pool.push_back(random_prime_256(random));
+    }
+    const std::size_t copy_count = TierValue<std::size_t>{2000, 20000}.value();
+    const std::size_t star_count = TierValue<std::size_t>{300, 3000}.value();
+
+    // ### Many Copies ###
+    // Positions 0 to copy_count - 1 hold one modulus. Then 11 copies of a
+    // second one, which have exactly 10 other copies each.
+    std::vector<BigInteger> moduli(copy_count, prime_pool[0] * prime_pool[1]);
+    const std::size_t small_group_start = moduli.size();
+    for (std::size_t i = 0; i < maximum_audit_related_moduli + 1; ++i) {
+        moduli.push_back(prime_pool[0] * prime_pool[2]);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    std::vector<ModulusAudit> audits = audit_moduli(moduli, shared_only_options());
+    std::cout << "  audit of " << copy_count << " copies of one modulus: " << seconds_since(start) << " seconds.\n";
+    CHECK_EQUAL(audits.size(), moduli.size());
+    for (std::size_t i = 0; i < std::min(copy_count, audits.size()); ++i) {
+        const KeyFinding duplicate = find(audits[i], KeyCheck::duplicate_modulus);
+        CHECK_EQUAL_AT(i, duplicate.related_moduli.size(), maximum_audit_related_moduli);
+        CHECK_AT(i, duplicate.more_related_moduli);
+        // The first copies other than this one, in ascending order.
+        std::vector<std::size_t> expected;
+        for (std::size_t j = 0; expected.size() < maximum_audit_related_moduli; ++j) {
+            if (j != i) {
+                expected.push_back(j);
+            }
+        }
+        CHECK_AT(i, duplicate.related_moduli == expected);
+        // The two groups share prime_pool[0], and the batch answer is that
+        // prime, below each modulus.
+        const KeyFinding shared = find(audits[i], KeyCheck::shared_prime);
+        CHECK_EQUAL_AT(i, shared.related_moduli.size(), maximum_audit_related_moduli);
+        CHECK_AT(i, shared.more_related_moduli);
+        CHECK_EQUAL_AT(i, shared.factor, std::optional<BigInteger>(prime_pool[0]));
+    }
+    for (std::size_t i = small_group_start; i < audits.size(); ++i) {
+        const KeyFinding duplicate = find(audits[i], KeyCheck::duplicate_modulus);
+        CHECK_EQUAL_AT(i, duplicate.related_moduli.size(), maximum_audit_related_moduli);
+        CHECK_AT(i, !duplicate.more_related_moduli);
+        CHECK_AT(i, std::find(duplicate.related_moduli.begin(), duplicate.related_moduli.end(), i) ==
+                        duplicate.related_moduli.end());
+        CHECK_AT(i, std::all_of(duplicate.related_moduli.begin(), duplicate.related_moduli.end(),
+                                [small_group_start](std::size_t j) { return j >= small_group_start; }));
+    }
+
+    // ### Many Moduli Sharing One Prime ###
+    const std::vector<std::uint64_t> small_primes = consecutive_primes(random.next() >> 1, star_count);
+    moduli.clear();
+    for (const std::uint64_t prime : small_primes) {
+        moduli.push_back(prime_pool[1] * prime);
+    }
+    audits = audit_moduli(moduli, shared_only_options());
+    CHECK_EQUAL(audits.size(), moduli.size());
+    for (std::size_t i = 0; i < audits.size(); ++i) {
+        CHECK_EQUAL_AT(i, audits[i].findings.size(), std::size_t{1});
+        const KeyFinding shared = find(audits[i], KeyCheck::shared_prime);
+        CHECK_EQUAL_AT(i, shared.related_moduli.size(), maximum_audit_related_moduli);
+        CHECK_AT(i, shared.more_related_moduli);
+        CHECK_AT(i, std::is_sorted(shared.related_moduli.begin(), shared.related_moduli.end()));
+        CHECK_AT(i, std::find(shared.related_moduli.begin(), shared.related_moduli.end(), i) ==
+                        shared.related_moduli.end());
+        CHECK_EQUAL_AT(i, shared.factor, std::optional<BigInteger>(prime_pool[1]));
+    }
+}
+
+/// A chain of moduli p_k * p_(k + 1), placed in the list in a shuffled order.
+/// Every modulus but the two ends shares both of its primes, so each batch
+/// answer is the modulus itself, and the answers differ.
+void test_shared_prime_chain(RandomGenerator& random) {
+    using prime_capacitor::audit_moduli;
+    const std::size_t link_count = TierValue<std::size_t>{3000, 30000}.value();
+    const std::vector<std::uint64_t> primes = consecutive_primes(random.next() >> 1, link_count + 1);
+    if (primes.size() != link_count + 1) {
+        return;
+    }
+    std::vector<std::size_t> position_of(link_count);
+    std::iota(position_of.begin(), position_of.end(), std::size_t{0});
+    for (std::size_t i = link_count - 1; i > 0; --i) {
+        std::swap(position_of[i], position_of[static_cast<std::size_t>(random.next_below(i + 1))]);
+    }
+    std::vector<BigInteger> moduli(link_count);
+    for (std::size_t k = 0; k < link_count; ++k) {
+        moduli[position_of[k]] = BigInteger(primes[k]) * primes[k + 1];
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    const std::vector<ModulusAudit> audits = audit_moduli(moduli, shared_only_options());
+    std::cout << "  audit of a chain of " << link_count << " moduli: " << seconds_since(start) << " seconds.\n";
+    CHECK_EQUAL(audits.size(), moduli.size());
+    if (audits.size() != moduli.size()) {
+        return;
+    }
+    for (std::size_t k = 0; k < link_count; ++k) {
+        const std::size_t i = position_of[k];
+        check_findings(moduli, audits, i, {KeyCheck::shared_prime});
+        const KeyFinding shared = find(audits[i], KeyCheck::shared_prime);
+        std::vector<std::size_t> expected;
+        if (k > 0) {
+            expected.push_back(position_of[k - 1]);
+        }
+        if (k + 1 < link_count) {
+            expected.push_back(position_of[k + 1]);
+        }
+        std::sort(expected.begin(), expected.end());
+        CHECK_AT(k, shared.related_moduli == expected);
+        CHECK_AT(k, !shared.more_related_moduli);
+        // The first modulus shares only p_1, and the last only p_k. Every
+        // other one splits into the coprime parts p_k and p_(k + 1), and the
+        // smaller one, p_k, is its factor.
+        const std::uint64_t expected_factor = k == 0 ? primes[1] : primes[k];
+        CHECK_EQUAL_AT(k, shared.factor, std::optional<BigInteger>(BigInteger(expected_factor)));
+    }
+}
+
+/// Random lists of moduli built from a small pool of 64-bit primes, with
+/// squares and copies, checked against greatest common divisors of every
+/// pair: each modulus that shares a prime gets a finding, the related
+/// moduli all share a prime with it, the list is full or complete, and a
+/// modulus that some pair splits gets a factor.
+void test_shared_prime_random(RandomGenerator& random, std::size_t modulus_count, std::size_t pool_size) {
+    using prime_capacitor::audit_moduli;
+    using prime_capacitor::maximum_audit_related_moduli;
+    const std::vector<std::uint64_t> pool = consecutive_primes(random.next() >> 2, pool_size);
+    const std::vector<std::uint64_t> fresh = consecutive_primes((random.next() >> 2) | (std::uint64_t{1} << 62),
+                                                                modulus_count);
+    if (pool.size() != pool_size || fresh.size() != modulus_count) {
+        return;
+    }
+    std::vector<BigInteger> moduli;
+    for (std::size_t i = 0; i < modulus_count; ++i) {
+        if (i > 0 && random.next_below(20) == 0) {
+            moduli.push_back(moduli[static_cast<std::size_t>(random.next_below(i))]);
+            continue;
+        }
+        BigInteger modulus(1);
+        const std::uint64_t factor_count = 1 + random.next_below(3);
+        for (std::uint64_t f = 0; f < factor_count; ++f) {
+            const std::uint64_t prime = pool[static_cast<std::size_t>(random.next_below(pool.size()))];
+            modulus = modulus * prime;
+            if (random.next_below(4) == 0) {
+                modulus = modulus * prime;
+            }
+        }
+        if (random.next_below(2) == 0) {
+            modulus = modulus * fresh[i];
+        }
+        moduli.push_back(modulus < BigInteger(3) ? BigInteger(3) : modulus);
+    }
+
+    const std::vector<ModulusAudit> audits = audit_moduli(moduli, shared_only_options());
+    CHECK_EQUAL(audits.size(), moduli.size());
+    if (audits.size() != moduli.size()) {
+        return;
+    }
+    for (std::size_t i = 0; i < moduli.size(); ++i) {
+        std::vector<std::size_t> partners;
+        bool split_by_a_pair = false;
+        for (std::size_t j = 0; j < moduli.size(); ++j) {
+            if (moduli[j] == moduli[i]) {
+                continue;
+            }
+            const BigInteger common = prime_capacitor::gcd(moduli[i], moduli[j]);
+            if (common > BigInteger(1)) {
+                partners.push_back(j);
+                split_by_a_pair = split_by_a_pair || common < moduli[i];
+            }
+        }
+        const bool has_finding = std::any_of(audits[i].findings.begin(), audits[i].findings.end(),
+                                             [](const KeyFinding& f) { return f.check == KeyCheck::shared_prime; });
+        CHECK_EQUAL_AT(i, has_finding, !partners.empty());
+        if (!has_finding || partners.empty()) {
+            continue;
+        }
+        const KeyFinding shared = find(audits[i], KeyCheck::shared_prime);
+        CHECK_AT(i, std::is_sorted(shared.related_moduli.begin(), shared.related_moduli.end()));
+        CHECK_AT(i, std::includes(partners.begin(), partners.end(), shared.related_moduli.begin(),
+                                  shared.related_moduli.end()));
+        CHECK_EQUAL_AT(i, shared.related_moduli.size(), std::min(partners.size(), maximum_audit_related_moduli));
+        CHECK_EQUAL_AT(i, shared.more_related_moduli, partners.size() > maximum_audit_related_moduli);
+        if (split_by_a_pair) {
+            CHECK_AT(i, shared.factor.has_value());
+        }
+        if (shared.factor) {
+            CHECK_AT(i, *shared.factor > BigInteger(1) && *shared.factor < moduli[i]);
+            CHECK_AT(i, (moduli[i] % *shared.factor).is_zero());
+        }
+    }
+}
+
+/// A product of two primes can pass the strong probable-prime test to base
+/// 2, so not_proven_composite can mark a valid RSA modulus, as the
+/// documentation of KeyCheck says. Both factors were checked with 40 random
+/// Miller-Rabin bases in Python; the modulus passes base 2.
+void test_base_2_pseudoprime_modulus() {
+    const BigInteger p(769602407941u);
+    const BigInteger q(1539204815881u);
+    const BigInteger modulus = p * q;
+    CHECK(modulus.to_decimal() == "1184575732616401157311021");
+    CHECK(modulus.bit_length() > 64);
+    const std::vector<ModulusAudit> audits = prime_capacitor::audit_moduli({modulus});
+    CHECK_EQUAL(audits.size(), std::size_t{1});
+    if (audits.size() == 1) {
+        check_findings({modulus}, audits, 0, {KeyCheck::not_proven_composite});
+    }
+}
+
 void run_tests() {
     RandomGenerator random(0x6B657961756469u);
     std::vector<BigInteger> prime_pool;
@@ -1232,8 +1475,15 @@ void run_tests() {
     test_roca(prime_pool, random);
     test_close_primes(prime_pool, random);
     test_audit(prime_pool, random);
+    test_related_limits(prime_pool, random);
+    test_shared_prime_chain(random);
+    test_base_2_pseudoprime_modulus();
+    for (std::size_t round = 0; round < 4; ++round) {
+        test_shared_prime_random(random, 300, 40 + 40 * round);
+    }
 
     if (test_support::long_tier()) {
+        test_shared_prime_random(random, 3000, 400);
         test_batch_gcd_large();
         test_reciprocal({10000, 50000, 200000}, false);
         test_random_lines(2, 10000);

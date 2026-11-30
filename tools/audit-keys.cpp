@@ -126,6 +126,9 @@ bool is_safe_to_show(std::string_view text) {
     return true;
 }
 
+static_assert(prime_capacitor::maximum_audit_related_moduli == 10,
+              "the help text gives the number of related lines a finding lists");
+
 int report_usage_error(const std::string& message) {
     std::cerr << "Error: " << message << " Run prime-capacitor-audit-keys --help to see the options." << std::endl;
     return exit_input_error;
@@ -163,8 +166,9 @@ void print_help() {
            "                        does not count as a weakness.\n"
            "  small_factor          A prime factor up to the trial division bound.\n"
            "  not_proven_composite  The modulus is prime, or passed the strong\n"
-           "                        probable-prime test to base 2. A real RSA modulus\n"
-           "                        always fails that test.\n"
+           "                        probable-prime test to base 2. Almost every\n"
+           "                        product of two primes fails that test, but a few\n"
+           "                        pass it, so this can also mark a valid modulus.\n"
            "  shared_prime          A prime shared with another modulus in the input,\n"
            "                        found with batch greatest common divisors.\n"
            "  close_primes          Two primes close enough for Fermat's method or the\n"
@@ -208,6 +212,10 @@ void print_help() {
            "  default checks          about 0.03 seconds, plus the batch greatest\n"
            "                          common divisors: about 1 second for 1,000 moduli,\n"
            "                          37 seconds for 10,000, and 4 minutes for 32,768\n"
+           "                          (the batch takes 6 to 7.5 times as long when\n"
+           "                          many moduli share primes in a chain)\n"
+           "  default checks, larger  0.07 seconds at 4,096 bits, 0.3 at 8,192 bits,\n"
+           "  moduli                  and 1.3 at 16,384 bits\n"
            "  --exponent-window-bits  0.006 seconds at 24 bits, 0.07 at 32, 1.6 at 40\n"
            "  --fermat-steps          0.021 seconds for 1,048,576 steps\n"
            "  --p-minus-1 100000,10000000     0.63 seconds\n"
@@ -218,10 +226,14 @@ void print_help() {
            "  Standard output gets one record per line, as key=value fields:\n"
            "    # prime-capacitor-audit-keys output version 1\n"
            "    modulus line=N bits=B findings=F\n"
-           "    finding line=N check=NAME [factor_bits=B] [related_lines=N,N] [factor=0x...]\n"
+           "    finding line=N check=NAME [factor_bits=B] [related_lines=N,N]\n"
+           "            [more_related_lines=yes] [factor=0x...]\n"
            "    summary moduli=M weak=W findings=F\n"
-           "  related_lines lists the other copies of a repeated modulus, or the moduli\n"
-           "  that share a prime with this one. factor= appears only with --show-factors.\n"
+           "  A finding record is one line; it is shown on two lines above to fit.\n"
+           "  related_lines lists up to 10 other copies of a repeated modulus, or up to\n"
+           "  10 moduli that share a prime with this one. more_related_lines=yes means\n"
+           "  that there are more than it lists. factor= appears only with\n"
+           "  --show-factors.\n"
            "  A modulus is weak when it has a finding other than duplicate_modulus.\n"
            "  Unless --quiet is given, a summary for people goes to standard error.\n"
            "\n"
@@ -493,6 +505,9 @@ std::size_t write_records(const ModulusList& list, const std::vector<ModulusAudi
                 for (std::size_t i = 0; i < finding.related_moduli.size(); ++i) {
                     std::cout << (i == 0 ? "" : ",") << list.moduli[finding.related_moduli[i]].line_number;
                 }
+            }
+            if (finding.more_related_moduli) {
+                std::cout << " more_related_lines=yes";
             }
             if (finding.factor && options.show_factors) {
                 std::cout << " factor=" << to_hex(*finding.factor);

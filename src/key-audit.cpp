@@ -29,6 +29,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -550,6 +551,259 @@ struct DistinctModulus {
     }
 };
 
+// ### Coprime Parts Of Shared Answers ###
+
+bool is_above_one(const Words& value) {
+    return detail::compare(value, Words{1}) > 0;
+}
+
+/// a / b for a b that divides a.
+Words exact_quotient(const Words& a, const Words& b) {
+    detail::DivisionResult result = detail::divide(a, b);
+    if (!result.remainder.empty()) {
+        report_defect("a number that should divide another one does not.");
+    }
+    return std::move(result.quotient);
+}
+
+/// Sorts values and removes repeats and values of 1 or less.
+void sort_without_repeats(std::vector<Words>& values) {
+    values.erase(std::remove_if(values.begin(), values.end(), [](const Words& value) { return !is_above_one(value); }),
+                 values.end());
+    std::sort(values.begin(), values.end(),
+              [](const Words& a, const Words& b) { return detail::compare(a, b) < 0; });
+    values.erase(std::unique(values.begin(), values.end(),
+                             [](const Words& a, const Words& b) { return detail::compare(a, b) == 0; }),
+                 values.end());
+}
+
+/// Pairwise coprime numbers above 1 whose products give each of the values:
+/// two numbers a and b with g = gcd(a, b) > 1 are replaced by g, a / g, and
+/// b / g until no such pair is left. The product of all the numbers falls at
+/// each step, so the loop ends. It is used only on the two parts, made of
+/// the same primes, that one pair of numbers sharing those primes gives, so
+/// the list stays short.
+std::vector<Words> coprime_parts_of_few(std::vector<Words> parts) {
+    sort_without_repeats(parts);
+    for (bool split = true; split;) {
+        split = false;
+        for (std::size_t i = 0; i < parts.size() && !split; ++i) {
+            for (std::size_t j = i + 1; j < parts.size() && !split; ++j) {
+                Words common = detail::gcd(parts[i], parts[j]);
+                if (!is_above_one(common)) {
+                    continue;
+                }
+                Words first_rest = exact_quotient(parts[i], common);
+                Words second_rest = exact_quotient(parts[j], common);
+                parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(j));
+                parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(i));
+                parts.push_back(std::move(common));
+                parts.push_back(std::move(first_rest));
+                parts.push_back(std::move(second_rest));
+                sort_without_repeats(parts);
+                split = true;
+            }
+        }
+    }
+    return parts;
+}
+
+/// Splits value into the largest divisor made only of primes that divide
+/// primes_of, and the rest, which has none of those primes.
+std::pair<Words, Words> split_by_primes_of(const Words& value, const Words& primes_of) {
+    Words part{1};
+    Words rest = value;
+    for (Words common = detail::gcd(rest, primes_of); is_above_one(common); common = detail::gcd(rest, common)) {
+        part = detail::multiply(part, common);
+        rest = exact_quotient(rest, common);
+    }
+    return {std::move(part), std::move(rest)};
+}
+
+/// Lists below this many pairs are compared directly with gcd, which costs
+/// less than a batch for so few numbers.
+constexpr std::size_t direct_pair_limit = 16;
+
+/// Adds to pairs every (x, y) from the positions in xs and ys for which
+/// gcd(left[x], right[y]) > 1. The left values must be pairwise coprime, and
+/// so must the right values. Then the batch answer of a left value over
+/// both lists is its greatest common divisor with the product of the right
+/// values, and the other way round, so one batch shows which values have a
+/// partner on the other side. The side with more such values is cut in
+/// half until a side has one value left, which then pairs with every value
+/// left on the other side. Two coprime values cannot share the same prime,
+/// so a value has at most one partner for each of its primes, and the work
+/// grows with the number of pairs found, not with the square of the lists.
+void find_pairs_between(const std::vector<Words>& left, const std::vector<std::size_t>& xs,
+                        const std::vector<Words>& right, const std::vector<std::size_t>& ys,
+                        std::vector<std::pair<std::size_t, std::size_t>>& pairs) {
+    if (xs.empty() || ys.empty()) {
+        return;
+    }
+    // Written as a division so that the product cannot wrap with a 32-bit size_t.
+    if (xs.size() <= direct_pair_limit / ys.size()) {
+        for (const std::size_t x : xs) {
+            for (const std::size_t y : ys) {
+                if (is_above_one(detail::gcd(left[x], right[y]))) {
+                    pairs.emplace_back(x, y);
+                }
+            }
+        }
+        return;
+    }
+
+    // ### Keep The Values That Have A Partner ###
+    std::vector<Words> values;
+    values.reserve(xs.size() + ys.size());
+    for (const std::size_t x : xs) {
+        values.push_back(left[x]);
+    }
+    for (const std::size_t y : ys) {
+        values.push_back(right[y]);
+    }
+    const std::vector<Words> answers = detail::batch_gcd_words(values);
+    values.clear();
+    values.shrink_to_fit();
+    std::vector<std::size_t> paired_xs;
+    std::vector<std::size_t> paired_ys;
+    for (std::size_t i = 0; i < xs.size(); ++i) {
+        if (is_above_one(answers[i])) {
+            paired_xs.push_back(xs[i]);
+        }
+    }
+    for (std::size_t i = 0; i < ys.size(); ++i) {
+        if (is_above_one(answers[xs.size() + i])) {
+            paired_ys.push_back(ys[i]);
+        }
+    }
+    if (paired_xs.empty() || paired_ys.empty()) {
+        if (paired_xs.size() != paired_ys.size()) {
+            report_defect("a value has a partner on the other side, but no value there has one.");
+        }
+        return;
+    }
+
+    // ### Pair Or Cut In Half ###
+    if (paired_xs.size() == 1 || paired_ys.size() == 1) {
+        for (const std::size_t x : paired_xs) {
+            for (const std::size_t y : paired_ys) {
+                pairs.emplace_back(x, y);
+            }
+        }
+        return;
+    }
+    if (paired_xs.size() >= paired_ys.size()) {
+        const auto middle = paired_xs.begin() + static_cast<std::ptrdiff_t>(paired_xs.size() / 2);
+        find_pairs_between(left, std::vector<std::size_t>(paired_xs.begin(), middle), right, paired_ys, pairs);
+        find_pairs_between(left, std::vector<std::size_t>(middle, paired_xs.end()), right, paired_ys, pairs);
+    } else {
+        const auto middle = paired_ys.begin() + static_cast<std::ptrdiff_t>(paired_ys.size() / 2);
+        find_pairs_between(left, paired_xs, right, std::vector<std::size_t>(paired_ys.begin(), middle), pairs);
+        find_pairs_between(left, paired_xs, right, std::vector<std::size_t>(middle, paired_ys.end()), pairs);
+    }
+}
+
+/// One number of a coprime base: it is above 1 and coprime to every other
+/// part, and owners lists, in ascending order, the positions of the values
+/// that it divides. Each value is a product of powers of the parts that it
+/// owns, so a value shares a prime with a part exactly when it owns it.
+struct CoprimePart {
+    Words value;
+    std::vector<std::size_t> owners;
+};
+
+/// The coprime base of the values of two coprime bases. Parts that share a
+/// prime with no part of the other base stay as they are. For each pair x, y
+/// that shares a prime, g = gcd(x, y) holds exactly the primes they share;
+/// the parts of x and of y made of those primes are split with
+/// coprime_parts_of_few, and what is left of x and of y stays as a part of
+/// its own. The g of different pairs are coprime, because the parts within
+/// each base are.
+std::vector<CoprimePart> merge_coprime_parts(std::vector<CoprimePart> left, std::vector<CoprimePart> right) {
+    std::vector<Words> left_values;
+    std::vector<Words> right_values;
+    left_values.reserve(left.size());
+    right_values.reserve(right.size());
+    for (const CoprimePart& part : left) {
+        left_values.push_back(part.value);
+    }
+    for (const CoprimePart& part : right) {
+        right_values.push_back(part.value);
+    }
+    std::vector<std::size_t> xs(left.size());
+    std::vector<std::size_t> ys(right.size());
+    std::iota(xs.begin(), xs.end(), std::size_t{0});
+    std::iota(ys.begin(), ys.end(), std::size_t{0});
+    std::vector<std::pair<std::size_t, std::size_t>> pairs;
+    find_pairs_between(left_values, xs, right_values, ys, pairs);
+
+    std::vector<CoprimePart> merged;
+    merged.reserve(left.size() + right.size() + 2 * pairs.size());
+    std::vector<bool> left_paired(left.size(), false);
+    std::vector<bool> right_paired(right.size(), false);
+    for (const auto& [x, y] : pairs) {
+        const Words common = detail::gcd(left_values[x], right_values[y]);
+        auto [left_part, left_rest] = split_by_primes_of(left_values[x], common);
+        auto [right_part, right_rest] = split_by_primes_of(right_values[y], common);
+        left_values[x] = std::move(left_rest);
+        right_values[y] = std::move(right_rest);
+        left_paired[x] = true;
+        right_paired[y] = true;
+        std::vector<std::size_t> owners;
+        owners.reserve(left[x].owners.size() + right[y].owners.size());
+        std::set_union(left[x].owners.begin(), left[x].owners.end(), right[y].owners.begin(), right[y].owners.end(),
+                       std::back_inserter(owners));
+        for (Words& piece : coprime_parts_of_few({std::move(left_part), std::move(right_part)})) {
+            merged.push_back(CoprimePart{std::move(piece), owners});
+        }
+    }
+    const auto keep_rest = [&merged](std::vector<CoprimePart>& parts, std::vector<Words>& rests,
+                                     const std::vector<bool>& paired) {
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            if (!paired[i]) {
+                merged.push_back(std::move(parts[i]));
+            } else if (is_above_one(rests[i])) {
+                merged.push_back(CoprimePart{std::move(rests[i]), std::move(parts[i].owners)});
+            }
+        }
+    };
+    keep_rest(left, left_values, left_paired);
+    keep_rest(right, right_values, right_paired);
+    return merged;
+}
+
+/// A coprime base of values[first] to values[last - 1], which must be above
+/// 1, built by merging the bases of the two halves.
+std::vector<CoprimePart> coprime_parts(const std::vector<Words>& values, std::size_t first, std::size_t last) {
+    if (last - first == 1) {
+        return {CoprimePart{values[first], {first}}};
+    }
+    const std::size_t middle = first + (last - first) / 2;
+    return merge_coprime_parts(coprime_parts(values, first, middle), coprime_parts(values, middle, last));
+}
+
+// ### Shared Primes ###
+
+/// Related positions for one finding: at most maximum_audit_related_moduli,
+/// and a flag for more.
+struct RelatedList {
+    std::vector<std::size_t> positions;
+    bool more = false;
+
+    /// Adds the copies of one distinct modulus. Returns false once the list
+    /// is full and another position was left out.
+    bool add_copies(const std::vector<std::size_t>& copies) {
+        for (const std::size_t copy : copies) {
+            if (positions.size() == maximum_audit_related_moduli) {
+                more = true;
+                return false;
+            }
+            positions.push_back(copy);
+        }
+        return true;
+    }
+};
+
 /// Step 4: shared primes, from batch greatest common divisors over the
 /// distinct moduli.
 void find_shared_primes(std::vector<DistinctModulus>& moduli, const KeyAuditOptions& options) {
@@ -569,7 +823,7 @@ void find_shared_primes(std::vector<DistinctModulus>& moduli, const KeyAuditOpti
     // prime exactly when their answers do.
     std::vector<std::size_t> weak;
     for (std::size_t i = 0; i < answers.size(); ++i) {
-        if (detail::compare(answers[i], Words{1}) > 0) {
+        if (is_above_one(answers[i])) {
             weak.push_back(i);
         }
     }
@@ -589,12 +843,14 @@ void find_shared_primes(std::vector<DistinctModulus>& moduli, const KeyAuditOpti
         class_of[weak[position]] = classes.size() - 1;
     }
 
-    // ### Link Classes Whose Answers Share A Prime ###
+    // ### Split The Answers That Share A Prime Into Coprime Parts ###
     // Usually each answer is one shared prime, the answers are coprime, and
-    // one more batch over the distinct answers shows it with no pairwise
-    // work. Only the answers that share a prime with another one are
-    // compared in pairs.
-    std::vector<std::vector<std::size_t>> linked(classes.size());
+    // one more batch over the distinct answers shows it. The answers that
+    // share a prime with another one are split into a coprime base. Two
+    // classes then share a prime exactly when they own a common part, and a
+    // part below an answer is a factor of the moduli with that answer.
+    std::vector<CoprimePart> parts;
+    std::vector<std::vector<std::size_t>> parts_of_class(classes.size());
     if (classes.size() >= 2) {
         std::vector<Words> class_answers;
         class_answers.reserve(classes.size());
@@ -603,35 +859,56 @@ void find_shared_primes(std::vector<DistinctModulus>& moduli, const KeyAuditOpti
         }
         const std::vector<Words> class_overlap = detail::batch_gcd_words(class_answers);
         std::vector<std::size_t> overlapping;
+        std::vector<Words> overlapping_answers;
         for (std::size_t c = 0; c < classes.size(); ++c) {
-            if (detail::compare(class_overlap[c], Words{1}) > 0) {
+            if (is_above_one(class_overlap[c])) {
                 overlapping.push_back(c);
+                overlapping_answers.push_back(std::move(class_answers[c]));
             }
         }
-        for (std::size_t a = 0; a < overlapping.size(); ++a) {
-            for (std::size_t b = a + 1; b < overlapping.size(); ++b) {
-                const Words common = detail::gcd(class_answers[overlapping[a]], class_answers[overlapping[b]]);
-                if (detail::compare(common, Words{1}) > 0) {
-                    linked[overlapping[a]].push_back(overlapping[b]);
-                    linked[overlapping[b]].push_back(overlapping[a]);
-                }
+        if (!overlapping.empty()) {
+            parts = coprime_parts(overlapping_answers, 0, overlapping_answers.size());
+        }
+        for (std::size_t p = 0; p < parts.size(); ++p) {
+            for (std::size_t& owner : parts[p].owners) {
+                owner = overlapping[owner];
+                parts_of_class[owner].push_back(p);
             }
         }
     }
 
     // ### Record The Findings ###
     for (const std::size_t i : weak) {
-        std::vector<std::size_t> partners;
-        for (const std::size_t j : classes[class_of[i]]) {
-            if (j != i) {
-                partners.push_back(j);
+        const std::size_t own_class = class_of[i];
+        RelatedList related;
+        bool room = true;
+        for (const std::size_t j : classes[own_class]) {
+            if (j != i && !related.add_copies(moduli[j].copies)) {
+                room = false;
+                break;
             }
         }
-        for (const std::size_t other_class : linked[class_of[i]]) {
-            partners.insert(partners.end(), classes[other_class].begin(), classes[other_class].end());
+        // Each class visited adds at least one position, so this list stays
+        // short.
+        std::vector<std::size_t> visited_classes{own_class};
+        for (std::size_t k = 0; room && k < parts_of_class[own_class].size(); ++k) {
+            for (const std::size_t other_class : parts[parts_of_class[own_class][k]].owners) {
+                if (std::find(visited_classes.begin(), visited_classes.end(), other_class) != visited_classes.end()) {
+                    continue;
+                }
+                visited_classes.push_back(other_class);
+                for (const std::size_t j : classes[other_class]) {
+                    if (!related.add_copies(moduli[j].copies)) {
+                        room = false;
+                        break;
+                    }
+                }
+                if (!room) {
+                    break;
+                }
+            }
         }
-        std::sort(partners.begin(), partners.end());
-        if (partners.empty()) {
+        if (related.positions.empty()) {
             report_defect("a modulus that shares a prime has no partner in the list.");
         }
 
@@ -639,24 +916,25 @@ void find_shared_primes(std::vector<DistinctModulus>& moduli, const KeyAuditOpti
         std::optional<BigInteger> factor;
         if (answer < moduli[i].value) {
             factor = answer;
-        } else {
-            // Each prime of the modulus is shared, so look for a partner
-            // that shares only part of it.
-            for (const std::size_t j : partners) {
-                BigInteger common = gcd(moduli[i].value, moduli[j].value);
-                if (common > big_one && common < moduli[i].value) {
-                    factor = std::move(common);
-                    break;
+        } else if (!parts_of_class[own_class].empty()) {
+            // Each prime of the modulus is shared. Its smallest coprime part
+            // is a factor when the modulus has another part or is a power of
+            // this one.
+            const Words* smallest = nullptr;
+            for (const std::size_t p : parts_of_class[own_class]) {
+                if (smallest == nullptr || detail::compare(parts[p].value, *smallest) < 0) {
+                    smallest = &parts[p].value;
                 }
+            }
+            if (detail::compare(*smallest, answers[i]) < 0) {
+                factor = BigInteger::from_words(*smallest);
             }
         }
         KeyFinding finding = factor ? finding_with_factor(KeyCheck::shared_prime, moduli[i].value, std::move(*factor))
                                     : finding_without_factor(KeyCheck::shared_prime);
-        for (const std::size_t j : partners) {
-            finding.related_moduli.insert(finding.related_moduli.end(), moduli[j].copies.begin(),
-                                          moduli[j].copies.end());
-        }
-        std::sort(finding.related_moduli.begin(), finding.related_moduli.end());
+        std::sort(related.positions.begin(), related.positions.end());
+        finding.related_moduli = std::move(related.positions);
+        finding.more_related_moduli = related.more;
         moduli[i].add(std::move(finding));
     }
 }
@@ -1026,11 +1304,18 @@ std::vector<ModulusAudit> audit_moduli(const std::vector<BigInteger>& moduli, co
         ModulusAudit& audit = result[index];
         audit.index = index;
         if (modulus.copies.size() > 1) {
+            // The copies are in ascending order, so the list holds the first
+            // copies other than this one.
             KeyFinding duplicate = finding_without_factor(KeyCheck::duplicate_modulus);
             for (const std::size_t other : modulus.copies) {
-                if (other != index) {
-                    duplicate.related_moduli.push_back(other);
+                if (other == index) {
+                    continue;
                 }
+                if (duplicate.related_moduli.size() == maximum_audit_related_moduli) {
+                    duplicate.more_related_moduli = true;
+                    break;
+                }
+                duplicate.related_moduli.push_back(other);
             }
             audit.findings.push_back(std::move(duplicate));
         }
