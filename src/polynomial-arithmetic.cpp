@@ -312,6 +312,12 @@ PolynomialRing::PolynomialRing(const BigMontgomery& montgomery, std::size_t maxi
         throw std::invalid_argument("The longest polynomial factor must be 1 or more coefficients. Pass a larger "
                                     "length.");
     }
+    // Checked before doubling, so a length near 2^64 cannot wrap to a short transform.
+    const std::uint64_t longest_factor = std::uint64_t{1} << (maximum_ntt_log_length - 1);
+    if (static_cast<std::uint64_t>(maximum_length) > longest_factor) {
+        throw std::invalid_argument("The polynomial factors would need a transform longer than 2^18 points. Pass a "
+                                    "shorter length.");
+    }
     maximum_log_length_ = ceiling_log2(2 * static_cast<std::uint64_t>(maximum_length) - 1);
     if (maximum_log_length_ > maximum_ntt_log_length) {
         throw std::invalid_argument("The polynomial factors would need a transform longer than 2^18 points. Pass a "

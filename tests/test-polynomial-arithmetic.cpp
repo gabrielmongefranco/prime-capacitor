@@ -31,6 +31,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -275,7 +276,8 @@ void check_transform_primes() {
 }
 
 /// Checks the arguments that a ring refuses: a length of 0, a length that
-/// needs a transform above 2^18 points, and a modulus that needs more than
+/// needs a transform above 2^18 points (including lengths near the top of
+/// std::size_t), and a modulus that needs more than
 /// 288 primes. 137 full words need 288 primes for 241 coefficients, the
 /// smallest block of the second stage, and 138 words need 290.
 void check_ring_limits() {
@@ -288,6 +290,10 @@ void check_ring_limits() {
                 invalid);
     CHECK_EQUAL(exception_thrown_by([&] { detail::PolynomialRing ring(montgomery, std::size_t{1} << 17); }),
                 std::string("none"));
+    // Lengths whose double does not fit in 64 bits must be refused, not wrapped.
+    const std::size_t largest = std::numeric_limits<std::size_t>::max();
+    CHECK_EQUAL(exception_thrown_by([&] { detail::PolynomialRing ring(montgomery, largest / 2 + 2); }), invalid);
+    CHECK_EQUAL(exception_thrown_by([&] { detail::PolynomialRing ring(montgomery, largest); }), invalid);
 
     const Words wide = random_modulus(random, 137);
     const detail::BigMontgomery wide_montgomery(wide.data(), wide.size());
