@@ -51,12 +51,10 @@ Run these commands from the repository folder.
    ctest --test-dir build --output-on-failure
    ```
 
-The tests run their quick tier by default, which took about 13 seconds in an
-optimized build on a computer with 4 cores before the tests for large-number
-arithmetic and factoring were added. Those tests add several seconds, and the
-new total has not been measured on a computer with no other work. To run the
-long tier, which adds the large sweeps, configure with
-`-DPRIME_CAPACITOR_LONG_TESTS=ON`. The
+The tests run their quick tier by default. In an optimized build on a computer
+with 4 cores, it took about 37 seconds one test at a time, or about 10 seconds
+with `ctest -j4`, measured on 2026-12-01. To run the long tier, which adds the
+large sweeps, configure with `-DPRIME_CAPACITOR_LONG_TESTS=ON`. The
 [verification page](verification.md#quick-and-long-tiers) describes both tiers.
 
 The library file is `build/libprime-capacitor.a` on Linux and macOS. To build a
@@ -204,9 +202,10 @@ std::optional<BigInteger> previous = prime_capacitor::previous_prime(value);
   separators. Other text throws `prime_capacitor::InvalidNumberError`.
 - `from_decimal` accepts at most 1,024 bits unless you pass a different maximum
   as its second argument, up to 2,097,152. A larger number throws
-  `std::length_error`. Writing the text of a 131,072-bit number took 0.03
-  seconds, and reading it took 0.003 seconds. A number of 2,097,152 bits took
-  about 0.6 seconds to write and 0.05 seconds to read.
+  `std::length_error`. On one core, writing the text of a 131,072-bit number
+  took 0.002 seconds, and reading it took 0.0006 seconds. A number of
+  2,097,152 bits took about 0.11 seconds to write and 0.05 seconds to read,
+  with the maximum set to 2,097,152.
 - `power_of_two` and the arithmetic operators build inputs such as 2^100 + 7.
 - Numbers below 2^64 give the same answers as the 64-bit functions, and strict
   mode works the same way for them.
@@ -465,10 +464,18 @@ int main() {
   division by zero or a modulus of zero.
 - Products whose shorter factor has 32 words (2,048 bits) or more use the
   Karatsuba method, so the time grows with about the 1.6th power of the size.
-  Measured on one core, a product of two 4,096-bit numbers took 1.7
-  microseconds, and a quotient of 8,192 by 4,096 bits took 5.5 microseconds.
-  The [benchmarks page](benchmarks.md#arithmetic-and-factoring-of-large-numbers)
+  Quotients whose divisor and quotient both have 48 words (3,072 bits) or
+  more use a divide-and-conquer method built on those products. Measured on
+  one core, a product of two 4,096-bit numbers took 1.7 microseconds, and a
+  quotient of 8,192 by 4,096 bits took 5.4 microseconds. The
+  [benchmarks page](benchmarks.md#arithmetic-and-factoring-of-large-numbers)
   has the other times.
+- Near the capacity, the slowest operations are `gcd`, `inverse_modulo`, and
+  `power_modulo`. Measured on one core for numbers of 2,097,151 bits, `gcd`
+  took about 3.2 seconds, `inverse_modulo` with an odd modulus about 6.7
+  seconds, and `power_modulo` with a 64-bit exponent about 8.9 seconds, for
+  odd and even moduli alike. A quotient of 2,097,151 by 1,048,576 bits took
+  about 0.026 seconds, and `integer_square_root` about 0.1 seconds.
 - Like the rest of the library, the arithmetic does not run in constant time.
   Do not use it on secret values in cryptography.
 
@@ -532,7 +539,7 @@ The `cofactor_kind` says what is known about the part left over.
   for 2^24, on one core. Copies share the same products and can be used by several threads.
 - `factor_with_bound` with the bound 2^20 took about 3.6 milliseconds for a
   random 1,024-bit number. With the bound 2^24 and a `SmallPrimeProducts`,
-  finding the primes of a random number of 131,072 bits took about 0.6
+  finding the primes of a random number of 131,072 bits took about 0.4
   seconds. The base-2 test of a
   large cofactor adds about 0.1 seconds at 8,192 bits.
 - n of 0 and a bound outside its range throw `std::invalid_argument`.
@@ -584,10 +591,22 @@ much work `factor` does.
   curve counts that the GMP-ECM program advises. The same n and options
   always give the same answer.
 - A part with no factor found costs the whole search. On one core, the search
-  with the default 20 digits took about 0.5 seconds for a 256-bit part, 2
-  seconds at 512 bits, 3 seconds at 1,024 bits, 24 seconds at 2,048 bits, and
-  40 seconds at 4,096 bits. With 25 digits it took about 10 times as long.
+  with the default 20 digits took about 1.3 seconds for a 256-bit part, 2.3
+  seconds at 512 bits, 6 seconds at 1,024 bits, 19 seconds at 2,048 bits, and
+  73 seconds at 4,096 bits. With 25 digits it took about 15 times as long.
   Parts that are found prime, and parts too large to test, are not searched.
+- From 30 digits on, and for 25 digits on parts of up to 320 bits, the search
+  uses a second stage based on polynomial arithmetic, which plans for at most
+  256 MiB (mebibytes; one MiB is 1,048,576 bytes) of memory. The largest peak
+  measured was about 228 MiB, on a part of 512 bits. The rows for 60 and 65
+  digits use the full bounds of the GMP-ECM table. On a part of 287 bits, one
+  curve of the 65-digit row takes about 20 minutes, partly estimated, and the
+  row has 77,666 curves, so a search with 65 digits that finds nothing would
+  take years on one core.
+- Any part, up to the capacity, is written as a perfect power when it is
+  one. For example, `factor` gives (2^1048573 - 1)^2, a number of 2,097,146
+  bits, as one part with exponent 2 and the status unknown, in about 2
+  seconds.
 - A part that is proven prime at 1,024 bits takes about 2 seconds with the
   AVX-512 IFMA instructions and about 10 seconds without them. Raise
   `maximum_proof_bits` only when you can wait for larger proofs.
@@ -628,6 +647,14 @@ d = prime_capacitor::find_factor_ecm(m67, 11000, 1900000, 74, 6);  // 193707721
   grows with b1, b2, and the square of the length of n. One ECM curve with
   b1 = 11,000 and b2 = 1,900,000 took about 30 milliseconds on a 512-bit
   number.
+- A large b2 needs much more memory. The second stage switches to polynomial
+  arithmetic when b1 is at least 2,310, n has at most about 8,700 bits, and
+  b2 - b1 is at least a minimum that grows with n: 10,000,000 for n of up to
+  320 bits, up to 70,000,000 above 1,536 bits. That stage is much faster for
+  a large b2 and plans for at most 256 MiB for each call. The largest peak
+  measured was about 228 MiB, for one curve on a 512-bit number with
+  b1 = 295,680 and b2 = 10^11. Each thread that runs a method at the same
+  time can use that much. A smaller b2 - b1 needs only a few MiB.
 
 #### Factoring from a multiple of lambda(n)
 

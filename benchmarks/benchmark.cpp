@@ -3,13 +3,14 @@ This file is part of Prime Capacitor
 benchmark.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Benchmark program. It times is prime, next prime, and previous prime on
          fixed batches of 64-bit inputs and of large numbers up to 1,024 bits,
          proofs of 512-bit and 1,024-bit primes on one thread and on every
          processor, and Mersenne and Proth primes of up to 19,937 bits. It
-         compares is prime with a textbook test, times prime counts and the
-         n-th prime, and prints the timing tables that the documentation
+         compares is prime with a textbook test, times prime counts, the
+         n-th prime, and arithmetic and factoring of large numbers of up to
+         2,097,151 bits, and prints the timing tables that the documentation
          quotes.
 Notes: See README file for documentation and full license information.
 
@@ -518,8 +519,10 @@ void print_help() {
                  "ranges from 10^12 and near 2^64, and nth_prime from 10^9 to 10^11, with one call\n"
                  "each. A short table after it compares the time of counting one block of 10^6,\n"
                  "10^7, or 10^8 numbers with the memory of a list of prime counts stored every\n"
-                 "block. The full run takes under a minute, and needs about 400 MB of memory for\n"
-                 "the range near 2^64.\n"
+                 "block. Two more tables time factoring and the helpers modulo a prime for 64-bit\n"
+                 "numbers, and arithmetic and factoring of large numbers of up to 2,097,151 bits.\n"
+                 "The full run takes under a minute, and needs about 400 MB of memory for the range\n"
+                 "near 2^64.\n"
                  "\n"
                  "Usage: prime-capacitor-benchmark [--quick] [--table-limit N] [--help]\n"
                  "\n"
@@ -1426,10 +1429,12 @@ void run_large_factoring_section(bool quick) {
 
     std::cout << "\nArithmetic and factoring of large numbers\n";
     std::cout << "Each row gives the time per call. The arithmetic rows and factor_with_bound use random\n"
-                 "odd inputs, the curve row a product of two random 256-bit primes, and the factor rows\n"
-                 "the numbers named. Result is the bit length of the answer for the arithmetic rows, the\n"
-                 "number of factors or parts found for factor_with_bound and factor, 1 if the curve found\n"
-                 "a factor and 0 if not, and 1 once the SmallPrimeProducts tree is built.\n\n";
+                 "odd inputs, except the even modulus, which is a random odd number times 8. The curve\n"
+                 "rows use a product of two random 256-bit primes, and the factor rows the numbers named.\n"
+                 "Result is the bit length of the answer for the arithmetic rows, the number of factors or\n"
+                 "parts found for factor_with_bound and factor, the exponent found for the perfect power,\n"
+                 "1 if the curve found a factor and 0 if not, and 1 once the SmallPrimeProducts tree is\n"
+                 "built.\n\n";
     print_count_table_header();
 
     // ### Time The Arithmetic ###
@@ -1468,6 +1473,43 @@ void run_large_factoring_section(bool quick) {
                          [] { return prime_capacitor::factor(BigInteger::power_of_two(256) - 1).size(); });
         run_repeated_row("factor, 2^128 + 1", 1,
                          [] { return prime_capacitor::factor(BigInteger::power_of_two(128) + 1).size(); });
+    }
+
+    // ### Time The Paths For Numbers Near The Capacity ###
+
+    // These inputs are drawn after every input above, so the rows above get
+    // the same inputs whatever rows follow them.
+    const BigInteger huge = random_big_odd(generator, 2097151);
+    const BigInteger half_huge = random_big_odd(generator, 1048576);
+    run_repeated_row("quotient, 2,097,151 by 1,048,576 bits", quick ? 1 : 5,
+                     [&] { return (huge / half_huge).bit_length(); });
+    const BigInteger odd_modulus = random_big_odd(generator, 131072);
+    const BigInteger even_modulus = random_big_odd(generator, 131069) << 3;
+    const BigInteger base = random_big_odd(generator, 131000);
+    const BigInteger exponent_64_bits(0xFFFFFFFFFFFFFFC5u);
+    run_repeated_row("power_modulo, 64-bit exponent, odd 131,072 bits", quick ? 1 : 3, [&] {
+        return prime_capacitor::power_modulo(base, exponent_64_bits, odd_modulus).bit_length();
+    });
+    run_repeated_row("power_modulo, 64-bit exponent, even 131,072 bits", quick ? 1 : 3, [&] {
+        return prime_capacitor::power_modulo(base, exponent_64_bits, even_modulus).bit_length();
+    });
+    run_repeated_row("inverse_modulo, odd modulus of 131,072 bits", quick ? 1 : 5, [&] {
+        return prime_capacitor::inverse_modulo(base, odd_modulus).value_or(BigInteger(0)).bit_length();
+    });
+    // (2^127 - 1)^1033 has 131,191 bits, so factor finds its root with the
+    // perfect-power check that covers every size up to the capacity.
+    BigInteger mersenne_power(1);
+    for (int factor_count = 0; factor_count < 1033; ++factor_count) {
+        mersenne_power = mersenne_power * (BigInteger::power_of_two(127) - 1);
+    }
+    run_repeated_row("factor, (2^127 - 1)^1033, 131,191 bits", 1,
+                     [&] { return prime_capacitor::factor(mersenne_power).front().exponent; });
+    if (!quick) {
+        // The bounds of the 30-digit row of the GMP-ECM table, whose second
+        // stage uses the polynomial arithmetic.
+        run_repeated_row("find_factor_ecm, one curve, B1 250,000, 512 bits", 1, [&] {
+            return prime_capacitor::find_factor_ecm(n512, 250000, 130000000, 1, 6) ? 1u : 0u;
+        });
     }
 }
 

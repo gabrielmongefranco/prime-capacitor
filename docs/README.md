@@ -36,7 +36,8 @@ The guides below cover the library, the project plan, and the repository documen
   for the first work area.
 - [Implementation plan](implementation-plan.md): the phases for factoring, helpers
   modulo a prime, structured numbers, the RSA key audit, faster ECM, and the exact
-  proofs still open, with their status and the ideas that were left out and why.
+  proofs still open, with their status, the open decisions, and the ideas that were
+  left out and why.
 - [Research on factoring](research-factoring.md): what issues #8, #11, and #12
   tested, what worked, why none of it makes factoring large numbers faster, what
   can be learned about the factors of b^n + c without expanding it, and the

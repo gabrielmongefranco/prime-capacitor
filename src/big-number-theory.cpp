@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Public number theory for large integers: the factoring driver that
          combines trial division, the base-2 test, proofs, and the p - 1,
          p + 1, and elliptic curve searches; the public forms of those
@@ -62,8 +62,7 @@ static_assert(PC_DEFAULT_MAXIMUM_PROOF_BITS <= maximum_big_integer_bits,
 const BigInteger one{1};
 
 /// One part while factor works on it. A settled part has its final status.
-/// power_checked is true once the part is known not to be a perfect power,
-/// or is too large for that check.
+/// power_checked is true once the part is known not to be a perfect power.
 struct WorkingPart {
     BigInteger value;
     unsigned exponent;
@@ -98,6 +97,19 @@ std::uint64_t below_search_bound(std::uint64_t bound) noexcept {
     return std::min(bound, detail::odd_prime_generator_limit - 1);
 }
 
+/// The second-stage bound that a search of n with first-stage bound b1 uses
+/// for a table bound b2: b2 itself when the methods accept it, which is when
+/// it is below odd_prime_generator_limit or the polynomial second stage has a
+/// plan for it, and the largest bound below that limit otherwise. A part
+/// that is searched has at most maximum_tested_cofactor_bits bits, which has
+/// a plan for every B1 of the search, so the full B2 of the table is used.
+std::uint64_t searchable_b2(std::uint64_t b1, std::uint64_t b2, const Words& n) noexcept {
+    if (b2 < detail::odd_prime_generator_limit || detail::polynomial_stage_two_plan(b1, b2, n.size())) {
+        return b2;
+    }
+    return below_search_bound(b2);
+}
+
 /// Looks for a factor of an odd composite part with no small prime factors,
 /// following the advice in the GMP-ECM README for factors of digits digits:
 /// p - 1 once with 10 B1, p + 1 three times with 5 B1, and then the curves of
@@ -112,20 +124,20 @@ std::optional<Words> search_for_factor(const Words& n, unsigned digits) {
         ++last_row;
     }
     const detail::EcmScheduleRow& target = detail::gmp_ecm_schedule[last_row];
-    const std::uint64_t b2 = below_search_bound(target.gmp_ecm_b2);
-    if (std::optional<Words> found = detail::pollard_p_minus_1(
-            n, below_search_bound(target.b1 * detail::gmp_ecm_p_minus_1_b1_multiplier), b2)) {
+    const std::uint64_t minus_b1 = below_search_bound(target.b1 * detail::gmp_ecm_p_minus_1_b1_multiplier);
+    if (std::optional<Words> found =
+            detail::pollard_p_minus_1(n, minus_b1, searchable_b2(minus_b1, target.gmp_ecm_b2, n))) {
         return found;
     }
+    const std::uint64_t plus_b1 = below_search_bound(target.b1 * detail::gmp_ecm_p_plus_1_b1_multiplier);
     if (std::optional<Words> found = detail::williams_p_plus_1(
-            n, below_search_bound(target.b1 * detail::gmp_ecm_p_plus_1_b1_multiplier), b2,
-            detail::gmp_ecm_p_plus_1_runs)) {
+            n, plus_b1, searchable_b2(plus_b1, target.gmp_ecm_b2, n), detail::gmp_ecm_p_plus_1_runs)) {
         return found;
     }
     std::uint64_t sigma = 6;
     for (std::size_t row = 0; row <= last_row; ++row) {
         const detail::EcmScheduleRow& curves = detail::gmp_ecm_schedule[row];
-        if (std::optional<Words> found = detail::ecm(n, curves.b1, below_search_bound(curves.gmp_ecm_b2),
+        if (std::optional<Words> found = detail::ecm(n, curves.b1, searchable_b2(curves.b1, curves.gmp_ecm_b2, n),
                                                      curves.expected_curves, sigma)) {
             return found;
         }
@@ -251,9 +263,9 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
     }
 
     const std::size_t bits = part.value.bit_length();
-    // The perfect-power check takes about 0.3 seconds at 131,072 bits but
-    // about a minute at the full capacity, so larger parts skip it.
-    if (!part.power_checked && bits <= maximum_big_integer_bits) {
+    // The perfect-power check takes about 0.2 seconds at the full capacity,
+    // so every part gets it.
+    if (!part.power_checked) {
         part.power_checked = true;
         const detail::PerfectPower power = detail::perfect_power(part.value.words());
         if (power.exponent > 1) {
@@ -381,16 +393,27 @@ std::vector<FactorPart> factor(const BigInteger& n) {
 // ### Finding One Factor ###
 
 std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2) {
+    // The public methods keep b2 below maximum_search_bound, as their header
+    // states, although the internal methods accept larger bounds.
+    if (b2 >= maximum_search_bound) {
+        throw std::invalid_argument("The bounds B1 and B2 must be below 1,099,540,988,100. Use smaller bounds.");
+    }
     return to_optional_big(detail::pollard_p_minus_1(n.words(), b1, b2));
 }
 
 std::optional<BigInteger> find_factor_p_plus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2,
                                                unsigned seeds) {
+    if (b2 >= maximum_search_bound) {
+        throw std::invalid_argument("The bounds B1 and B2 must be below 1,099,540,988,100. Use smaller bounds.");
+    }
     return to_optional_big(detail::williams_p_plus_1(n.words(), b1, b2, seeds));
 }
 
 std::optional<BigInteger> find_factor_ecm(const BigInteger& n, std::uint64_t b1, std::uint64_t b2,
                                           unsigned curve_count, std::uint64_t first_sigma) {
+    if (b2 >= maximum_search_bound) {
+        throw std::invalid_argument("The bounds B1 and B2 must be below 1,099,540,988,100. Use smaller bounds.");
+    }
     return to_optional_big(detail::ecm(n.words(), b1, b2, curve_count, first_sigma));
 }
 

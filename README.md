@@ -87,9 +87,7 @@ Proving that a number is prime takes 0.0058 seconds at 256 bits, 0.035 at 384, 0
 at 512, 0.58 at 768, and 2.0 at 1,024, on one core of a cloud computer whose
 processor has the AVX-512 IFMA instructions. Without them it takes 5 to 6 times
 as long. Rejecting a composite number takes under a tenth of a millisecond at
-every size in the chart, and a 64-bit number takes about a microsecond. The library finds
-factors of large numbers of up to about 20 digits by default, so it does not make RSA keys
-easier to break. See the
+every size in the chart, and a 64-bit number takes about a microsecond. See the
 [benchmarks page](./docs/benchmarks.md) for every table, including factoring.
 
 ## Documentation

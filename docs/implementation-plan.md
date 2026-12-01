@@ -20,8 +20,8 @@ exact proofs that the earlier plan left unfinished. The work comes from issues
 maintainers and contributors who want to know what is built, what comes next, and
 why some ideas from those issues were left out.
 
-> **Status:** phases 1 and 2 are done. Phase 3a is built and in review. Phases
-> 3b and 4 are planned. The [status table](#status) at the end of the plan is
+> **Status:** phases 1, 2, and 3a are done. Phase 3b is built and in review.
+> Phase 4 is planned. The [status table](#status) at the end of the plan is
 > updated with each phase.
 
 ### Background
@@ -226,7 +226,8 @@ recognizer for combinatorial numbers, the prime exponents, the split of
 Phase 3b holds the work that phase 2 left with known limits. The
 [usage page](usage.md#combinatorial-numbers) shows how to call the functions of
 phase 3a, and the [how-to page](how-to/audit-rsa-keys.md) shows how to run the
-key audit tool.
+key audit tool. Phase 3b adds no public functions, and the
+[architecture page](architecture.md#factor-finding) describes its second stage.
 
 | Operation | What it returns | Source |
 |---|---|---|
@@ -236,7 +237,7 @@ key audit tool.
 | `power_plus_constant_remainder`, `divides_power_plus_constant`, `exponent_in_power_minus_one`, `exponent_in_power_plus_one`, `find_small_factors_of_power` | Remainders, exact prime exponents, and small prime factors of b^n + c, without building it | The [side research](research-factoring.md#divisibility-of-bn--c-without-expanding-it) |
 | `read_moduli`, `parse_modulus`, `audit_moduli`, `batch_gcd`, `has_roca_fingerprint`, `find_close_prime_factor`, and the tool `prime-capacitor-audit-keys` | Public RSA moduli read from text, and the known weaknesses found in them | #11 |
 
-#### Phase 3a: built and in review
+#### Phase 3a: done, merged in pull request 17
 
 - [x] **Recognizing combinatorial numbers.** From #12, recognize central
   binomial coefficients, Catalan numbers, and ternary Fuss-Catalan numbers
@@ -324,22 +325,167 @@ describes the modules in more detail.
   `test-key-audit`. The CTest run `prime-capacitor-audit-keys-example` checks
   that the tool finds the 4 weak moduli of `tools/audit-keys-example.txt`.
 
-#### Phase 3b: planned
+#### Phase 3b: built and in review
 
-These parts of phase 2 work but have known limits.
+Phase 3b removes the known limits that phase 2 left. No public function was
+added and no signature changed.
 
-- [ ] **ECM.** ECM has no Brent-Suyama extension and no fast second stage based
-  on polynomial arithmetic (the FFT stage 2 of GMP-ECM). Its second stage costs
-  about one multiplication for each prime up to B2, so it takes longer than
-  the first stage with the B2 values of the GMP-ECM table. The B2 values of
-  the rows for 60 and 65 digits are above the limit of the prime sieve, so
-  the driver lowers them.
-- [ ] **Fast paths near the capacity.** The internal k-th root,
-  `inverse_modulo`, and `power_modulo` with an even modulus have no fast paths
-  for numbers near the capacity of 2,097,152 bits.
-- [ ] **Perfect powers above 131,072 bits.** The driver skips the check for
-  perfect powers above 131,072 bits, because that check, which takes k-th
-  roots, took 55 seconds on a number of 2^21 - 1 bits.
+- [x] **A fast second stage for ECM, p - 1, and p + 1.** The three methods now
+  have a second stage based on polynomial arithmetic, the fast Fourier transform
+  (FFT) continuation of Montgomery that GMP-ECM uses. For one curve on a number
+  of 287 bits, the second stage of the 30-digit row of the GMP-ECM table took
+  0.20 seconds instead of 0.58, and that of the 40-digit row 1.9 seconds instead
+  of 22.5. From 35 digits on, the second stage now takes less time than the
+  first.
+- [x] **The full B2 of the table.** The rows for 60 and 65 digits ask for B2
+  values above the limit of the prime sieve. The polynomial second stage
+  accepts them, so `factor` now runs every row with the B2 of the table.
+- [x] **Fast paths near the capacity.** Division, greatest common divisors,
+  inverses, k-th roots, and powers modulo odd and even numbers have new
+  methods for large numbers. At 2^21 - 1 bits, a power with a 64-bit exponent
+  modulo an even number took 8.9 seconds instead of 115, and the perfect-power
+  check of a random odd number took 0.16 seconds instead of 55.
+- [x] **Perfect powers at every size.** `factor` checks every part for perfect
+  powers, up to the capacity of 2,097,152 bits. It found that
+  (2^1048573 - 1)^2, a number of 2,097,146 bits, is a square in about 2
+  seconds. Before, it skipped the check above 131,072 bits and reported the
+  number as one part with exponent 1.
+
+#### Design
+
+- **Polynomial arithmetic.** `src/polynomial-arithmetic.cpp` works on
+  polynomials whose coefficients are numbers modulo n, in Montgomery form. A
+  product whose shorter factor has 32 or more coefficients uses a
+  number-theoretic transform modulo up to 288 primes between 2^61 and 2^62,
+  with up to 2^18 points, and Garner's method rebuilds each coefficient from
+  its remainders. Shorter products use the schoolbook method. On top of the product, the
+  module builds product trees by halving the list of roots, computes
+  reciprocals with Newton's method, takes remainders, and evaluates a
+  polynomial at every root of a tree.
+- **The polynomial second stage.** It follows sections 8.2 and 8.3 of "FFT
+  extension for algebraic-group factorization algorithms" by Brent, Kruppa, and
+  Zimmermann, and the file `stage2.c` of GMP-ECM. The step is d = 2,310 * 2^a
+  for a level a from 0 to 8, and the baby steps are the dF = 240 * 2^a numbers j
+  below d / 2 that share no factor with d. The stage builds F, the product of
+  X - x_j over the baby steps, and for each block of dF giant steps the product
+  G of X - y_i. It keeps the product of G - F modulo F over the blocks, and
+  evaluates it at every x_j at the end. A plan takes the smallest level that
+  needs at most 8 blocks, or the highest level allowed when none does. A level
+  is allowed while d / 2 is at most B1, the memory estimate stays at or below
+  256 MiB (mebibytes; one MiB is 1,048,576 bytes), and at most 288 transform
+  primes are needed. A plan needs B1 of at least 1,155 and n of at most 137
+  words (about 8,700 bits), and accepts B2 up to 2^50.
+- **The choice of second stage.** A B2 at or above the limit of the prime
+  sieve always takes the polynomial stage. A smaller B2 takes it when
+  B2 - B1 reaches a minimum range that grows with the size of n, which the
+  table under "Changes from the plan" gives, and the standard continuation
+  otherwise.
+- **Division.** A division whose divisor and quotient both have at least 48
+  words uses the divide-and-conquer method of Algorithms 1.8 and 1.9 of
+  "Modern Computer Arithmetic" by Brent and Zimmermann (MCA), which takes
+  about as long as a few Karatsuba products. A divisor much longer than the
+  quotient uses a short path that divides the top words and corrects the
+  quotient by at most 1 in each direction.
+- **Powers modulo a number.** An odd modulus of 192 words or more uses
+  Montgomery reduction with Karatsuba products (MCA Algorithm 2.7). An even
+  modulus 2^s * m is split into its power of two and its odd part m. The
+  power modulo 2^s uses products cut to s bits, and the two results are
+  joined with the Chinese remainder theorem and checked.
+- **Greatest common divisors and inverses.** Lehmer's method now applies its
+  quotients to both numbers in one pass, in place and without allocating
+  memory. An inverse modulo a power of two uses Newton's iteration (MCA
+  section 2.5). An inverse modulo an even number 2^s * m joins the inverses
+  modulo 2^s and modulo m. Every inverse is checked before it is returned.
+- **Exact roots and perfect powers.** For an odd exponent k, the library
+  finds the only candidate root modulo a power of two with Newton's method,
+  by Algorithm N2 of Bernstein's paper "Detecting perfect powers in
+  essentially linear time", then checks it. The quick filter by remainders
+  runs first when k is below 127 or the number has fewer than 3,584 bits,
+  where it was measured to be faster. Every root that the library returns is
+  checked by raising it to the k-th power.
+
+#### Changes from the plan
+
+- **No Brent-Suyama extension.** The plan listed it as missing. It was left
+  out because its gain is small. Table 1 of the GMP-ECM README shows 5 to 12
+  percent fewer curves for the rows from 30 to 65 digits. It needs the
+  curves in Weierstrass form with affine additions, which the x-only
+  arithmetic of this library cannot do. An estimate based on the measured
+  time of one product put its cost at about 20 percent more second-stage time,
+  and about 27 percent for the 65-digit row, so the net gain is close to zero.
+  The project owner has not yet confirmed this choice, which is open decision
+  5 below.
+- **A number-theoretic transform for polynomial products.** Decision 3 keeps
+  FFT multiplication out unless measurements show the need. The products of
+  polynomials inside the second stage use a transform modulo several primes,
+  and nothing else does: `BigInteger` multiplication still uses the Karatsuba
+  method. Measured at 287 bits, a product of two polynomials of 16,384
+  coefficients took 0.039 seconds with the transform, against 0.575 seconds
+  with the Karatsuba product of the packed coefficients. The design
+  projected about 785 seconds for the second stage of the 65-digit row with
+  the transform, against about 9,300 seconds with the Karatsuba product and
+  about 632 seconds for the first stage. Whether this counts as the measured
+  need is open decision 6 below.
+- **A minimum range for each size of n.** The polynomial stage costs more
+  next to the standard continuation as n grows, so the automatic choice uses
+  it only when B2 - B1 is at least the range in this table. Each range was
+  measured with the p - 1 method and checked with one ECM curve.
+
+  | Size of n, in 64-bit words | Smallest B2 - B1 for the polynomial stage |
+  |---|---:|
+  | Up to 5 (320 bits) | 10,000,000 |
+  | 6 and 7 | 15,000,000 |
+  | 8 to 12 | 30,000,000 |
+  | 13 to 16 | 40,000,000 |
+  | 17 to 24 | 50,000,000 |
+  | 25 to 137 | 70,000,000 |
+
+  So the 25-digit row of the table uses the polynomial stage only for n of up
+  to 5 words, and every row from 30 digits on uses it at every size. For n of
+  up to 5 words, `factor` with 25 digits can give a different factor than
+  before phase 3b, because its second stage tries the primes in another
+  order.
+- **The public bound stays.** `find_factor_p_minus_1`, `find_factor_p_plus_1`,
+  and `find_factor_ecm` still refuse a B2 of `maximum_search_bound`
+  (1,099,540,988,100) or more, as their documentation states, although the
+  internal methods accept up to 2^50. Only `factor` uses the larger bounds.
+  This is open decision 7 below.
+- **A memory limit of 256 MiB.** The plan of a second stage keeps its memory
+  estimate at or below 256 MiB. The largest plans come closest to the limit
+  at 8 words (512 bits), estimated at 255.4 MiB, and at 100 words (6,400
+  bits), estimated at 255.8 MiB. For a whole program running one curve with
+  the largest plan at 512 bits, the measured peaks were 220 to 228 MiB in 3
+  runs, and 214 MiB for p - 1. At 6,400 bits they were 222 MiB for one curve
+  and 214 MiB for p - 1. The peaks at other sizes were lower: 155 MiB at 287
+  bits and 182 MiB at 1,024 bits. This is open decision 8 below.
+- **No half-gcd.** Lehmer's method still takes time that grows with the square
+  of the size: at 2^21 - 1 bits, a greatest common divisor took 3.2 seconds
+  and an inverse modulo an odd number 6.7 seconds. A subquadratic half-gcd
+  (MCA section 1.6.3) is left as a `TODO` in the code. This is open decision
+  9 below.
+
+#### Done when
+
+- [x] The second stage met the targets set before the work, for one curve on
+  a number of 287 bits. It took 0.20 seconds at 30 digits (target 0.25), 0.67
+  at 35 (0.8), 1.9 at 40 (2.5), 4.9 at 45 (8), and 13 at 50 (25). The rows
+  for 55 to 65 digits were not run whole. Their second stage is estimated from
+  the measured time per block at 0.42 to 0.93 times their first stage, where
+  the target was 1.5 times.
+- [x] The polynomial products, trees, reciprocals, remainders, and
+  evaluations match slow reference methods and values computed independently
+  with exact integers, in `test-polynomial-arithmetic`.
+- [x] The polynomial second stage finds exactly the primes that the test
+  predicts with its own arithmetic, in the sweeps of `test-factor-finding`,
+  and the rows for 60 and 65 digits have plans for the numbers that `factor`
+  searches.
+- [x] The fast paths match slow arithmetic written for the tests, at sizes up
+  to the capacity, in `test-large-numbers`. Their measured times met the
+  targets set before the work, such as 2.0 seconds for the perfect-power check
+  and 13 seconds for a power modulo an even number at 2^21 - 1 bits.
+- [x] `factor` finds the exponent of a perfect power above 131,072 bits, in
+  `test-large-numbers`.
+- [x] The benchmark has rows for the new paths.
 
 ### Phase 4: exact proofs carried over from the earlier plan
 
@@ -430,14 +576,48 @@ during phase 3.
    shows how to extract a modulus with `openssl`, and the tool has no parser
    for PEM or DER files. This was the recommendation.
 
+### Open decisions
+
+These questions came up while building phase 3b. Each item gives a
+recommendation. The project owner makes the final choice.
+
+5. **Brent-Suyama extension.** It is not built, for the reasons under
+   [changes from the plan](#changes-from-the-plan-2). Recommendation: close
+   the item as decided against, not as unfinished work.
+6. **Transform for polynomial products.** Recommendation: accept the
+   measurement above as the need that decision 3 asks for, with the transform
+   kept inside the polynomial module. The other choice is to use the
+   Karatsuba product of the packed coefficients there too. The rows for 30 to
+   40 digits would still be several times faster than before, but the second
+   stage of the rows for 45 to 65 digits would take 3 to 15 times as long as
+   their first stage.
+7. **Larger B2 for the public functions.** The three public methods could
+   accept B2 up to 2^50 when the polynomial second stage has a plan. That
+   change would stay source compatible, but it relaxes a documented rule.
+   Recommendation: keep the current limit in phase 3b, and relax it in a
+   later change of its own if a caller needs it.
+8. **Memory of the second stage.** Recommendation: keep the fixed limit of 256
+   MiB, which every measured peak stayed below. The worst case measured was
+   about 228 MiB, for one curve on a number of 512 bits. A limit that the caller
+   sets would need a new public option.
+9. **Half-gcd.** Recommendation: leave it for later. Lehmer's method met the
+   targets at the capacity, and a half-gcd would only make the largest sizes
+   faster.
+10. **A shorter perfect-power check inside `factor`.** Every part that `factor`
+    checks has no prime factor below the trial-division bound T, 2^20 by
+    default, so it can only be a k-th power for k up to log_T of the part
+    (Bernstein, section 22). A check that takes T into account would try
+    about 20 times fewer exponents. Recommendation: build it later. The full
+    check already takes about 0.2 seconds at the capacity.
+
 ### Status
 
 | Phase | Status |
 |---|---|
 | 1. Factoring and helpers for 64-bit numbers | Done. See the [usage page](usage.md#factoring-and-helpers). |
 | 2. Arithmetic and factor finding for large numbers | Done, merged in pull request 16. See the [usage page](usage.md#arithmetic-on-large-numbers). |
-| 3a. Structured numbers, b^n + c, and the RSA key audit | Built and in review. See the [usage page](usage.md#combinatorial-numbers) and the [how-to page](how-to/audit-rsa-keys.md). |
-| 3b. Faster ECM and fast paths near the capacity | Not started |
+| 3a. Structured numbers, b^n + c, and the RSA key audit | Done, merged in pull request 17. See the [usage page](usage.md#combinatorial-numbers) and the [how-to page](how-to/audit-rsa-keys.md). |
+| 3b. Faster ECM and fast paths near the capacity | Built and in review. See the [architecture page](architecture.md#factor-finding) and the [benchmarks page](benchmarks.md#arithmetic-and-factoring-of-large-numbers). |
 | 4. Exact proofs carried over from the earlier plan | Not started |
 
 ### Conclusion
@@ -446,9 +626,10 @@ Phase 1 gives the library exact factoring and a set of exact helpers for 64-bit
 numbers. Phase 2 extends arithmetic and factoring to large numbers of up to
 2,097,152 bits. Phase 3a adds the structured tools from #12, the prime exponents
 from #8, the divisibility checks for b^n + c, and the key audit from #11. Phase
-3b will make ECM and some arithmetic near the capacity faster. Phase 4 finishes
-the exact proofs that the earlier plan left open. To follow the work, read the [roadmap](roadmap.md) and
-the issues linked below.
+3b gives ECM, p - 1, and p + 1 a fast second stage and makes arithmetic near
+the capacity faster. Phase 4 finishes the exact proofs that the earlier plan
+left open. To follow the work, read the [roadmap](roadmap.md) and the issues
+linked below.
 
 ### Additional resources
 
@@ -469,5 +650,15 @@ the issues linked below.
   general number field sieve
 - [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README): the
   source of the ECM bounds and curve counts that `factor` follows
+- [FFT extension for algebraic-group factorization algorithms](https://maths-people.anu.edu.au/brent/pd/rpb264.pdf):
+  the chapter by Brent, Kruppa, and Zimmermann that the polynomial second
+  stage follows
+- [GMP-ECM stage 2 source](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/stage2.c):
+  the second stage of GMP-ECM
+- [Modern Computer Arithmetic](https://members.loria.fr/PZimmermann/mca/mca-cup-0.5.9.pdf):
+  the book by Brent and Zimmermann with the division, reduction, and inverse
+  algorithms of phase 3b
+- [Detecting perfect powers in essentially linear time](https://cr.yp.to/papers/powers-ams.pdf):
+  the paper by Bernstein behind the exact roots
 
 [Back to project README](../README.md)

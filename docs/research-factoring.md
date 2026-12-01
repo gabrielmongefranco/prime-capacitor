@@ -235,11 +235,11 @@ The proof makes some older results unconditional, and the library uses them.
 | Factoring large numbers up to a bound, and the tree of prime products | Built in phase 2 |
 | Pollard p - 1, Williams p + 1, ECM, and a factoring driver that combines them | Built in phase 2 |
 | Miller's method, and square roots and two squares modulo a large prime | Built in phase 2 |
-| Divisibility of b^n + c without expanding it | Built in phase 3a, in review. See the [usage page](usage.md#numbers-of-the-form-bn--c). |
-| Recognizing combinatorial numbers, and the split of 4y^4 + 1 | Built in phase 3a, in review. See the [usage page](usage.md#combinatorial-numbers). |
-| Exponents of primes in factorials, binomials, and their q-analogs | Built in phase 3a, in review. See the [usage page](usage.md#prime-exponents-of-factorials-and-binomials). |
-| An audit of RSA public keys | Built in phase 3a, in review. See the [how-to page](how-to/audit-rsa-keys.md). |
-| A faster second stage for ECM | Planned for phase 3b |
+| Divisibility of b^n + c without expanding it | Built in phase 3a. See the [usage page](usage.md#numbers-of-the-form-bn--c). |
+| Recognizing combinatorial numbers, and the split of 4y^4 + 1 | Built in phase 3a. See the [usage page](usage.md#combinatorial-numbers). |
+| Exponents of primes in factorials, binomials, and their q-analogs | Built in phase 3a. See the [usage page](usage.md#prime-exponents-of-factorials-and-binomials). |
+| An audit of RSA public keys | Built in phase 3a. See the [how-to page](how-to/audit-rsa-keys.md). |
+| A faster second stage for ECM | Built in phase 3b, in review. See the [architecture page](architecture.md#factor-finding). |
 
 The [implementation plan](implementation-plan.md) lists the phases and the ideas
 that were left out, with the reason for each.

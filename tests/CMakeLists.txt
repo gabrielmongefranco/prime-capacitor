@@ -2,7 +2,7 @@
 # tests/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-30
+# Last Modified: 2026-12-01
 # Summary: Builds the test programs and registers each one with CTest, with
 #          the quick tier of checks by default and the long tier when
 #          PRIME_CAPACITOR_LONG_TESTS is ON.
@@ -32,20 +32,24 @@ set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 # Each test runs its quick tier by default. The quick tier reaches every code
 # path and keeps the known hard inputs: strong pseudoprimes, Carmichael
 # numbers, values near 2^64, the edges of each table and chunk of bases, every
-# thread count, and the special forms. It uses fewer or smaller inputs, so the
-# whole suite takes about 13 seconds in an optimized build on a computer with
-# four processors and AVX-512 IFMA, 18 seconds without IFMA, and about a
-# minute with the address and undefined-behavior sanitizers.
+# thread count, and the special forms. It uses fewer or smaller inputs. On a
+# computer with four processors and AVX-512 IFMA, with GCC 13, the whole suite
+# took about 37 seconds one test at a time in an optimized build, or about 10
+# seconds with ctest -j4, and about 3 minutes one test at a time with the
+# address and undefined-behavior sanitizers.
 #
 # PRIME_CAPACITOR_LONG_TESTS (default OFF, set in the top-level CMakeLists.txt)
 # makes the tests marked HAS_LONG_TIER below run with --long, which adds the
 # large sweeps: prime counts up to 10^13, the range near 2^63, every check on
 # the test vectors of up to 320 bits, primes of up to 700 bits through the
-# bounded-base test on several threads, and moduli up to 4,200 bits for the
-# IFMA kernels. Those
+# bounded-base test on several threads, moduli up to 4,200 bits for the IFMA
+# kernels, 1,000 primes through the polynomial second stage, and divisions,
+# powers, and perfect powers near the capacity of 2,097,152 bits. Those
 # tests carry the CTest label "long", and tools/CMakeLists.txt adds a long run
-# of the verification tool. The long tier adds about 7 minutes of test time in
-# an optimized build, or about 2.5 minutes with ctest -j4. Run it with:
+# of the verification tool. With the long tier, the whole suite took about 10
+# minutes one test at a time in the same optimized build, or about 4.4 minutes
+# with ctest -j4, where test-factor-finding alone took about 4 minutes. Run it
+# with:
 #
 #   cmake -S . -B build -DPRIME_CAPACITOR_LONG_TESTS=ON
 #   cmake --build build
@@ -137,9 +141,11 @@ prime_capacitor_add_test(test-size-limits test-size-limits.cpp)
 prime_capacitor_add_test(test-factor test-factor.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-modular test-modular.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-big-arithmetic test-big-arithmetic.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-large-numbers test-large-numbers.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-big-factor test-big-factor.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-big-number-theory test-big-number-theory.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-factor-finding test-factor-finding.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-polynomial-arithmetic test-polynomial-arithmetic.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-big-modular test-big-modular.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-structured-numbers test-structured-numbers.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-valuations test-valuations.cpp HAS_LONG_TIER)

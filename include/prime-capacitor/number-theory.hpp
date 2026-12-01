@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: C++17 interface for factoring 64-bit and large integers, for
          removing the small prime factors of large integers, for finding one
          factor with the p - 1, p + 1, and elliptic curve methods, for
@@ -209,7 +209,7 @@ class PrimeProductTree;
 /// one core of a 2026 Intel Xeon processor, the bound 2^20 takes about 0.015
 /// seconds and 4 MB, and the largest bound, 2^24, about 0.2 seconds and
 /// 65 MB. With the bound 2^24, finding the primes takes about 5
-/// milliseconds for a random number of 1,024 bits and about 0.6 seconds for
+/// milliseconds for a random number of 1,024 bits and about 0.4 seconds for
 /// one of 131,072 bits, against about 0.05 and 5 seconds for trying each
 /// prime in turn. The strong probable-prime test of the cofactor adds to
 /// that, as described at maximum_tested_cofactor_bits.
@@ -318,8 +318,8 @@ struct FactorOptions {
 /// 1. An n below 2^64 is factored completely with the 64-bit factor.
 /// 2. The primes up to options.trial_division_bound are found exactly, as by
 ///    factor_with_bound.
-/// 3. Each part left over is written as a perfect power when it is one and
-///    has at most maximum_big_integer_bits bits, then tested. A part below 2^64 is factored completely. A part of at most
+/// 3. Each part left over is written as a perfect power when it is one,
+///    then tested. A part below 2^64 is factored completely. A part of at most
 ///    maximum_tested_cofactor_bits bits gets the strong probable-prime test to
 ///    base 2; one that passes and is at most options.maximum_proof_bits is
 ///    proven prime or composite with is_prime. A larger one that passes also
@@ -340,11 +340,18 @@ struct FactorOptions {
 /// not have.
 ///
 /// On one core of a 2026 Intel Xeon processor, the search with the default
-/// 20 digits took about 0.5 seconds for a 256-bit part with no factor found,
-/// 2 seconds at 512 bits, 3 seconds at 1,024 bits, 24 seconds at 2,048 bits,
-/// and 40 seconds at 4,096 bits. With 25 digits it took about 10 times as
-/// long. Parts that are found prime or that are too large to test are not
+/// 20 digits took about 1.3 seconds for a 256-bit part with no factor found,
+/// 2.3 seconds at 512 bits, 6 seconds at 1,024 bits, 19 seconds at 2,048
+/// bits, and 73 seconds at 4,096 bits. With 25 digits it took about 15 times
+/// as long. Parts that are found prime or that are too large to test are not
 /// searched.
+///
+/// From 30 digits on, and for 25 digits on parts of up to 320 bits, the
+/// search uses the second stage based on polynomial arithmetic described
+/// under "Finding One Factor" below. It plans for at most 256 MiB
+/// (mebibytes; one MiB is 1,048,576 bytes) at a time, and the largest peak
+/// measured was about 228 MiB, on a part of 512 bits. Searches with 20
+/// digits, and with 25 digits on parts above 320 bits, need only a few MiB.
 ///
 /// Throws std::invalid_argument when n is 0 or an option is outside its
 /// range, std::bad_alloc when memory runs out, and InternalError only if the
@@ -377,6 +384,19 @@ inline constexpr std::uint64_t maximum_search_bound = PC_MAXIMUM_SEARCH_BOUND;
 // argument is outside these rules, and std::bad_alloc when memory runs out.
 // The time grows with b1 and b2 and with the square of the length of n. Each
 // is safe to use from several threads at once.
+//
+// Memory: when b2 - b1 is large enough, the second stage uses polynomial
+// arithmetic, which is much faster for a large b2 but needs much more memory.
+// This happens when b1 is at least 2,310, n has at most 137 words (about
+// 8,700 bits), and b2 - b1 is at least a minimum that grows with the size of
+// n, from 10,000,000 for n of up to 320 bits to 70,000,000 above 1,536 bits.
+// That stage plans for at most 256 MiB (mebibytes; one MiB is 1,048,576
+// bytes) for each call, and frees it before the call returns. On one core of
+// a 2026 Intel Xeon processor, the largest peak measured for a whole program
+// was about 228 MiB, for one curve on a number of 512 bits with b1 =
+// 295,680 and b2 = 10^11. Each thread that calls one of these methods at
+// the same time can use that much. A smaller b2 - b1 uses the standard
+// second stage, which needs only a few MiB.
 
 /// Pollard's p - 1 method with 3 as the starting value. Finds a prime p of n
 /// when the order of 3 modulo p, which divides p - 1, is made of the prime

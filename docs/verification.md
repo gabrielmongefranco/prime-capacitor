@@ -26,14 +26,14 @@ rests on.
 
 The tests run with `ctest`. By default each test runs its quick tier. With GCC
 13.3, in an optimized build on a 4-core cloud computer with the AVX-512 IFMA
-instructions, the quick tier took about 15 seconds, one test at a time,
-measured on 2026-11-30 before the tests for large-number arithmetic and
-factoring were added. Most of that time was spent in `test-prime-count`,
-which took 6 seconds, and no other test took more than 1.5 seconds. The tests
-added since then, for large numbers and for the modules of phase 3a, add
-several seconds, and the new total has not been measured on a computer with no
-other work. The [usage page](usage.md) has the build
-commands.
+instructions, the quick tier took about 37 seconds one test at a time, or
+about 10 seconds with `ctest -j4`, measured on 2026-12-01. The slowest tests
+were `test-prime-count` at 5.6 seconds, `test-factor-finding` at 5.0 seconds,
+`test-key-audit` at 3.6 seconds, `test-big-factor` at 2.9 seconds, and
+`test-polynomial-arithmetic` at 2.5 seconds. `test-large-numbers` took 1.1
+seconds. A GCC build with the address and undefined-behavior sanitizers ran
+the quick tier in about 3.1 minutes, one test at a time. The
+[usage page](usage.md) has the build commands.
 
 | Test | Coverage in the quick tier | Added by the long tier |
 |---|---|---|
@@ -50,7 +50,9 @@ commands.
 | `test-big-integer` | Reading and writing decimal text, building values from words and powers of two, comparisons, and the public arithmetic (addition, subtraction, multiplication, division, shifts, greatest common divisors, inverses and powers modulo a number, and integer square roots) against slow reference arithmetic on 32-bit pieces. It also covers values at the capacity of 2,097,152 bits, conversions of up to 262,144 bits, and every kind of invalid input, including a ten-million-digit number that must be rejected quickly. | Conversions up to the capacity, the decimal text of 2^2097152 - 1 against the reference conversion, its integer square root, and a power modulo a 2,097,152-bit modulus |
 | `test-big-arithmetic` | The word arithmetic behind `BigInteger`, against slow arithmetic written for the test or against the identity that defines each result: addition, subtraction, and shifts; schoolbook and Karatsuba products and squares at every size up to 80 words and at 300 words, also with small thresholds so that small numbers go through many levels of the Karatsuba method; division, greatest common divisors, inverses, and roots on 150 random pairs of up to 12 words and on numbers of 20,000 bits; powers modulo moduli of up to 2 words; and the Montgomery helpers | Products up to 160 words and at 2,500 words, 3,000 pairs of up to 48 words, numbers of 200,000 bits, and moduli of up to 5 words |
 | `test-big-factor` | `factor_with_bound`, `SmallPrimeProducts`, and the tree of prime products and trial division behind them. Each input is built from known primes with arithmetic written for the test: 120 built numbers, 30 random numbers of up to 100 words against slow trial division, numbers below 2^64 against `factor`, numbers with published factorizations, and a ternary Fuss-Catalan number of index 4,096 factored completely. It also covers the largest bound, cofactors too large to test, one `SmallPrimeProducts` used by several threads, the exact division, the shape of the tree, the base-2 test, and the check that throws `InternalError` when the parts do not multiply back. | 1,500 built numbers, 200 random numbers of up to 160 words, and the Fuss-Catalan number of index 16,384 |
-| `test-factor-finding` | The p - 1, p + 1, and elliptic curve methods. For 150 random primes below 2^34, the test works out with its own slow arithmetic whether each method must find the prime with the given bounds, and checks the answer both ways. It also sweeps small B1 values, builds 3 primes of about 100 bits whose p - 1 or p + 1 has only small prime factors, with and without a second stage, and runs curves whose point orders it confirms with its own curve arithmetic. Every factor returned is checked by division, and the methods run on four threads at once. | 4,000 primes in the exact sweeps, 200 in the sweeps with small B1, 20 built primes, and 100 primes of about 40 bits for ECM instead of 6 |
+| `test-factor-finding` | The p - 1 method, the p + 1 method, and the elliptic curve method (ECM). For 150 random primes below 2^34, the test works out with its own slow arithmetic whether each method must find the prime with the given bounds, and checks the answer both ways. It also sweeps small B1 values, builds 3 primes of about 100 bits whose p - 1 or p + 1 has only small prime factors, with and without a second stage, and runs curves whose point orders it confirms with its own curve arithmetic. For the polynomial second stage, it checks the plans for the rows of the GMP-ECM table against values computed separately and against an independent copy of the plan rule, the minimum ranges for every size from 0 to 300 words, and the new argument rules. It runs sweeps of 6 random primes with that stage forced, curves on 32-bit primes whose orders have one prime above B1 that the stage must find exactly when its bound covers that prime, and a product of two primes that the stage finds in the same step, which must come out in a fixed order. Every factor returned is checked by division, and the methods run on four threads at once. | 4,000 primes in the exact sweeps, 200 in the sweeps with small B1, 1,000 primes in the sweeps with the polynomial stage forced, 20 built primes, and 100 primes of about 40 bits for ECM instead of 6 |
+| `test-polynomial-arithmetic` | The polynomial arithmetic of the second stage. The 288 transform primes and their roots of unity are checked against the rule in the header and against values computed separately with exact integers. Products by transforms are compared with the schoolbook product and with a product of packed integers, for moduli of 1, 2, and 5 words with every pair of lengths up to 40 and many longer ones, and for moduli of 16 and 33 words. It also checks the edges where the transform length steps up, product trees over up to 300 roots, with the root of the smaller trees checked against the schoolbook product, reciprocals and remainders against long division, evaluation at every root against Horner's rule, and the arguments that are refused. | Products of up to 2,048 coefficients against the schoolbook product, and of 61,441 coefficients, the longest that the second stage uses, against the packed product; every pair of the listed lengths at 16 and 33 words; and evaluation at 1,920 and 7,680 roots |
+| `test-large-numbers` | The fast paths for numbers up to the capacity, against slow arithmetic written for the test: 120 random divisions of up to 600 words and divisions of 2B by B and 3B by B bits for B of 8,192 and 40,000 compared with Knuth's algorithm D, at several thresholds; Montgomery reduction for large moduli against the existing Montgomery code; 60 random powers modulo odd, even, and power-of-two moduli, and powers whose answers follow from the binomial theorem, such as (1 + 2^1048576)^65537 modulo 2^2097151; 150 random inverses modulo odd, even, and power-of-two moduli, and inverses of 3 modulo 2^2097151 and 2^2097150; the greatest common divisor of consecutive Fibonacci numbers with index 100,001, which takes the most steps of Euclid's algorithm; 150 random 2-adic roots and exact roots of powers of up to 60,000 bits; perfect powers such as 2^2097150; and the perfect-power step of `factor` on (2^127 - 1)^1033 and (2^521 - 1)^252, which have about 131,200 bits | 1,500 random divisions, B up to 1,048,576 bits, 600 powers, a 64-bit exponent modulo 2^2097151, 1,500 inverses and roots, powers of up to 1,000,000 bits, Fibonacci numbers with index 600,001, 3^1323000, and `factor` on (2^1048573 - 1)^2 |
 | `test-big-modular` | Bach's bound; perfect powers against brute force below 2^14; square roots modulo every prime below 400 for every a, modulo 40 random 64-bit primes, and modulo large primes of 65 to 192 bits, Proth primes, and 2^521 - 1; two squares for every prime below 20,000 that leaves a remainder of 1 when divided by 4, against the 64-bit function; and Miller's method on small numbers, RSA moduli built from primes of 66 to 128 bits, prime powers, and Carmichael numbers | Primes below 2,000 for square roots, 400 random 64-bit primes, large primes of up to 768 bits and a Proth prime above 2^1000, two squares below 300,000, perfect powers below 2^20, and RSA moduli with primes of up to 256 bits |
 | `test-big-number-theory` | The public functions for large numbers: `factor` on published factorizations such as 2^67 - 1, 2^128 + 1, and 2^256 - 1, each of the four statuses, numbers built from random primes, and parts that share factors; the three factor-finding functions; `factor_from_lambda_multiple` on moduli built from random primes; and `sqrt_mod_prime` and `two_squares_of_prime` for large primes. Every answer is checked by multiplying it back together. | 30 built numbers instead of 6, and 12 moduli for Miller's method instead of 3 |
 | `test-special-forms` | The tests for Mersenne numbers and Proth numbers against the published lists of such primes, an independent Lucas-Lehmer test written with slow reference arithmetic for exponents up to 700, and the bounded-base test on numbers of up to 256 bits. It includes Fermat numbers up to F12, perfect squares, base-2 Fermat pseudoprimes of Proth form below and above 2^64, a Proth number that a small prime base divides, and numbers of neither form. It also checks the arithmetic modulo a Mersenne number where it wraps around. | The Mersenne sweep up to 4,423 instead of 2,300, the reference Lucas-Lehmer test up to 1,300, the bounded-base comparison up to 500 bits, more Proth numbers, the full check of F13, and F14 |
@@ -73,10 +75,16 @@ The quick tier runs on every commit. It reaches every code path and keeps the
 known hard inputs: strong pseudoprimes, Carmichael numbers, values near 2^64,
 the edges of each table and chunk of bases, every thread count, and the special
 forms. It uses fewer or smaller inputs than the long tier. The long tier does
-every quick check and adds the large sweeps. It took about 76 seconds in the
-same optimized build, measured on 2026-11-30 before the tests for large-number
-arithmetic and factoring were added. Its new total has not been measured on a
-computer with no other work.
+every quick check and adds the large sweeps. In the same optimized build, the
+whole suite with the long tier took about 10.4 minutes one test at a time, or
+about 4.4 minutes with `ctest -j4`, measured on 2026-12-01. The slowest
+tests were `test-factor-finding` at 4.1 minutes, `test-key-audit` at 93
+seconds, `test-power-forms` at 53 seconds, `test-large-numbers` at 48
+seconds, and the long run of the verification tool at 31 seconds.
+`test-polynomial-arithmetic` took 22 seconds. In the long tier,
+`test-polynomial-arithmetic` runs 104,629 checks against 74,637 in the quick
+tier, `test-large-numbers` runs 50,870 against 6,769, and `test-factor-finding`
+runs 97,622 against 19,732.
 
 To run the long tier, configure the build with the option
 `PRIME_CAPACITOR_LONG_TESTS`, then build and test as usual:
@@ -343,6 +351,16 @@ With a larger prime table whose limit is 2^32, measured with GCC 13.3 on
 - For primes above 2^34, the tests check that the factor-finding methods find
   the primes built for them, and that every factor returned divides n. They do
   not check that a method finds every prime that its bounds allow.
+- The fixed values in `test-polynomial-arithmetic`, `test-large-numbers`, and
+  the polynomial checks of `test-factor-finding`, such as the transform
+  primes, the plans of the second stage, and the curve orders, were computed
+  separately with exact integers in Python. Those scripts are not in the
+  repository, so only the values can be checked from here, not the scripts.
+- The second stage of the ECM rows for 55 to 65 digits was never run whole.
+  Its time is estimated from the measured time per block.
+- No test fails when a fast path for large numbers becomes slow but stays
+  correct, because a test that measures time would fail at random on busy
+  computers. The tests check results on both sides of every threshold.
 - The search in `factor` for large numbers finds factors with high odds, not
   certainty, so a composite part that it does not split is not a defect. The
   `big-factor` check counts such parts instead of failing.

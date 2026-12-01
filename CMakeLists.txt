@@ -2,7 +2,7 @@
 # CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-30
+# Last Modified: 2026-12-01
 # Summary: Build script for the exact library, its tests, its benchmarks, and
 #          its verification tools.
 # Notes: See README file for documentation and full license information.
@@ -132,6 +132,7 @@ add_library(prime-capacitor
     src/ifma-arithmetic.cpp
     src/key-audit.cpp
     src/modular.cpp
+    src/polynomial-arithmetic.cpp
     src/power-forms.cpp
     src/primality-tests.cpp
     src/prime-count.cpp

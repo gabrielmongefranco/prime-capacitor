@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-integer.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: C++17 interface for integers of up to 2,097,152 bits: the BigInteger
          class with its arithmetic, and is prime, next prime, and previous
          prime for numbers of up to 131,072 bits.
@@ -121,9 +121,11 @@ public:
     PRIME_CAPACITOR_API static BigInteger power_of_two(std::size_t exponent);
 
     /// The value in decimal, with no leading zeros. Zero is "0". Measured on
-    /// one core of an Intel Xeon processor, a number of the full capacity
-    /// takes about 0.6 seconds to write, and from_decimal reads it back in
-    /// about 0.05 seconds.
+    /// one core of a 2026 Intel Xeon processor, a number of the full capacity
+    /// takes about 0.11 seconds to write, and from_decimal, given
+    /// big_integer_capacity_bits as maximum_bits, reads it back in about 0.05
+    /// seconds. With the default maximum_bits, from_decimal refuses any text
+    /// of more than 1,024 bits.
     PRIME_CAPACITOR_API std::string to_decimal() const;
 
     /// The number of bits needed to write the value in binary. Zero needs 0 bits.
@@ -168,8 +170,17 @@ public:
     /// The quotient and the remainder of the value divided by divisor: the
     /// quotient is the value divided by divisor and rounded down, and the
     /// remainder is the value minus quotient times divisor, which is below
-    /// divisor. The time grows with the size of the divisor times the size
-    /// of the quotient. Throws std::domain_error when divisor is zero.
+    /// divisor. When the divisor or the quotient has fewer than 48 words
+    /// (3,072 bits), the time grows with the size of the divisor times the
+    /// size of the quotient. Larger divisions use a divide-and-conquer method
+    /// built on the Karatsuba products, which takes about as long as two or
+    /// three products: on one core of a 2026 Intel Xeon processor, dividing
+    /// a number of 2,097,151 bits by one of 1,048,576 bits took about 0.026
+    /// seconds. A quotient longer than the divisor is found one block of
+    /// divisor length at a time, so for a fixed divisor the time grows in
+    /// proportion to the length of the value: dividing a number of 2,097,151
+    /// bits by one of 3,072 bits took about 0.0023 seconds. Throws
+    /// std::domain_error when divisor is zero.
     PRIME_CAPACITOR_API DivisionResult divide(const BigInteger& divisor) const;
 
     /// The quotient of divide: the value divided by divisor, rounded down.
@@ -235,8 +246,11 @@ inline BigInteger operator<<(const BigInteger& a, std::size_t bits) { return a.s
 inline BigInteger operator>>(const BigInteger& a, std::size_t bits) { return a.shifted_right(bits); }
 
 /// The greatest common divisor of a and b: the largest number that divides
-/// both. gcd(a, 0) is a, so gcd(0, 0) is 0. Uses Lehmer's method. Throws
-/// std::bad_alloc when memory runs out.
+/// both. gcd(a, 0) is a, so gcd(0, 0) is 0. Uses Lehmer's method, whose time
+/// grows with the square of the size: on one core of a 2026 Intel Xeon
+/// processor, two random numbers took about 0.013 seconds at 131,072 bits
+/// and 3.2 seconds at 2,097,151 bits. Throws std::bad_alloc when memory
+/// runs out.
 PRIME_CAPACITOR_API BigInteger gcd(const BigInteger& a, const BigInteger& b);
 
 /// The inverse of a modulo modulus: the x from 0 to modulus - 1 for which
@@ -244,17 +258,32 @@ PRIME_CAPACITOR_API BigInteger gcd(const BigInteger& a, const BigInteger& b);
 /// when a and modulus have a common factor above 1, since no inverse exists
 /// then. Every number has the inverse 0 modulo 1. Throws std::domain_error
 /// when modulus is zero.
+///
+/// A modulus that is a power of 2 uses Newton's iteration, which takes
+/// about as long as a few products: 0.04 seconds at 1,048,576 bits on one
+/// core of a 2026 Intel Xeon processor. Any other modulus uses Lehmer's
+/// method on its odd part, whose time grows with the square of the size:
+/// 0.027 seconds for an odd modulus of 131,072 bits and 6.7 seconds for one
+/// of 2,097,151 bits.
 PRIME_CAPACITOR_API std::optional<BigInteger> inverse_modulo(const BigInteger& a, const BigInteger& modulus);
 
-/// The integer square root of a: the largest x with x * x at most a. Throws
-/// std::bad_alloc when memory runs out.
+/// The integer square root of a: the largest x with x * x at most a. Uses
+/// Newton's method, whose last steps each take one division: on one core of
+/// a 2026 Intel Xeon processor, a number of 2,097,151 bits took about 0.1
+/// seconds. Throws std::bad_alloc when memory runs out.
 PRIME_CAPACITOR_API BigInteger integer_square_root(const BigInteger& a);
 
 /// base raised to exponent, modulo modulus: a value from 0 to modulus - 1.
 /// 0 raised to 0 is 1, so an exponent of 0 gives 1 modulo modulus, which is 0
-/// when modulus is 1. Odd moduli use Montgomery multiplication. The time
-/// grows with the bit length of exponent times the square of the size of
-/// modulus. Throws std::domain_error when modulus is zero.
+/// when modulus is 1. Odd moduli use Montgomery multiplication, with
+/// Karatsuba products from 192 words (12,288 bits) on. An even modulus is
+/// split into a power of 2 and an odd part, whose results are joined, so it
+/// costs about as much as its odd part. The time grows with the bit length
+/// of exponent times the time of one product of numbers the size of
+/// modulus. On one core of a 2026 Intel Xeon processor, a 64-bit exponent
+/// took about 0.11 seconds for a modulus of 131,072 bits, 3.0 seconds at
+/// 1,048,576 bits, and 8.9 seconds at 2,097,151 bits, for odd and even
+/// moduli alike. Throws std::domain_error when modulus is zero.
 PRIME_CAPACITOR_API BigInteger power_modulo(const BigInteger& base, const BigInteger& exponent,
                                             const BigInteger& modulus);
 

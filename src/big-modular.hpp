@@ -3,12 +3,12 @@ This file is part of Prime Capacitor
 big-modular.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Number theory helpers for natural numbers of any size held as
          vectors of words: Bach's bound from a bit length, perfect powers,
-         square roots modulo a prime, a prime as a sum of two squares, and
-         Miller's method, which splits n with a known multiple of the
-         Carmichael function lambda(n).
+         exact k-th roots by the 2-adic method, square roots modulo a prime,
+         a prime as a sum of two squares, and Miller's method, which splits
+         n with a known multiple of the Carmichael function lambda(n).
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -86,15 +86,94 @@ struct PerfectPower {
 /// so do 0 and 1.
 ///
 /// Tries every prime exponent k that the size of n allows, and keeps taking
-/// k-th roots with integer_root while they are exact. Before each root,
-/// may_be_kth_power rules out most numbers that are not k-th powers, so
-/// nearly every k costs a few remainders of n rather than a root.
-/// Measured on 2026-11-30 on an Intel Xeon processor with GCC 13.3 at -O2,
-/// a random number of 131,072 bits took 0.27 seconds, and one of 2^21 - 1
-/// bits took 55 seconds. The product of the primes up to 100,000, which has
-/// 143,816 bits, and that product plus or minus 1 each took 0.33 seconds,
-/// the same as a random number of that size.
+/// k-th roots with exact_root while they exist. How exact_root rules out a k
+/// depends on the size of n. Below two_adic_screen_bits (3,584 bits),
+/// may_be_kth_power rules out nearly every k with one remainder by a prime
+/// below 2^32, before any root is computed. From that size on, the same happens
+/// for k = 2 and for odd k below two_adic_screen_exponent (127), while for
+/// larger odd k exact_root finds the only possible root from the low bits of n
+/// and rules it out with one more short power, so the time for each k shrinks
+/// as k grows. On one core of a 2026 Intel Xeon processor, with GCC 13.3 at
+/// -O3, a random odd number took 0.010 seconds at 131,072 bits, 0.056 seconds
+/// at 524,288 bits, 0.11 seconds at 1,048,576 bits, and 0.16 seconds at
+/// 2,097,151 bits (median of 5 numbers). The product of the primes up to
+/// 100,000, which has 143,816 bits, took 0.001 seconds, and that product minus
+/// 1 and plus 1 took 0.008 and 0.015 seconds. 3^1323000, of 2,096,906 bits,
+/// took 0.17 seconds, and (2^1048573 - 1)^2 took 0.20 seconds.
 PerfectPower perfect_power(const Words& n);
+
+/// For odd exponents below this, exact_root runs may_be_kth_power before
+/// the 2-adic root; from this exponent on, the 2-adic root comes first. For
+/// a number that is not a k-th power, may_be_kth_power nearly always stops
+/// after one remainder by a 32-bit prime, which took 0.35 milliseconds at
+/// 2,097,151 bits for every k. The 2-adic root and its check took 30
+/// milliseconds for k = 3 and fall as k grows, to 0.30 milliseconds for
+/// k = 127.
+///
+/// Measured on 2026-12-01 on an Intel Xeon processor, built with GCC 13.3
+/// at -O3: perfect_power on a random odd number, in seconds (median of 5
+/// numbers), with each value of this constant:
+///
+///   value:            3      7      17     31     61     127
+///   131,072 bits:     0.012  0.011  0.010  0.010  0.010  0.010
+///   524,288 bits:     0.068  0.062  0.057  0.056  0.055  0.055
+///   2,097,151 bits:   0.300  0.226  0.194  0.177  0.166  0.160
+inline constexpr unsigned two_adic_screen_exponent = 127;
+
+/// For numbers of fewer bits than this, exact_root runs may_be_kth_power
+/// before the 2-adic root for every odd exponent, whatever
+/// two_adic_screen_exponent says. At these sizes one remainder costs less
+/// than the few short vectors that the 2-adic root and its check allocate
+/// for each exponent, and a random number has a k-th root candidate to rule
+/// out for every prime k below its bit length.
+///
+/// Measured on 2026-12-01 on an Intel Xeon processor, built with GCC 13.3
+/// at -O3: perfect_power on random numbers, in microseconds per number
+/// (median of 5 rounds over 300 to 2,000 numbers), with the screen first
+/// only for k below 127, and with the screen first for every k:
+///
+///   bits:              512    1,024  2,048  3,072  3,584  4,096  5,120
+///   k below 127:       20.5   44.6   98.5   146.6  160.9  202.1  258.3
+///   every k:           8.9    23.3   70.6   138.5  163.5  228.1  346.3
+inline constexpr std::size_t two_adic_screen_bits = 3584;
+
+/// The r from 0 to 2^bits - 1 with r^k = n (mod 2^bits), for odd n and odd
+/// k. For odd k, x -> x^k maps the odd numbers below 2^bits one to one onto
+/// themselves, so there is exactly one such r.
+///
+/// Uses the 2-adic Newton's method of D. J. Bernstein, "Detecting perfect
+/// powers in essentially linear time", Mathematics of Computation 67 (1998),
+/// no. 223, pages 1253-1283, section 21 "The 2-adic variant",
+/// https://cr.yp.to/papers/powers-ams.pdf . Algorithm N2 there finds z with
+/// z^k * n = 1 (mod 2^bits) by Newton's iteration from z = 1, doubling the
+/// number of correct bits each step (Lemma 21.3). Then r = n * z^(k - 1) mod
+/// 2^bits, since r^k = n^k * (z^k)^(k - 1) = n (mod 2^bits). Precisions of
+/// at most 64 bits use one word.
+///
+/// bits = 0 gives 0, and k = 1 gives n mod 2^bits. Throws
+/// std::invalid_argument when n or k is even.
+Words two_adic_root(const Words& odd_n, unsigned k, std::size_t bits);
+
+/// The r with r^k = n, or no value when n is not a k-th power. k = 1 gives
+/// n, and n = 0 and n = 1 give themselves. Throws std::domain_error when k
+/// is 0.
+///
+/// For n = 2^t * m with m odd, n is a k-th power only when k divides t and
+/// m is a k-th power. When m = 1 the root is 2^(t / k). For an even k, the
+/// root comes from may_be_kth_power, then integer_root. For an odd k, the
+/// root comes from the low bits of m by the 2-adic method of Bernstein's
+/// paper, section 21 (Algorithm K2 and Lemma 21.5): with f the bit length of
+/// m and L = ceil(f / k), a true root of m has exactly L bits and is the r of
+/// two_adic_root(m, k, L). Any other r is ruled out. Then r^k and m are
+/// compared modulo 2^min(f, 2L + 64), the first step of Bernstein's
+/// Algorithm C2, which rules out nearly every r that is not the root at the
+/// cost of a short power. For odd k below two_adic_screen_exponent, and for
+/// every odd k when n has fewer than two_adic_screen_bits bits,
+/// may_be_kth_power runs first, as in section 22 of the paper ("Check the
+/// character of residues of n").
+///
+/// Every root returned is checked with r^k = n in full.
+std::optional<Words> exact_root(const Words& n, unsigned k);
 
 /// False when n is certainly not a k-th power, for a k of 2 or more; true
 /// when it may be one. Every k-th power gives true. k below 2 gives true.
