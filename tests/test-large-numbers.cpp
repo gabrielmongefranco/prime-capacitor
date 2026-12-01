@@ -350,6 +350,16 @@ void check_division() {
     // The quotient is about 8 times longer than the divisor, which needs
     // Algorithm 1.9.
     check_one_division(random_words(random, 600), random_words(random, 70), "quotient longer than divisor");
+    // Algorithm 1.9 with a divisor at the threshold and dividends that end on
+    // a whole block, one word past it, and one word short of it, so the last
+    // block holds n words, 1 word, and n - 1 words.
+    const std::size_t block_words = detail::recursive_division_threshold_words;
+    const Words block_divisor = random_words(random, block_words);
+    for (const std::size_t a_words : {3 * block_words, 3 * block_words + 1, 4 * block_words - 1,
+                                      10 * block_words, 10 * block_words + 7}) {
+        check_one_division(random_words(random, a_words), block_divisor,
+                           std::to_string(a_words) + " by " + std::to_string(block_words) + " words, Algorithm 1.9");
+    }
     // Zero words at the top of the inputs are ignored.
     Words padded_a = random_words(random, 200);
     Words padded_b = random_words(random, 100);
@@ -767,6 +777,27 @@ void check_exact_roots() {
         const Words power = reference_power(base, k);
         CHECK_EQUAL_AT(k, detail::exact_root(power, k), std::optional<Words>(base));
         CHECK_EQUAL_AT(k, detail::exact_root(detail::add(power, power_of_two(5)), k), std::optional<Words>());
+    }
+    // Odd exponents of two_adic_screen_exponent and above, with powers on
+    // both sides of two_adic_screen_bits: 27 * 131 = 3,537 bits is below it
+    // and 28 * 131 = 3,668 bits is above it.
+    for (const std::size_t base_bits : {std::size_t{27}, std::size_t{28}}) {
+        for (const unsigned k : {detail::two_adic_screen_exponent, detail::two_adic_screen_exponent + 4}) {
+            Words base = random_number_with_bits(random, base_bits);
+            base[0] |= 1;
+            const Words power = reference_power(base, k);
+            const std::string label = bits_label("k = " + std::to_string(k) + ", n", bit_length(power));
+            CHECK_EQUAL_AT(label, detail::exact_root(power, k), std::optional<Words>(base));
+            CHECK_EQUAL_AT(label, detail::exact_root(detail::add(power, Words{2}), k), std::optional<Words>());
+        }
+    }
+    for (const std::size_t bits : {detail::two_adic_screen_bits - 1, detail::two_adic_screen_bits,
+                                   detail::two_adic_screen_bits + 1}) {
+        const Words n = random_number_with_bits(random, bits);
+        for (const unsigned k : {3u, detail::two_adic_screen_exponent, 1021u}) {
+            CHECK_EQUAL_AT(bits_label("random n, k = " + std::to_string(k), bits), detail::exact_root(n, k),
+                           std::optional<Words>());
+        }
     }
 }
 

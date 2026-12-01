@@ -470,7 +470,8 @@ std::optional<Words> exact_root(const Words& n, unsigned k) {
         }
         return root;
     } else {
-        if (k < two_adic_screen_exponent && !may_be_kth_power(value, k)) {
+        const bool screen_first = k < two_adic_screen_exponent || bits < two_adic_screen_bits;
+        if (screen_first && !may_be_kth_power(value, k)) {
             return std::nullopt;
         }
         // A true root of the odd part m has exactly root_bits bits, and it is

@@ -116,6 +116,23 @@ PerfectPower perfect_power(const Words& n);
 ///   2,097,151 bits:   1.092  1.032  1.013  1.012  0.978  0.958
 inline constexpr unsigned two_adic_screen_exponent = 127;
 
+/// For numbers of fewer bits than this, exact_root runs may_be_kth_power
+/// before the 2-adic root for every odd exponent, whatever
+/// two_adic_screen_exponent says. At these sizes one remainder costs less
+/// than the few short vectors that the 2-adic root and its check allocate
+/// for each exponent, and a random number has a k-th root candidate to rule
+/// out for every prime k below its bit length.
+///
+/// Measured on 2026-12-01 on an Intel Xeon processor, built with GCC 13.3
+/// at -O3: perfect_power on random numbers, in microseconds per number
+/// (median of 5 rounds over 5 to 2,000 numbers), with the screen first only
+/// for k below 127, and with the screen first for every k:
+///
+///   bits:              512    1,024  2,048  3,072  3,584  4,096  5,120
+///   k below 127:       22.0   45.5   98.0   148.5  187.1  200.0  302.5
+///   every k:           10.6   26.0   73.5   137.5  189.8  231.2  404.9
+inline constexpr std::size_t two_adic_screen_bits = 3584;
+
 /// The r from 0 to 2^bits - 1 with r^k = n (mod 2^bits), for odd n and odd
 /// k. For odd k, x -> x^k maps the odd numbers below 2^bits one to one onto
 /// themselves, so there is exactly one such r.
@@ -146,7 +163,8 @@ Words two_adic_root(const Words& odd_n, unsigned k, std::size_t bits);
 /// two_adic_root(m, k, L). Any other r is ruled out. Then r^k and m are
 /// compared modulo 2^min(f, 2L + 64), the first step of Bernstein's
 /// Algorithm C2, which rules out nearly every r that is not the root at the
-/// cost of a short power. For odd k below two_adic_screen_exponent,
+/// cost of a short power. For odd k below two_adic_screen_exponent, and for
+/// every odd k when n has fewer than two_adic_screen_bits bits,
 /// may_be_kth_power runs first, as in section 22 of the paper ("Check the
 /// character of residues of n").
 ///

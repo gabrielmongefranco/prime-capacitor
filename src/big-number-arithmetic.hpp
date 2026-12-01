@@ -274,9 +274,13 @@ Words integer_square_root(const Words& a);
 ///
 /// Uses Newton's method from a start above the root, found from the root
 /// of the top bits of a, so only the last few steps run at full size. Each
-/// step costs one division, which divide makes fast for large numbers. The
-/// result is checked by x^k <= a < (x + 1)^k; a failed check throws
-/// InternalError.
+/// step costs one division, which divide makes fast for large numbers.
+/// Newton's method stops at a value x with x^k <= a, because its last step
+/// gives floor(a / x^(k - 1)) >= x. For a above 64 bits and k below the bit
+/// length of a, the result is then checked by a < (x + 1)^k, which fails
+/// only if the start was below the root; a failed check throws
+/// InternalError. Smaller cases use the one-word integer_root, or return 1
+/// when k is at least the bit length of a, without this check.
 Words integer_root(const Words& a, unsigned k);
 
 // ### Powers Modulo a Number ###

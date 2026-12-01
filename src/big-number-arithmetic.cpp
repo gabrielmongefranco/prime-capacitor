@@ -179,6 +179,19 @@ Words low_words(const Words& a, std::size_t count) {
     return result;
 }
 
+/// floor(a / 2^(64 * start)) mod 2^(64 * count): count words of a from word
+/// start up, normalized. Copies only those words, so slicing a long number
+/// costs time in proportion to count, not to the length of a.
+Words word_range(const Words& a, std::size_t start, std::size_t count) {
+    if (start >= a.size()) {
+        return Words();
+    }
+    const std::size_t end = start + std::min(count, a.size() - start);
+    Words result(a.begin() + static_cast<std::ptrdiff_t>(start), a.begin() + static_cast<std::ptrdiff_t>(end));
+    normalize(result);
+    return result;
+}
+
 /// a * 2^(64 * count), for a normalized a.
 Words shift_words_left(const Words& a, std::size_t count) {
     if (a.empty()) {
@@ -1310,8 +1323,9 @@ DivisionResult divide_recursive(const Words& a, const Words& b, std::size_t thre
         while (position > 0) {
             const std::size_t step = std::min(n, position);
             position -= step;
-            const Words piece =
-                add(shift_words_left(block.remainder, step), low_words(high_words(dividend, position), step));
+            // Only the step words of this block are copied from the dividend,
+            // so the whole loop copies each dividend word once.
+            const Words piece = add(shift_words_left(block.remainder, step), word_range(dividend, position, step));
             block = divide_top_bit_set(piece, divisor, threshold);
             add_into(quotient.data() + position, quotient.size() - position, block.quotient.data(),
                      block.quotient.size());
