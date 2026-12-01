@@ -10,7 +10,9 @@ Summary: Tests of the p - 1 method, the p + 1 method, and the elliptic curve
          answer both ways. Larger primes are built so that p - 1 or p + 1 has
          only small prime factors, and the elliptic curve cases use curves
          whose point orders the test confirms with its own curve arithmetic.
-         Every factor returned is checked by division.
+         The polynomial second stage gets the same kinds of checks, with its
+         plans compared against an independent copy of the plan rule. Every
+         factor returned is checked by division.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -32,6 +34,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -44,6 +47,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #endif
 
 #include "prime-capacitor/big-integer.hpp"
+#include "prime-capacitor/number-theory.hpp"
 // factor-finding.hpp alone must provide odd_prime_generator_limit, which its
 // rules name, so prime-table.hpp is not included here.
 #include "factor-finding.hpp"
@@ -95,6 +99,11 @@ constexpr TierValue<int> small_bound_sweep_count{12, 200};
 
 /// The largest second-stage bound of the test.
 constexpr std::uint64_t largest_sweep_b2 = 600000;
+
+/// The number of random primes in the sweeps with the polynomial second
+/// stage forced. Each prime takes about 20 such stages.
+constexpr TierValue<int> polynomial_sweep_count{6, 1000};
+constexpr int polynomial_sweep_curves_per_prime = 3;
 
 /// A prime of 160 bits whose neighbors have prime factors too large for any
 /// bound used here: q - 1 is a multiple of 2^61 - 1 and q + 1 is a multiple of
@@ -1079,6 +1088,624 @@ void check_failed_inverses() {
                  detail::williams_p_plus_1(reference_product({5}, large_prime), 2, 2, 2), Words{5});
 }
 
+// ### Polynomial Second Stage ###
+
+/// The plan rule of the header, written again here from its description, so
+/// that the test compares the library with an independent copy. The memory
+/// constants are the ones the header states: 8 k + 40 bytes for each
+/// coefficient, and 20 rows of dF coefficients beyond the product tree.
+std::optional<detail::PolynomialStageTwoPlan> reference_plan(std::uint64_t b1, std::uint64_t b2, std::size_t words,
+                                                             bool apply_threshold) {
+    if (b2 <= b1 || b1 < 1155 || b2 > (std::uint64_t{1} << 50) ||
+        (apply_threshold && b2 - b1 < detail::polynomial_stage_two_threshold)) {
+        return std::nullopt;
+    }
+    std::optional<detail::PolynomialStageTwoPlan> kept;
+    for (std::uint64_t level = 0; level <= 8; ++level) {
+        const std::uint64_t step = 2310u << level;
+        const std::uint64_t block_size = 240u << level;
+        std::uint64_t log_block_size = 0;
+        while ((std::uint64_t{1} << log_block_size) < block_size) {
+            ++log_block_size;
+        }
+        std::uint64_t transform_length = 1;
+        while (transform_length < 2 * block_size + 1) {
+            transform_length *= 2;
+        }
+        // ceil((2 * 64 k + ceil(log2(dF + 1)) + 1) / 61); dF + 1 is never a
+        // power of two, so ceil(log2(dF + 1)) = ceil(log2 dF).
+        const std::uint64_t primes = (2 * 64 * static_cast<std::uint64_t>(words) + log_block_size + 1 + 60) / 61;
+        const std::uint64_t memory =
+            (8 * static_cast<std::uint64_t>(words) + 40) * block_size * (log_block_size + 20) + 16 * primes * transform_length;
+        if (step / 2 > b1 || primes > 288 || memory > (std::uint64_t{256} << 20)) {
+            break;
+        }
+        const std::uint64_t first = (b1 + 1 + step / 2) / step;
+        const std::uint64_t last_needed = (b2 + step / 2) / step;
+        const std::uint64_t blocks = (last_needed - first + block_size) / block_size;
+        const std::uint64_t last = first + blocks * block_size - 1;
+        kept = detail::PolynomialStageTwoPlan{level, step, block_size, first, blocks, last, last * step + step / 2 - 1,
+                                              primes, memory};
+        if (blocks <= detail::polynomial_stage_two_target_blocks) {
+            break;
+        }
+    }
+    return kept;
+}
+
+/// A short text of a plan for failure messages: level, first giant, blocks,
+/// last giant, and covered bound.
+std::string plan_text(const std::optional<detail::PolynomialStageTwoPlan>& plan) {
+    if (!plan) {
+        return "no plan";
+    }
+    return "a " + std::to_string(plan->level) + ", i0 " + std::to_string(plan->first_giant) + ", blocks " +
+           std::to_string(plan->block_count) + ", last " + std::to_string(plan->last_giant) + ", covered " +
+           std::to_string(plan->covered_b2) + ", primes " + std::to_string(plan->ntt_prime_count) + ", memory " +
+           std::to_string(plan->memory_bytes);
+}
+
+/// Checks polynomial_stage_two_plan: the plans for the rows of the GMP-ECM
+/// table and other bounds, computed independently in Python from the same
+/// rule, then the rule and its guarantees on a grid of bounds and sizes.
+void check_polynomial_plan() {
+    struct PlanCase {
+        std::uint64_t b1;
+        std::uint64_t b2;
+        std::size_t words;
+        bool apply_threshold;
+        std::uint64_t level;
+        std::uint64_t first_giant;
+        std::uint64_t block_count;
+        std::uint64_t last_giant;
+        std::uint64_t covered_b2;
+    };
+    const PlanCase cases[] = {
+        // The rows for 25 to 65 digits at 5 words.
+        {50000, 13000000, 5, true, 1, 11, 6, 2890, 13354109},
+        {250000, 130000000, 5, true, 3, 14, 4, 7693, 142175879},
+        {1000000, 1000000000, 5, true, 4, 27, 8, 30746, 1136390639},
+        {3000000, 5700000000, 5, true, 6, 20, 3, 46099, 6815350079},
+        {11000000, 35000000000, 5, true, 7, 37, 4, 122916, 36343950719},
+        {43000000, 240000000000, 5, true, 8, 73, 7, 430152, 254374982399},
+        {110000000, 780000000000, 5, true, 8, 186, 22, 1351865, 799439182079},
+        {260000000, 3200000000000, 5, true, 8, 440, 89, 5468599, 3233911000319},
+        {850000000, 16000000000000, 5, true, 8, 1437, 441, 27096476, 16023772343039},
+        // At 16 words the memory limit stops at a = 7.
+        {11000000, 35000000000, 16, true, 7, 37, 4, 122916, 36343950719},
+        {43000000, 240000000000, 16, true, 7, 145, 27, 829584, 245291544959},
+        {850000000, 16000000000000, 16, true, 7, 2875, 1762, 54131514, 16005606207359},
+        // At 128 words it stops at a = 4.
+        {250000, 130000000, 128, true, 3, 14, 4, 7693, 142175879},
+        {3000000, 5700000000, 128, true, 4, 81, 41, 157520, 5821957679},
+        {850000000, 16000000000000, 128, true, 4, 22998, 112729, 432902357, 16000071133199},
+        // The bounds of the built cases below, at 3 words.
+        {20000, 400000000, 3, true, 4, 1, 3, 11520, 425797679},
+        {20000, 100000000, 3, true, 3, 1, 3, 5760, 106454039},
+        // Bounds of the forced sweeps, below the threshold.
+        {1200, 60000, 3, false, 0, 1, 1, 240, 555554},
+        {2000, 200000, 3, false, 0, 1, 1, 240, 555554},
+        {5000, 300000, 3, false, 0, 2, 1, 241, 557864},
+        {1155, 1200, 137, false, 0, 1, 1, 240, 555554},
+        // The smallest B1 with the largest B2 the sieve allows, and with 2^50.
+        {1155, 1099540988100, 5, true, 0, 1, 1983300, 475992000, 1099541521154},
+        {1155, std::uint64_t{1} << 50, 5, true, 0, 1, 2030843988, 487402557120, 1125899906948354},
+    };
+    for (const PlanCase& test_case : cases) {
+        const std::string label = std::to_string(test_case.b1) + ", " + std::to_string(test_case.b2) + ", " +
+                                  std::to_string(test_case.words) + " words";
+        const std::optional<detail::PolynomialStageTwoPlan> plan = detail::polynomial_stage_two_plan(
+            test_case.b1, test_case.b2, test_case.words, test_case.apply_threshold);
+        CHECK_AT(label, plan.has_value());
+        if (!plan) {
+            continue;
+        }
+        CHECK_EQUAL_AT(label, plan->level, test_case.level);
+        CHECK_EQUAL_AT(label, plan->first_giant, test_case.first_giant);
+        CHECK_EQUAL_AT(label, plan->block_count, test_case.block_count);
+        CHECK_EQUAL_AT(label, plan->last_giant, test_case.last_giant);
+        CHECK_EQUAL_AT(label, plan->covered_b2, test_case.covered_b2);
+    }
+    CHECK(!detail::polynomial_stage_two_plan(1155, 1200, 138, false));
+
+    // With the threshold, every row whose B2 - B1 reaches it has a plan at 5,
+    // 16, and 128 words: the rows from 25 digits on, since the 25-digit row
+    // has B2 - B1 = 12,950,000 and the 20-digit row 1,889,000. Without the
+    // threshold, every row has one.
+    CHECK(detail::polynomial_stage_two_threshold > 1889000 && detail::polynomial_stage_two_threshold <= 12950000);
+    for (const std::size_t words : {std::size_t{5}, std::size_t{16}, std::size_t{128}}) {
+        for (const detail::EcmScheduleRow& row : detail::gmp_ecm_schedule) {
+            const std::string label = std::to_string(row.factor_digits) + " digits, " + std::to_string(words) + " words";
+            CHECK_EQUAL_AT(label, detail::polynomial_stage_two_plan(row.b1, row.gmp_ecm_b2, words).has_value(),
+                           row.factor_digits >= 25);
+            CHECK_AT(label, detail::polynomial_stage_two_plan(row.b1, row.gmp_ecm_b2, words, false).has_value());
+        }
+    }
+
+    const std::uint64_t limit = detail::odd_prime_generator_limit;
+    const std::uint64_t first_bounds[] = {2, 1154, 1155, 1200, 2309, 2310, 5000, 20000, 250000, 1000000, 147840,
+                                          1000000000, limit - 1};
+    const std::uint64_t ranges[] = {0, 1, 1000, 19999999, 20000000, 100000000, 5000000000, 1000000000000};
+    const std::uint64_t second_bounds[] = {limit, limit + 1, std::uint64_t{1} << 50, (std::uint64_t{1} << 50) + 1};
+    const std::size_t sizes[] = {1, 3, 5, 16, 33, 128, 137, 138, 5000};
+    for (const std::uint64_t b1 : first_bounds) {
+        std::vector<std::uint64_t> b2_values;
+        for (const std::uint64_t range : ranges) {
+            b2_values.push_back(b1 + range);
+        }
+        b2_values.insert(b2_values.end(), std::begin(second_bounds), std::end(second_bounds));
+        for (const std::uint64_t b2 : b2_values) {
+            for (const std::size_t words : sizes) {
+                for (const bool apply_threshold : {true, false}) {
+                    const std::string label = std::to_string(b1) + ", " + std::to_string(b2) + ", " +
+                                              std::to_string(words) + (apply_threshold ? " words" : " words, forced");
+                    const std::optional<detail::PolynomialStageTwoPlan> plan =
+                        detail::polynomial_stage_two_plan(b1, b2, words, apply_threshold);
+                    CHECK_EQUAL_AT(label, plan_text(plan), plan_text(reference_plan(b1, b2, words, apply_threshold)));
+                    if (b1 < 1155 || b2 <= b1 || b2 > (std::uint64_t{1} << 50) ||
+                        (apply_threshold && b2 - b1 < detail::polynomial_stage_two_threshold)) {
+                        CHECK_AT(label, !plan);
+                    }
+                    if (!plan) {
+                        continue;
+                    }
+                    CHECK_EQUAL_AT(label, plan->step, std::uint64_t{2310} << plan->level);
+                    CHECK_EQUAL_AT(label, plan->block_size, std::uint64_t{240} << plan->level);
+                    CHECK_AT(label, plan->covered_b2 >= b2);
+                    CHECK_AT(label, plan->first_giant >= 1);
+                    CHECK_AT(label, plan->first_giant * plan->step - plan->step / 2 <= b1 + 1);
+                    CHECK_AT(label, plan->step / 2 <= b1);
+                    CHECK_AT(label, plan->memory_bytes <= detail::polynomial_stage_two_memory_limit);
+                    CHECK_AT(label, plan->ntt_prime_count <= 288);
+                    CHECK_EQUAL_AT(label, plan->last_giant, plan->first_giant + plan->block_count * plan->block_size - 1);
+                    CHECK_EQUAL_AT(label, plan->covered_b2, plan->last_giant * plan->step + plan->step / 2 - 1);
+                }
+            }
+        }
+    }
+}
+
+/// The baby steps T of a step d: the j from 1 to d / 2 with gcd(j, d) = 1.
+std::vector<Word> baby_steps(Word step) {
+    std::vector<Word> offsets;
+    for (Word j = 1; j < step / 2; ++j) {
+        if (std::gcd(j, step) == 1) {
+            offsets.push_back(j);
+        }
+    }
+    return offsets;
+}
+
+/// True when the polynomial second stage of the plan catches an order left
+/// after the first stage: some giant step i of the plan and some j in T have
+/// left dividing i d - j or i d + j.
+bool polynomial_stages_catch(Word left, const detail::PolynomialStageTwoPlan& plan) {
+    if (left == 1) {
+        return true;
+    }
+    const std::vector<Word> offsets = baby_steps(plan.step);
+    for (Word i = plan.first_giant; i <= plan.last_giant; ++i) {
+        for (const Word j : offsets) {
+            if ((i * plan.step - j) % left == 0 || (i * plan.step + j) % left == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// The p - 1 prediction for the polynomial second stage.
+bool predict_p_minus_1_polynomial(Word p, std::uint64_t b1, const detail::PolynomialStageTwoPlan& plan) {
+    const Word order = element_order(p - 1, [&](Word k) { return test_support::power_modulo(3, k, p) == 1; });
+    return polynomial_stages_catch(order_left_after_stage_one(order, b1), plan);
+}
+
+/// For the p + 1 method, the order left after the first stage for each of
+/// the first seeds starting values, or no value in the special case of
+/// predict_p_plus_1.
+std::optional<std::vector<Word>> p_plus_1_orders_left(Word p, std::uint64_t b1, unsigned seeds) {
+    std::vector<Word> lefts;
+    for (unsigned seed = 0; seed < seeds; ++seed) {
+        const Word start = seed_modulo(seed, p);
+        const Word discriminant =
+            test_support::add_modulo(test_support::multiply_modulo(start, start, p), p - 4, p);
+        if (discriminant == 0) {
+            return std::nullopt;
+        }
+        const bool is_square = test_support::power_modulo(discriminant, (p - 1) / 2, p) == 1;
+        const Word group_size = is_square ? p - 1 : p + 1;
+        const Word order = element_order(group_size, [&](Word k) { return reference_lucas(start, k, p) == 2; });
+        lefts.push_back(order_left_after_stage_one(order, b1));
+    }
+    return lefts;
+}
+
+/// The curve prediction for the polynomial second stage, with the same cases
+/// left open as predict_ecm, for the plan's step and giant steps: the baby
+/// and giant steps are formed with the same additions as in the standard
+/// continuation.
+std::optional<bool> predict_ecm_polynomial(Word order, std::uint64_t b1, const detail::PolynomialStageTwoPlan& plan) {
+    const Word left = order_left_after_stage_one(order, b1);
+    if (left == 1) {
+        return true;
+    }
+    if (left == 2) {
+        return std::nullopt;
+    }
+    for (Word k = 1; k <= plan.step / 2; ++k) {
+        if (2 * k % left == 0) {
+            return std::nullopt;
+        }
+    }
+    for (Word m = 1; m <= plan.last_giant + 1; ++m) {
+        if (2 * m * plan.step % left == 0) {
+            return std::nullopt;
+        }
+    }
+    return polynomial_stages_catch(left, plan);
+}
+
+/// Checks the argument rules that the polynomial second stage adds.
+void check_polynomial_argument_rules() {
+    const Words n = reference_product({1000003}, large_prime);
+    const std::string invalid = "std::invalid_argument";
+    const std::string none = "none";
+    const std::uint64_t limit = detail::odd_prime_generator_limit;
+    const std::uint64_t too_large = detail::maximum_polynomial_stage_two_bound + 1;
+    CHECK_EQUAL(exception_thrown_by([&] { detail::pollard_p_minus_1(n, 2000, too_large); }), invalid);
+    CHECK_EQUAL(exception_thrown_by([&] { detail::williams_p_plus_1(n, 2000, too_large, 1); }), invalid);
+    CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, 2000, too_large, 0, 6); }), invalid);
+    // A B2 at the limit of the sieve or at 2^50 is accepted with B1 of
+    // 1,155 or more, since the polynomial second stage takes it; the checks
+    // run before any curve, so zero curves show the rule alone.
+    CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, 1155, limit, 0, 6); }), none);
+    CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, 1155, detail::maximum_polynomial_stage_two_bound, 0, 6); }),
+                none);
+    CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, 1154, limit, 0, 6); }), invalid);
+    // The polynomial second stage needs B1 of at least 1,155.
+    CHECK_EQUAL(exception_thrown_by(
+                    [&] { detail::ecm(n, 1154, 100000, 0, 6, detail::StageTwoKind::polynomial); }),
+                invalid);
+    CHECK_EQUAL(exception_thrown_by(
+                    [&] { detail::pollard_p_minus_1(n, 1154, 100000, detail::StageTwoKind::polynomial); }),
+                invalid);
+    CHECK_EQUAL(exception_thrown_by(
+                    [&] { detail::williams_p_plus_1(n, 1154, 100000, 1, detail::StageTwoKind::polynomial); }),
+                invalid);
+    // Without a second stage the kind does not matter.
+    CHECK_EQUAL(exception_thrown_by(
+                    [&] { detail::ecm(n, 1154, 1154, 0, 6, detail::StageTwoKind::polynomial); }),
+                none);
+    // The standard continuation still needs B2 below the limit of the sieve.
+    CHECK_EQUAL(exception_thrown_by(
+                    [&] { detail::ecm(n, 2000, limit, 0, 6, detail::StageTwoKind::standard_continuation); }),
+                invalid);
+    CHECK_EQUAL(exception_thrown_by(
+                    [&] { detail::ecm(n, 2000, limit - 1, 0, 6, detail::StageTwoKind::standard_continuation); }),
+                none);
+    // A modulus of 138 words is too large for the polynomial second stage.
+    Words wide = large_cofactor();
+    while (wide.size() < 138) {
+        wide = reference_product(wide, large_prime);
+    }
+    CHECK(wide.size() >= 138);
+    CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(wide, 2000, limit, 0, 6); }), invalid);
+    // The public wrapper keeps B2 below maximum_search_bound.
+    CHECK_EQUAL(exception_thrown_by([&] {
+                    prime_capacitor::find_factor_ecm(prime_capacitor::BigInteger::from_words(n), 2000,
+                                                     prime_capacitor::maximum_search_bound, 0, 6);
+                }),
+                invalid);
+    CHECK_EQUAL(exception_thrown_by([&] {
+                    prime_capacitor::find_factor_p_minus_1(prime_capacitor::BigInteger::from_words(n), 2000,
+                                                           prime_capacitor::maximum_search_bound);
+                }),
+                invalid);
+    CHECK_EQUAL(exception_thrown_by([&] {
+                    prime_capacitor::find_factor_p_plus_1(prime_capacitor::BigInteger::from_words(n), 2000,
+                                                          prime_capacitor::maximum_search_bound, 1);
+                }),
+                invalid);
+}
+
+/// Primes p of 32 bits whose point orders have one prime q above B1 =
+/// 20,000, times 3 or 6, so that the second stage must find p exactly when
+/// it covers q. The orders were found with an x-only ladder in Python and
+/// are confirmed here with the test's own curve arithmetic. The cofactor is
+/// large_prime, so n has 3 words. With B2 = 400,000,000 the plan has a = 4
+/// and covers primes up to 425,797,679; with B2 = 100,000,000 it covers up
+/// to 106,454,039, below every q here.
+void check_polynomial_built_cases() {
+    struct BuiltCurve {
+        Word p;
+        Word sigma;
+        Word order;
+        Word large_factor;
+    };
+    const BuiltCurve curves[] = {
+        {4000000007u, 8, 1000010229u, 333336743u},
+        {4000000009u, 6, 666671718u, 111111953u},
+        {4000000019u, 7, 499996479u, 166665493u},
+    };
+    constexpr std::uint64_t b1 = 20000;
+    for (std::size_t index = 0; index < 3; ++index) {
+        const BuiltCurve& curve = curves[index];
+        const std::string label = std::to_string(curve.p) + " with sigma " + std::to_string(curve.sigma);
+        CHECK_AT(label, test_support::is_prime_by_reference_test(curve.p));
+        CHECK_AT(label, test_support::is_prime_by_reference_test(curve.large_factor));
+        CHECK_EQUAL_AT(label, reference_point_order(curve.p, curve.sigma), curve.order);
+        CHECK_EQUAL_AT(label, order_left_after_stage_one(curve.order, b1), curve.large_factor);
+
+        const Words n = reference_product({curve.p}, large_prime);
+        check_answer(label + " polynomial", n, detail::ecm(n, b1, 400000000, 1, curve.sigma, detail::StageTwoKind::polynomial),
+                     Words{curve.p});
+        if (index == 0) {
+            check_answer(label + " automatic", n, detail::ecm(n, b1, 400000000, 1, curve.sigma), Words{curve.p});
+        }
+        check_answer(label + " first stage only", n, detail::ecm(n, b1, b1, 1, curve.sigma), std::nullopt);
+        check_answer(label + " short second stage", n,
+                     detail::ecm(n, b1, 100000000, 1, curve.sigma, detail::StageTwoKind::polynomial), std::nullopt);
+        if (test_support::long_tier()) {
+            check_answer(label + " standard", n,
+                         detail::ecm(n, b1, 400000000, 1, curve.sigma, detail::StageTwoKind::standard_continuation),
+                         Words{curve.p});
+        }
+    }
+
+    // p - 1 = 6 * 300000031 with both prime, and 3 has order p - 1.
+    const Word minus_prime = 1800000187u;
+    CHECK(test_support::is_prime_by_reference_test(minus_prime));
+    CHECK(test_support::is_prime_by_reference_test(300000031u));
+    CHECK(predict_p_minus_1(minus_prime, b1, b1) == false);
+    CHECK_EQUAL(element_order(minus_prime - 1, [&](Word k) { return test_support::power_modulo(3, k, minus_prime) == 1; }),
+                minus_prime - 1);
+    const Words minus_n = reference_product({minus_prime}, large_prime);
+    check_answer("p - 1 polynomial", minus_n,
+                 detail::pollard_p_minus_1(minus_n, b1, 400000000, detail::StageTwoKind::polynomial), Words{minus_prime});
+    check_answer("p - 1 first stage only", minus_n, detail::pollard_p_minus_1(minus_n, b1, b1), std::nullopt);
+
+    // p + 1 = 6 * 300000047 with both prime. For the starting value 2/7,
+    // P^2 - 4 is not a square modulo p and the Lucas order is 300000047.
+    const Word plus_prime = 1800000281u;
+    CHECK(test_support::is_prime_by_reference_test(plus_prime));
+    CHECK(test_support::is_prime_by_reference_test(300000047u));
+    const Word start = seed_modulo(0, plus_prime);
+    const Word discriminant =
+        test_support::add_modulo(test_support::multiply_modulo(start, start, plus_prime), plus_prime - 4, plus_prime);
+    CHECK(test_support::power_modulo(discriminant, (plus_prime - 1) / 2, plus_prime) == plus_prime - 1);
+    CHECK_EQUAL(element_order(plus_prime + 1, [&](Word k) { return reference_lucas(start, k, plus_prime) == 2; }),
+                Word{300000047u});
+    const Words plus_n = reference_product({plus_prime}, large_prime);
+    check_answer("p + 1 polynomial", plus_n,
+                 detail::williams_p_plus_1(plus_n, b1, 400000000, 1, detail::StageTwoKind::polynomial), Words{plus_prime});
+    check_answer("p + 1 first stage only", plus_n, detail::williams_p_plus_1(plus_n, b1, b1, 1), std::nullopt);
+}
+
+/// Sweeps with the polynomial second stage forced: for random primes,
+/// predicts with the reference arithmetic whether each method must find p
+/// and checks the answer, as check_exact_sweeps and check_small_bound_sweeps
+/// do. The cofactor is large_prime. Each prime that the standard
+/// continuation must find in its second stage, because the order left after
+/// the first stage is one prime from B1 to B2, must be found by the
+/// polynomial stage too.
+void check_polynomial_sweeps() {
+    RandomGenerator random(0x5EED0008u);
+    constexpr unsigned seeds = 3;
+    const std::uint64_t first_bounds[] = {1200, 5000};
+    const std::uint64_t second_bounds[] = {60000, 300000};
+    const auto expected = [](bool found, Word p) { return found ? std::optional<Words>(Words{p}) : std::nullopt; };
+    const auto is_one_prime_in = [](Word left, std::uint64_t b1, std::uint64_t b2) {
+        return left > b1 && left <= b2 && test_support::is_prime_by_reference_test(left);
+    };
+
+    int counts[3][2] = {}; // [method][found]
+    for (int index = 0; index < polynomial_sweep_count.value(); ++index) {
+        const Word p = random_sweep_prime(random);
+        const Words n = reference_product({p}, large_prime);
+        for (const std::uint64_t b1 : first_bounds) {
+            for (const std::uint64_t b2 : second_bounds) {
+                const std::string label = std::to_string(p) + " with " + std::to_string(b1) + ", " + std::to_string(b2);
+                const std::optional<detail::PolynomialStageTwoPlan> plan = detail::polynomial_stage_two_plan(b1, b2, 3, false);
+                CHECK_AT(label, plan.has_value());
+                if (!plan) {
+                    continue;
+                }
+
+                const bool minus_expected = predict_p_minus_1_polynomial(p, b1, *plan);
+                check_answer(label + " p - 1", n, detail::pollard_p_minus_1(n, b1, b2, detail::StageTwoKind::polynomial),
+                             expected(minus_expected, p));
+                ++counts[0][minus_expected ? 1 : 0];
+                const Word minus_order =
+                    element_order(p - 1, [&](Word k) { return test_support::power_modulo(3, k, p) == 1; });
+                if (is_one_prime_in(order_left_after_stage_one(minus_order, b1), b1, b2)) {
+                    CHECK_AT(label + " p - 1", minus_expected);
+                }
+
+                if (const std::optional<std::vector<Word>> lefts = p_plus_1_orders_left(p, b1, seeds)) {
+                    bool plus_expected = false;
+                    for (const Word left : *lefts) {
+                        const bool caught = polynomial_stages_catch(left, *plan);
+                        plus_expected = plus_expected || caught;
+                        if (is_one_prime_in(left, b1, b2)) {
+                            CHECK_AT(label + " p + 1", caught);
+                        }
+                    }
+                    check_answer(label + " p + 1", n,
+                                 detail::williams_p_plus_1(n, b1, b2, seeds, detail::StageTwoKind::polynomial),
+                                 expected(plus_expected, p));
+                    ++counts[1][plus_expected ? 1 : 0];
+                }
+            }
+        }
+
+        // The curves use primes of 26 to 30 bits, so that the order left
+        // after the first stage is often above the highest number the plan
+        // covers, about 555,000, and the stage misses some of them. Each
+        // curve runs with one pair of bounds, taken in turn.
+        for (int curve_index = 0; curve_index < polynomial_sweep_curves_per_prime; ++curve_index) {
+            Word curve_p = 0;
+            Word sigma = 0;
+            Word order = 0;
+            while (order == 0) {
+                curve_p = random_prime_with_bits(random, 26, 30);
+                sigma = 6 + random.next_below(1000000);
+                order = reference_point_order(curve_p, sigma);
+            }
+            const std::size_t pair = static_cast<std::size_t>(index * polynomial_sweep_curves_per_prime + curve_index);
+            const std::uint64_t b1 = first_bounds[pair % 2];
+            const std::uint64_t b2 = second_bounds[(pair / 2) % 2];
+            const std::optional<detail::PolynomialStageTwoPlan> plan = detail::polynomial_stage_two_plan(b1, b2, 3, false);
+            if (!plan) {
+                CHECK_AT(b1, plan.has_value());
+                continue;
+            }
+            const Words curve_n = reference_product({curve_p}, large_prime);
+            const std::string curve_label = std::to_string(curve_p) + " with " + std::to_string(b1) + ", " +
+                                            std::to_string(b2) + ", ECM sigma " + std::to_string(sigma);
+            const std::optional<Words> curve_answer =
+                detail::ecm(curve_n, b1, b2, 1, sigma, detail::StageTwoKind::polynomial);
+            const std::optional<bool> curve_expected = predict_ecm_polynomial(order, b1, *plan);
+            if (!curve_expected) {
+                // When the answer depends on more than the order, p and no
+                // factor are both right answers.
+                check_answer(curve_label, curve_n, curve_answer,
+                             curve_answer ? std::optional<Words>(Words{curve_p}) : std::nullopt);
+                continue;
+            }
+            check_answer(curve_label, curve_n, curve_answer, expected(*curve_expected, curve_p));
+            ++counts[2][*curve_expected ? 1 : 0];
+            if (is_one_prime_in(order_left_after_stage_one(order, b1), b1, b2)) {
+                CHECK_AT(curve_label, *curve_expected);
+            }
+        }
+    }
+    // The sweep proves little unless both answers occur for each method.
+    for (int method = 0; method < 3; ++method) {
+        CHECK_AT(method, counts[method][0] >= 1);
+        CHECK_AT(method, counts[method][1] >= 1);
+    }
+}
+
+/// A prime q from low to high, with p = 6 q + 1 prime and 3^6 not 1
+/// modulo p, so that the order of 3 modulo p keeps the factor q.
+struct SixQPrime {
+    Word q;
+    Word p;
+};
+
+std::optional<SixQPrime> six_q_prime(Word q) {
+    if (!test_support::is_prime_by_reference_test(q)) {
+        return std::nullopt;
+    }
+    const Word p = 6 * q + 1;
+    if (!test_support::is_prime_by_reference_test(p) || test_support::power_modulo(3, 6, p) == 1) {
+        return std::nullopt;
+    }
+    return SixQPrime{q, p};
+}
+
+/// The pairs (i, j) of the plan with q dividing i d - j or i d + j.
+std::vector<std::pair<Word, Word>> hits(Word q, const detail::PolynomialStageTwoPlan& plan) {
+    std::vector<std::pair<Word, Word>> found;
+    for (Word i = plan.first_giant; i <= plan.last_giant; ++i) {
+        for (const Word j : baby_steps(plan.step)) {
+            if ((i * plan.step - j) % q == 0 || (i * plan.step + j) % q == 0) {
+                found.emplace_back(i, j);
+            }
+        }
+    }
+    return found;
+}
+
+/// n = p1 p2 where the polynomial second stage finds both primes, so the
+/// product of all its values gives n and it must look at them in order.
+/// Each q is above covered_b2 / 13, so of its multiples up to covered_b2
+/// only q itself is prime to 2310 and can be i d +- j; the test confirms
+/// that each q has exactly one pair (i, j). With the two q at different j,
+/// the prime whose j comes first in T comes out; with the same j and the
+/// same sign, the one with the smaller giant step does.
+void check_polynomial_found_at_once() {
+    constexpr std::uint64_t b1 = 2000;
+    constexpr std::uint64_t b2 = 200000;
+    const std::optional<detail::PolynomialStageTwoPlan> plan = detail::polynomial_stage_two_plan(b1, b2, 1, false);
+    CHECK(plan.has_value());
+    if (!plan) {
+        return;
+    }
+    const Word low = plan->covered_b2 / 13 + 1;
+    const Word high = plan->covered_b2;
+    RandomGenerator random(0x5EED0009u);
+    const auto random_six_q = [&]() {
+        while (true) {
+            if (const std::optional<SixQPrime> found = six_q_prime(low + random.next_below(high - low + 1))) {
+                return *found;
+            }
+        }
+    };
+    for (int repeat = 0; repeat < 3; ++repeat) {
+        // Different j.
+        const SixQPrime first = random_six_q();
+        const std::vector<std::pair<Word, Word>> first_hits = hits(first.q, *plan);
+        CHECK_EQUAL(first_hits.size(), std::size_t{1});
+        if (first_hits.size() != 1) {
+            return;
+        }
+        SixQPrime second = random_six_q();
+        std::vector<std::pair<Word, Word>> second_hits = hits(second.q, *plan);
+        while (second.q == first.q || second_hits.size() != 1 || second_hits[0].second == first_hits[0].second) {
+            CHECK_EQUAL(second_hits.size(), std::size_t{1});
+            second = random_six_q();
+            second_hits = hits(second.q, *plan);
+        }
+        const Words n = reference_product({first.p}, {second.p});
+        const Word expected = first_hits[0].second < second_hits[0].second ? first.p : second.p;
+        const std::string label = std::to_string(first.p) + " * " + std::to_string(second.p);
+        check_answer(label, n, detail::pollard_p_minus_1(n, b1, b2, detail::StageTwoKind::polynomial), Words{expected});
+
+        // Same j and same sign: q2 = q1 + t d.
+        std::optional<SixQPrime> later;
+        for (Word q = first.q + plan->step; q <= high && !later; q += plan->step) {
+            later = six_q_prime(q);
+        }
+        if (!later) {
+            continue;
+        }
+        const std::vector<std::pair<Word, Word>> later_hits = hits(later->q, *plan);
+        CHECK_EQUAL(later_hits.size(), std::size_t{1});
+        if (later_hits.size() == 1) {
+            CHECK_EQUAL(later_hits[0].second, first_hits[0].second);
+            CHECK(later_hits[0].first > first_hits[0].first);
+        }
+        const Words same_j = reference_product({first.p}, {later->p});
+        check_answer(label + " same j", same_j,
+                     detail::pollard_p_minus_1(same_j, b1, b2, detail::StageTwoKind::polynomial), Words{first.p});
+    }
+}
+
+/// The same arguments give the same answer, and the rows for 60 and 65
+/// digits, with their p - 1 and p + 1 bounds, have plans at 5 words, so the
+/// factor driver can run them with the full B2 of the table.
+void check_polynomial_determinism_and_rows() {
+    for (const std::size_t row : {std::size_t{8}, std::size_t{9}}) {
+        const detail::EcmScheduleRow& schedule = detail::gmp_ecm_schedule[row];
+        const std::string label = std::to_string(schedule.factor_digits) + " digits";
+        CHECK_AT(label, detail::polynomial_stage_two_plan(schedule.b1, schedule.gmp_ecm_b2, 5).has_value());
+        CHECK_AT(label, detail::polynomial_stage_two_plan(schedule.b1 * detail::gmp_ecm_p_minus_1_b1_multiplier,
+                                                          schedule.gmp_ecm_b2, 5)
+                            .has_value());
+        CHECK_AT(label, detail::polynomial_stage_two_plan(schedule.b1 * detail::gmp_ecm_p_plus_1_b1_multiplier,
+                                                          schedule.gmp_ecm_b2, 5)
+                            .has_value());
+    }
+    if (!test_support::long_tier()) {
+        return;
+    }
+    const Words n = reference_product({4000000007u}, large_prime);
+    const std::optional<Words> first = detail::ecm(n, 20000, 400000000, 3, 6, detail::StageTwoKind::polynomial);
+    const std::optional<Words> second = detail::ecm(n, 20000, 400000000, 3, 6, detail::StageTwoKind::polynomial);
+    CHECK_EQUAL(decimal(first), decimal(second));
+}
+
 // ### Other Inputs ###
 
 /// Prime inputs give no factor, zero words at the top change nothing, and
@@ -1126,6 +1753,8 @@ void check_several_threads() {
         answers.push_back(detail::pollard_p_minus_1(n, 2000, 100000));
         answers.push_back(detail::williams_p_plus_1(n, 2000, 100000, 3));
         answers.push_back(detail::ecm(n, 500, 20000, 20, 6));
+        answers.push_back(detail::pollard_p_minus_1(n, 2000, 100000, detail::StageTwoKind::polynomial));
+        answers.push_back(detail::ecm(n, 2000, 100000, 2, 6, detail::StageTwoKind::polynomial));
         return answers;
     };
     std::vector<std::vector<std::optional<Words>>> results(thread_count);
@@ -1160,6 +1789,12 @@ void run_tests() {
     check_curve_cases();
     check_curve_sweep();
     check_failed_inverses();
+    check_polynomial_plan();
+    check_polynomial_argument_rules();
+    check_polynomial_built_cases();
+    check_polynomial_sweeps();
+    check_polynomial_found_at_once();
+    check_polynomial_determinism_and_rows();
     check_other_inputs();
 #if PRIME_CAPACITOR_TEST_THREADS_SUPPORTED
     check_several_threads();

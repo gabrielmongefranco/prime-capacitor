@@ -31,6 +31,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #define PRIME_CAPACITOR_FACTOR_FINDING_HPP
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -54,24 +55,215 @@ namespace prime_capacitor::detail {
 //   methods are meant for composite numbers that are not perfect powers and
 //   have no small prime factors, which the caller removes first by trial
 //   division. A prime n gives no value.
-// - b1 must be at least 2. The second stage runs only when b2 is above b1.
-//   Both bounds must be below odd_prime_generator_limit, about 1.1 * 10^12,
-//   which is the largest bound the prime sieve accepts.
+// - b1 must be at least 2 and below odd_prime_generator_limit, about
+//   1.1 * 10^12, which is the largest bound the prime sieve accepts. b2 must
+//   be at most maximum_polynomial_stage_two_bound, 2^50.
+// - The second stage runs only when b2 is above b1, on one of the two paths
+//   described below. With StageTwoKind::automatic, it is the polynomial
+//   second stage when polynomial_stage_two_plan(b1, b2, words of n) has a
+//   value and either b2 is at least odd_prime_generator_limit or the plan's
+//   level is at least polynomial_stage_two_minimum_level, and the standard
+//   continuation otherwise. The standard continuation needs b2 below
+//   odd_prime_generator_limit. StageTwoKind::polynomial needs the plan with
+//   apply_threshold false, which exists when b1 is at least 1,155 and n has
+//   at most 137 words, about 8,700 bits.
 // - Each method checks the greatest common divisor with n after every few
 //   thousand primes. When a check returns n itself, because every prime of n
 //   was found at once, the method repeats those primes one at a time from the
 //   last good check, so that the primes of n can still come out one by one.
+//   The polynomial second stage does the same with its values, as described
+//   below.
 //
 // Each throws std::invalid_argument when an argument breaks the rules above,
-// and std::bad_alloc when memory runs out. Each call keeps all its state in
-// local variables, so several threads can call these functions at once.
+// before it tries any curve or starting value, and std::bad_alloc when
+// memory runs out. Each call keeps all its state in local variables, so
+// several threads can call these functions at once.
+//
+// ### The Two Second Stages ###
+//
+// Both second stages write the numbers to try as i d - j and i d + j, with a
+// step d, giant steps i, and baby steps j, and compare the value of the
+// element at i d with the value at j: their difference is 0 modulo a prime p
+// of n exactly when the order of the element modulo p divides i d - j or
+// i d + j. For the p - 1 and p + 1 methods the values are V_(i d) and V_j
+// of a Lucas sequence, since x^a + x^-a - x^b - x^-b =
+// (x^a - x^b)(1 - x^(-a-b)); for the curves they are the x coordinates of
+// i d Q and j Q.
+//
+// The standard continuation (stage_two_step) multiplies the differences for
+// each prime q from b1 to b2 together, one multiplication for each prime.
+//
+// The polynomial second stage, Montgomery's FFT continuation, tests every
+// pair (i, j) with a fixed number of polynomial operations per block of
+// giant steps instead. It follows chapter 8 of R. P. Brent, A. Kruppa, and
+// P. Zimmermann, "FFT extension for algebraic-group factorization
+// algorithms", in Topics in Computational Number Theory Inspired by Peter L.
+// Montgomery (J. W. Bos and A. K. Lenstra, eds.), Cambridge University
+// Press, 2017, pages 189-205, sections 8.2 and 8.3,
+// https://maths-people.anu.edu.au/brent/pd/rpb264.pdf , and the function
+// stage2 in the file stage2.c of GMP-ECM,
+// https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/stage2.c . Its step is
+// d = 2310 * 2^a for a level a from 0 to 8, and its baby steps are the set
+// T = {j : 1 <= j < d / 2, gcd(j, d) = 1}, which has dF = 240 * 2^a members
+// (section 8.2.4 of the chapter). F is the product of X - x_j over T. Each
+// block of dF giant steps gives G, the product of X - y_i over the block,
+// and the stage keeps H, the product of G - F over the blocks so far,
+// modulo F. At the end, H(x_j) for each j is the product of x_j - y_i over
+// every giant step i, because F(x_j) = 0. The method multiplies those
+// values together and takes the greatest common divisor with n.
+//
+// polynomial_stage_two_plan below gives the step, the giant steps, and the
+// highest prime covered. Every prime q with b1 < q <= covered_b2 is
+// i d +- j for a giant step i and a j in T: q is above b1 >= d / 2 >= 1,155,
+// so q is prime to d, whose primes are 2, 3, 5, 7, and 11. So is
+// j = |q - i d| for the nearest multiple i d, and j is at most d / 2. It is
+// below d / 2, because d / 2 is a multiple of 3 and j is not. The
+// polynomial stage finds p when the order left after the
+// first stage divides i d - j or i d + j for some giant step i of the plan
+// and some j in T.
+//
+// When the product of all the values gives n, the method looks at the
+// values in the order of T, multiplying them together and checking the
+// greatest common divisor after each group of 256 and then after each value,
+// and returns the first proper factor. When one value alone is 0 modulo n,
+// it walks the giant steps again for that j alone, in order, and returns the
+// first proper factor there, leaving out a difference that is 0 modulo n by
+// itself; if none comes out, it leaves that value out and goes on.
+//
+// GMP-ECM also uses the Brent-Suyama extension, which replaces i d and j by
+// f(i d) and f(j) for a polynomial f such as a Dickson polynomial, and so
+// also catches some orders with a second large prime. It is left out here.
+// Its gain is small: Table 1 of the GMP-ECM README shows 5 to 12 percent
+// fewer curves for the rows from 30 to 65 digits (453 against 430 at 30
+// digits, 47173 against 42017 at 60), and 0 to 3 percent for 20 and 25
+// digits. It costs more than that. The values f(i d) Q come from tables of
+// finite differences (section 8.2.4 of the chapter), which add points whose
+// difference is not known, and the x coordinate alone cannot do that, so
+// GMP-ECM changes to Weierstrass form before stage 2 (the function
+// montgomery_to_weierstrass in its file ecm.c,
+// https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/ecm.c ) and makes each
+// value with one affine addition for each degree of f. For the Dickson
+// polynomial of degree 30 of the rows from 55 digits on, that is about 30
+// additions of about 6 multiplications modulo n each, with the inversions
+// shared, so about 5.8 microseconds at 287 bits, where one multiplication
+// took 32 nanoseconds on the computer described under gmp_ecm_schedule.
+// Each giant step of the polynomial stage took about 21 microseconds there
+// at dF = 61,440 (1.30 seconds per block), so the extension would add about
+// 27 percent to stage 2 of the 65-digit row and about 13 percent to each of
+// its curves, for about 11 percent fewer curves (69408 against 77666).
+//
+// Montgomery and Kruppa's faster second stage for the p - 1 and p + 1
+// methods (P. L. Montgomery and A. Kruppa, "Improved Stage 2 to P+/-1
+// Factoring Algorithms", ANTS-VIII, LNCS 5011, Springer, 2008, pages
+// 180-195, https://inria.hal.science/inria-00188192 ) is not used either;
+// those methods share the second stage of the curves.
+
+// ### Second-Stage Choice ###
+
+/// The largest b2 that any method accepts: 2^50 = 1,125,899,906,842,624.
+/// Larger values throw std::invalid_argument.
+inline constexpr std::uint64_t maximum_polynomial_stage_two_bound = std::uint64_t{1} << 50;
+
+/// The automatic choice uses the polynomial second stage when b2 - b1 is at
+/// least this, and the standard continuation below it: the smallest of the
+/// measured ranges at which the polynomial stage was not slower for either
+/// B1. Measured on the computer described under gmp_ecm_schedule, for one
+/// curve on a number of 287 bits, stage 2 in seconds (median of 3 or 5
+/// runs), standard continuation against polynomial stage:
+///
+///   b2 - b1:        5,000,000     10,000,000    20,000,000    50,000,000    100,000,000
+///   b1 = 50,000:    0.025/0.033   0.050/0.044   0.093/0.076   0.224/0.110   0.445/0.173
+///   b1 = 250,000:   0.025/0.033   0.049/0.044   0.090/0.076   0.224/0.111   0.447/0.171
+inline constexpr std::uint64_t polynomial_stage_two_threshold = 10000000;
+
+/// The automatic choice below odd_prime_generator_limit uses the polynomial
+/// second stage only when its plan reaches at least this level a. At level
+/// 0, with dF = 240, the polynomial work for each giant step costs about as
+/// much as the standard continuation. Measured as above, stage 2 with
+/// B1 = 1,155 and B2 = 10^9, where the plan has a = 0, took 4.24 to 4.41
+/// seconds on the polynomial stage and 4.11 to 4.43 seconds on the standard
+/// continuation, in 4 runs of each; with B1 = 2,310, where the plan has
+/// a = 1, it took 2.41 to 2.44 seconds against 4.12.
+inline constexpr std::uint64_t polynomial_stage_two_minimum_level = 1;
+
+/// The polynomial second stage plans to use at most about this much memory:
+/// 256 MiB.
+inline constexpr std::uint64_t polynomial_stage_two_memory_limit = std::uint64_t{256} << 20;
+
+/// The plan takes the smallest step whose stage needs at most this many
+/// blocks of giant steps. Measured as above, stage 2 of the rows for 30, 35,
+/// and 40 digits took 0.27, 0.74, and 3.09 seconds with a target of 2; 0.20,
+/// 0.74 to 0.77, and 1.93 seconds with 4; and 0.20, 0.59 to 0.67, and 1.92
+/// seconds with 8. At 1,024 bits the 35-digit row took 4.29 seconds with 4
+/// and 3.92 seconds with 8. The other rows have the same plans with 4 and 8.
+inline constexpr std::uint64_t polynomial_stage_two_target_blocks = 8;
+
+/// The second stage that a method uses when b2 is above b1.
+enum class StageTwoKind {
+    automatic,             // The choice described in the rules at the top of this file.
+    standard_continuation, // One multiplication for each prime; needs b2 below odd_prime_generator_limit.
+    polynomial             // The polynomial stage; needs a plan with the threshold left out.
+};
+
+/// The plan of a polynomial second stage. Every field is a 64-bit count, so
+/// the struct is the same on every platform.
+struct PolynomialStageTwoPlan {
+    std::uint64_t level;           // a, from 0 to 8.
+    std::uint64_t step;            // d = 2310 * 2^a.
+    std::uint64_t block_size;      // dF = 240 * 2^a, the size of T and the giant steps in each block.
+    std::uint64_t first_giant;     // i0, the giant step of b1 + 1; at least 1.
+    std::uint64_t block_count;     // Blocks of dF giant steps.
+    std::uint64_t last_giant;      // i0 + block_count * dF - 1.
+    std::uint64_t covered_b2;      // last_giant * d + d / 2 - 1, at least b2.
+    std::uint64_t ntt_prime_count; // Transform primes for a product of dF + 1 coefficients.
+    std::uint64_t memory_bytes;    // The estimate that the plan keeps below the limit.
+};
+
+/// The plan of the polynomial second stage for these bounds and a modulus of
+/// modulus_words words, or no value when there is none: when b2 <= b1,
+/// b1 < 1,155, b2 > maximum_polynomial_stage_two_bound, or, with
+/// apply_threshold, b2 - b1 < polynomial_stage_two_threshold.
+///
+/// For a = 0, 1, ..., 8, with d = 2310 * 2^a and dF = 240 * 2^a, the rule
+/// stops before an a with d / 2 > b1, with more than maximum_ntt_primes
+/// transform primes for dF + 1 coefficients of 64 * modulus_words bits, or
+/// with a memory estimate above polynomial_stage_two_memory_limit. Otherwise
+/// it takes i0 = (b1 + 1 + d / 2) / d, the giant step of b1 + 1, which is at
+/// least 1 because d / 2 <= b1, and i1 = (b2 + d / 2) / d, the giant step of
+/// b2, then ceil((i1 - i0 + 1) / dF) blocks. It keeps that a, and stops
+/// there when the blocks are at most polynomial_stage_two_target_blocks.
+/// The result is the last a kept.
+///
+/// The memory estimate, in bytes, is
+/// (8 k + 40) * dF * (ceil(log2 dF) + 20) + 16 * s * L, for k words, s
+/// transform primes, and L the smallest power of two of at least 2 dF + 1.
+/// The first term counts the coefficients, at 8 k bytes of data and about 40
+/// bytes of vector and memory allocator overhead each: about
+/// dF (ceil(log2 dF) + 1) for the product tree of the baby steps, and 19 dF
+/// more for the baby steps, the reciprocal of F, H, the giant steps, the
+/// polynomials of a block, the products and remainders in flight, the levels
+/// of the evaluation, and memory that the allocator keeps after it is freed.
+/// The second term counts the roots of unity and the residues of one
+/// transform product. The measured peak of the resident memory of a whole
+/// program running one curve, on the computer described under
+/// gmp_ecm_schedule, was below the estimate in every case measured: at 287
+/// bits, 76.6 MiB against 93.0 MiB at a = 7 and 155.0 MiB against
+/// 190.8 MiB at a = 8; at 1,024 bits, 90.5 MiB against 100.7 MiB at a = 6
+/// and 182.3 MiB against 206.3 MiB at a = 7, with 4 and with 27 blocks.
+std::optional<PolynomialStageTwoPlan> polynomial_stage_two_plan(std::uint64_t b1, std::uint64_t b2,
+                                                                std::size_t modulus_words,
+                                                                bool apply_threshold = true) noexcept;
 
 // ### Factor Finding ###
 
 /// Pollard's p - 1 method, with 3 as the starting value. Finds a prime p of n
 /// when the order of 3 modulo p, a divisor of p - 1, divides the product of
 /// the prime powers up to b1, times at most one prime above b1 and up to b2.
-/// The second stage also catches a few other orders; see stage_two_step.
+/// The second stage also catches a few other orders; see stage_two_step and
+/// polynomial_stage_two_plan.
+std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::uint64_t b2, StageTwoKind kind);
+
+/// The same with StageTwoKind::automatic.
 std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::uint64_t b2);
 
 /// The most starting values that williams_p_plus_1 tries.
@@ -89,6 +281,10 @@ inline constexpr unsigned maximum_p_plus_1_seeds = 10;
 /// because, as the GMP-ECM README notes, they make the group order divisible
 /// by 6 and by 4, which gives them a slightly better chance. seeds must be
 /// from 1 to maximum_p_plus_1_seeds.
+std::optional<Words> williams_p_plus_1(const Words& n, std::uint64_t b1, std::uint64_t b2, unsigned seeds,
+                                       StageTwoKind kind);
+
+/// The same with StageTwoKind::automatic.
 std::optional<Words> williams_p_plus_1(const Words& n, std::uint64_t b1, std::uint64_t b2, unsigned seeds);
 
 /// The elliptic curve method on curves in Montgomery form,
@@ -101,16 +297,19 @@ std::optional<Words> williams_p_plus_1(const Words& n, std::uint64_t b1, std::ui
 /// p + 1 + 2 sqrt(p), so new curves keep giving new chances.
 ///
 /// The first stage multiplies the point by the prime powers up to b1 with the
-/// Montgomery ladder, and the second stage uses the standard continuation:
-/// each prime q from b1 to b2 is written as q = m D +- j, and the method
-/// compares the x coordinates of m D times the point with j times the point.
-/// A curve whose setup needs the inverse of a number that shares a factor
-/// with n returns that factor at once.
+/// Montgomery ladder, and the second stage compares the x coordinates of
+/// i d times the point with j times the point, as described above. A curve
+/// whose setup needs the inverse of a number that shares a factor with n
+/// returns that factor at once.
 ///
 /// first_sigma must be at least 6, which avoids 0, 1, 3, and 5: sigma = 0
 /// divides by zero, and 1, 3, and 5 give A = 2 or A = -2, where the curve
 /// has a repeated root and is not an elliptic curve. first_sigma +
 /// curve_count must stay below 2^63.
+std::optional<Words> ecm(const Words& n, std::uint64_t b1, std::uint64_t b2, unsigned curve_count,
+                         std::uint64_t first_sigma, StageTwoKind kind);
+
+/// The same with StageTwoKind::automatic.
 std::optional<Words> ecm(const Words& n, std::uint64_t b1, std::uint64_t b2, unsigned curve_count,
                          std::uint64_t first_sigma);
 
@@ -154,19 +353,36 @@ struct EcmScheduleRow {
 /// exp(-2), about 14 percent.
 ///
 /// GMP-ECM reaches these B2 values with a fast stage 2 based on polynomial
-/// arithmetic. The standard continuation here costs about one multiplication
-/// for each prime up to B2, so its second stage takes longer than the first
-/// with these values. Measured on 2026-11-30 on an Intel Xeon processor with
-/// BMI2, ADX, and AVX-512 IFMA, built with GCC 13.3 at -O3, for one curve on
-/// a number of 287 bits:
+/// arithmetic, and so does the polynomial second stage here, which the
+/// automatic choice uses for every row from 25 digits on. The B2 values of
+/// the rows for 60 and 65 digits are above odd_prime_generator_limit, which
+/// only the polynomial second stage accepts. Measured on 2026-11-30 and
+/// 2026-12-01 on an Intel Xeon processor with BMI2, ADX, and AVX-512 IFMA,
+/// on one core, built with GCC 13.3 at -O3, for one curve on a number of 287
+/// bits with the automatic choice (median of 3 runs up to 35 digits, one run
+/// above):
 ///
-///   row:        B1        B2            stage 1    stage 2
-///   25 digits:  50,000    13,000,000    0.037 s    0.062 s
-///   30 digits:  250,000   130,000,000   0.22 s     0.55 s
+///   row:        B1            B2                    stage 1    stage 2
+///   20 digits:  11,000        1,900,000             0.008 s    0.010 s
+///   25 digits:  50,000        13,000,000            0.037 s    0.049 s
+///   30 digits:  250,000       130,000,000           0.18 s     0.20 s
+///   35 digits:  1,000,000     1,000,000,000         0.73 s     0.67 s
+///   40 digits:  3,000,000     5,700,000,000         2.3 s      1.9 s
+///   45 digits:  11,000,000    35,000,000,000        8.2 s      4.9 s
+///   50 digits:  43,000,000    240,000,000,000       33 s       13 s
+///   55 digits:  110,000,000   780,000,000,000       82 s       34 s (estimated)
+///   60 digits:  260,000,000   3,200,000,000,000     192 s      121 s (estimated)
+///   65 digits:  850,000,000   16,000,000,000,000    625 s      579 s (estimated)
 ///
-/// A caller may therefore choose a smaller B2 and run more curves than the
-/// table states. The B2 values of the rows for 60 and 65 digits are above
-/// odd_prime_generator_limit, so those rows need a smaller B2 here.
+/// The rows for 55 to 65 digits were not run whole. Their stage 2 times are
+/// estimated from the plans at a = 8, with 22, 89, and 441 blocks: 1.30
+/// seconds for each block plus 5.7 seconds for the work outside the blocks,
+/// both measured from plans of 3 and 7 blocks. Their stage 1 times were
+/// measured. The 20-digit row uses the standard continuation. On the
+/// standard continuation alone, stage 2 of the 30-digit row took 0.58 s. At
+/// 1,024 bits, stage 2 of the 30-digit row took 1.16 s, against 1.94 s on
+/// the standard continuation, and of the 40-digit row 11.6 s, with 11.5 s
+/// for stage 1.
 inline constexpr std::array<EcmScheduleRow, 10> gmp_ecm_schedule = {{
     {20, 11000, 1900000, 74},
     {25, 50000, 13000000, 221},
