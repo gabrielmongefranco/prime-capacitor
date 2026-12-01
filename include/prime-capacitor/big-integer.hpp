@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-integer.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: C++17 interface for integers of up to 2,097,152 bits: the BigInteger
          class with its arithmetic, and is prime, next prime, and previous
          prime for numbers of up to 131,072 bits.
@@ -121,9 +121,11 @@ public:
     PRIME_CAPACITOR_API static BigInteger power_of_two(std::size_t exponent);
 
     /// The value in decimal, with no leading zeros. Zero is "0". Measured on
-    /// one core of an Intel Xeon processor, a number of the full capacity
-    /// takes about 0.6 seconds to write, and from_decimal reads it back in
-    /// about 0.05 seconds.
+    /// one core of a 2026 Intel Xeon processor, a number of the full capacity
+    /// takes about 0.11 seconds to write, and from_decimal, given
+    /// big_integer_capacity_bits as maximum_bits, reads it back in about 0.05
+    /// seconds. With the default maximum_bits, from_decimal refuses any text
+    /// of more than 1,024 bits.
     PRIME_CAPACITOR_API std::string to_decimal() const;
 
     /// The number of bits needed to write the value in binary. Zero needs 0 bits.
@@ -173,7 +175,7 @@ public:
     /// size of the quotient. Larger divisions use a divide-and-conquer method
     /// built on the Karatsuba products, which takes about as long as two or
     /// three products: on one core of a 2026 Intel Xeon processor, dividing
-    /// a number of 4,194,302 bits by one of 2,097,151 bits took about 0.08
+    /// a number of 2,097,151 bits by one of 1,048,576 bits took about 0.026
     /// seconds. A quotient longer than the divisor is found one block of
     /// divisor length at a time, so for a fixed divisor the time grows in
     /// proportion to the length of the value: dividing a number of 2,097,151

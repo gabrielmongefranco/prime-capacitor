@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: C++17 interface for factoring 64-bit and large integers, for
          removing the small prime factors of large integers, for finding one
          factor with the p - 1, p + 1, and elliptic curve methods, for
@@ -209,7 +209,7 @@ class PrimeProductTree;
 /// one core of a 2026 Intel Xeon processor, the bound 2^20 takes about 0.015
 /// seconds and 4 MB, and the largest bound, 2^24, about 0.2 seconds and
 /// 65 MB. With the bound 2^24, finding the primes takes about 5
-/// milliseconds for a random number of 1,024 bits and about 0.6 seconds for
+/// milliseconds for a random number of 1,024 bits and about 0.4 seconds for
 /// one of 131,072 bits, against about 0.05 and 5 seconds for trying each
 /// prime in turn. The strong probable-prime test of the cofactor adds to
 /// that, as described at maximum_tested_cofactor_bits.
@@ -340,10 +340,10 @@ struct FactorOptions {
 /// not have.
 ///
 /// On one core of a 2026 Intel Xeon processor, the search with the default
-/// 20 digits took about 0.5 seconds for a 256-bit part with no factor found,
-/// 2 seconds at 512 bits, 3 seconds at 1,024 bits, 24 seconds at 2,048 bits,
-/// and 40 seconds at 4,096 bits. With 25 digits it took about 10 times as
-/// long. Parts that are found prime or that are too large to test are not
+/// 20 digits took about 1.3 seconds for a 256-bit part with no factor found,
+/// 2.3 seconds at 512 bits, 6 seconds at 1,024 bits, 19 seconds at 2,048
+/// bits, and 73 seconds at 4,096 bits. With 25 digits it took about 15 times
+/// as long. Parts that are found prime or that are too large to test are not
 /// searched.
 ///
 /// Throws std::invalid_argument when n is 0 or an option is outside its

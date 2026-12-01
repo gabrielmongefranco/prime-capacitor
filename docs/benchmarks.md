@@ -242,30 +242,43 @@ lists those times.
 
 ### Arithmetic and factoring of large numbers
 
-These rows come from the benchmark program, measured on 2026-11-30 on the same
-computer with GCC 13.3. The arithmetic rows use random odd inputs and are the
-average of 200 calls. The other rows are the average of 5 or 20 calls, and the
-last two rows time one call.
+These rows come from the benchmark program, measured on 2026-12-01 on the same
+computer with GCC 13.3. The first four arithmetic rows use random odd inputs
+and are the average of 200 calls. The other rows are the average of 3, 5, or
+20 calls, except the rows for `factor` and the 30-digit curve, which time one
+call.
 
 | Operation | Time per call | Result |
 |---|---:|---|
 | Product, 4,096 by 4,096 bits | 1.7 µs | 8,191 bits |
-| Quotient, 8,192 by 4,096 bits | 5.5 µs | 4,096 bits |
-| `gcd`, 4,096 and 2,048 bits | 31 µs | The greatest common divisor is 1 |
-| `integer_square_root`, 8,192 bits | 23 µs | 4,096 bits |
+| Quotient, 8,192 by 4,096 bits | 5.4 µs | 4,096 bits |
+| `gcd`, 4,096 and 2,048 bits | 22 µs | The greatest common divisor is 1 |
+| `integer_square_root`, 8,192 bits | 25 µs | 4,096 bits |
 | `factor_with_bound`, random 1,024 bits, bound 2^20 | 3.6 ms | 4 distinct primes found |
 | Building a `SmallPrimeProducts` for the bound 2^20 | 13 ms | |
-| `find_factor_ecm`, one curve, B1 11,000 and B2 1,900,000, product of two 256-bit primes | 30 ms | No factor, as expected |
-| `factor`, 2^256 - 1 | 0.37 s | 11 prime parts |
-| `factor`, 2^128 + 1 | 0.34 s | 2 prime parts |
+| `find_factor_ecm`, one curve, B1 11,000 and B2 1,900,000, product of two 256-bit primes | 29 ms | No factor, as expected |
+| `factor`, 2^256 - 1 | 0.36 s | 11 prime parts |
+| `factor`, 2^128 + 1 | 0.33 s | 2 prime parts |
+| Quotient, 2,097,151 by 1,048,576 bits | 26 ms | 1,048,575 bits |
+| `power_modulo`, 64-bit exponent, odd modulus of 131,072 bits | 0.11 s | 131,072 bits |
+| `power_modulo`, 64-bit exponent, even modulus of 131,072 bits, divisible by 8 | 0.11 s | 131,071 bits |
+| `inverse_modulo`, odd modulus of 131,072 bits | 26 ms | 131,071 bits |
+| `factor`, (2^127 - 1)^1033, 131,191 bits | 50 ms | One prime part with exponent 1,033 |
+| `find_factor_ecm`, one curve, B1 250,000 and B2 130,000,000, product of two 256-bit primes | 0.69 s | No factor, as expected |
 
 - The ECM row uses the bounds that GMP-ECM gives for factors of 20 digits. A
   number with no factor that the search can find costs the whole search. On
-  one core, `factor` with the default 20 digits took about 0.5 seconds for
-  such a part of 256 bits, 2 seconds at 512 bits, 3 seconds at 1,024 bits, 24
-  seconds at 2,048 bits, and 40 seconds at 4,096 bits. With 25 digits it took
-  about 10 times as long. These times come from separate runs, not from the
-  benchmark program.
+  one core, `factor` with the default 20 digits took about 1.3 seconds for
+  such a part of 256 bits, 2.3 seconds at 512 bits, 6 seconds at 1,024 bits,
+  19 seconds at 2,048 bits, and 73 seconds at 4,096 bits. With 25 digits it
+  took about 15 times as long. These times come from separate runs on
+  2026-12-01, each on a product of two random primes of half the size, not
+  from the benchmark program.
+- The last six rows time the paths for large numbers. The quotient uses the
+  divide-and-conquer division, the odd modulus the Montgomery reduction for
+  large moduli, and the even modulus its split into a power of two and an odd
+  part. The last row uses the bounds of the 30-digit row of the GMP-ECM
+  table, whose second stage uses the polynomial arithmetic.
 - 2^128 + 1 is the Fermat number F7, which is 59,649,589,127,497,217 times
   5,704,689,200,685,129,054,721. 2^256 - 1 is the product of the Fermat
   numbers F0 to F7.

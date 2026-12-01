@@ -30,7 +30,8 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Arithmetic | `src/montgomery.hpp`, `src/bit-operations.hpp` | Multiplication modulo n and the 128-bit product |
 | Small tables | `src/small-tables.hpp` | The primes below 4,096, the trial division constants, and the bitmap layout |
 | Large numbers | `include/prime-capacitor/big-integer.hpp`, `src/big-integer.cpp` | The `BigInteger` class: reading and writing decimal text, and its public arithmetic |
-| Large-number arithmetic | `src/big-number-arithmetic.cpp`, `src/big-number-arithmetic.hpp` | Arithmetic on vectors of words: schoolbook and Karatsuba products, division, greatest common divisors, inverses, roots, and powers modulo a number |
+| Large-number arithmetic | `src/big-number-arithmetic.cpp`, `src/big-number-arithmetic.hpp` | Arithmetic on vectors of words: schoolbook and Karatsuba products, division by Knuth's algorithm D and by divide and conquer, greatest common divisors, inverses, roots, Montgomery reduction for large moduli, and powers modulo odd and even numbers |
+| Polynomial arithmetic | `src/polynomial-arithmetic.cpp`, `src/polynomial-arithmetic.hpp` | Polynomials whose coefficients are numbers modulo n: products by a number-theoretic transform, product trees, reciprocals, remainders, and evaluation at many points, for the second stage of factor finding |
 | Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above, the arithmetic on arrays of words, and the checks of the processor features |
 | IFMA arithmetic | `src/ifma-arithmetic.cpp`, `src/ifma-arithmetic.hpp` | Montgomery arithmetic that uses the AVX-512 IFMA instructions to test 8 bases at once, and the choice between it and the 64-bit arithmetic |
 | Special forms | `src/special-forms.cpp`, `src/special-forms.hpp` | The Lucas-Lehmer test for Mersenne numbers and Proth's theorem for Proth numbers |
@@ -38,8 +39,8 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Factoring | `include/prime-capacitor/number-theory.hpp`, `src/factor.cpp`, `src/factor.hpp` | Factoring of 64-bit numbers, one at a time and over a range, and the test for prime powers. The header also declares the functions for large numbers below. |
 | Helpers modulo a prime | `src/modular.cpp`, `src/modular-arithmetic.hpp` | Square and k-th roots, primitive roots, sums of squares, and primes in a progression |
 | Bounded factoring | `src/big-factor.cpp`, `src/big-factor.hpp` | The tree of prime products, trial division of large numbers, and the test of the cofactor |
-| Factor finding | `src/factor-finding.cpp`, `src/factor-finding.hpp` | Pollard's p - 1 method, Williams' p + 1 method, the elliptic curve method, and the table of ECM bounds from GMP-ECM |
-| Helpers for large numbers | `src/big-modular.cpp`, `src/big-modular.hpp` | Perfect powers, square roots modulo a prime, two squares, Miller's method, and Bach's bound |
+| Factor finding | `src/factor-finding.cpp`, `src/factor-finding.hpp` | Pollard's p - 1 method, Williams' p + 1 method, the elliptic curve method, their two second stages, and the table of ECM bounds from GMP-ECM |
+| Helpers for large numbers | `src/big-modular.cpp`, `src/big-modular.hpp` | Exact roots and perfect powers, square roots modulo a prime, two squares, Miller's method, and Bach's bound |
 | Factoring large numbers | `src/big-number-theory.cpp` | The factoring driver, and the public forms of the methods and helpers for large numbers |
 | Combinatorial numbers | `include/prime-capacitor/structured-numbers.hpp`, `src/structured-numbers.cpp` | Recognizing central binomial coefficients, Catalan numbers, and ternary Fuss-Catalan numbers, factoring them, and splitting 4y^4 + 1 |
 | Prime exponents | `include/prime-capacitor/valuations.hpp`, `src/valuations.cpp` | The exponent of a prime in n!, C(n, k), and their q-analogs, and the order of a number modulo a prime |
@@ -428,7 +429,9 @@ only the ones below it.
    capacity, and turns it into the public operators and functions.
 3. **Bounded factoring** in `src/big-factor.cpp`, **factor finding** in
    `src/factor-finding.cpp`, and the **helpers for large numbers** in
-   `src/big-modular.cpp` each use the word arithmetic.
+   `src/big-modular.cpp` each use the word arithmetic. Factor finding also
+   uses the **polynomial arithmetic** in `src/polynomial-arithmetic.cpp` for
+   its second stage.
 4. **The driver** in `src/big-number-theory.cpp` combines bounded factoring,
    the base-2 test, "is prime", and factor finding into `factor`. The same
    file has the public forms of the factor-finding methods, Miller's method,
@@ -445,11 +448,10 @@ bits takes from many minutes to many hours. The examples in issue #12 have
 about a million bits and only small prime factors, which is why the capacity
 is larger than the limit of the primality functions.
 
-Inside `factor`, three smaller limits keep the time bounded:
+Inside `factor`, two smaller limits keep the time bounded. The check for
+perfect powers has no such limit: it took about 1 second on a random number of
+2^21 - 1 bits.
 
-- A part of more than 131,072 bits is not checked for perfect powers, because
-  that check took 55 seconds on a number of 2^21 - 1 bits, against 0.27
-  seconds at 131,072 bits.
 - A part of more than 8,192 bits (`maximum_tested_cofactor_bits`) is not
   tested or searched, and gets the status unknown. The base-2 test takes one
   modular squaring per bit, so its time grows with the cube of the length:
@@ -470,15 +472,37 @@ Inside `factor`, three smaller limits keep the time bounded:
   words with each loop, and keep both loops within about 5 percent of their
   best.
 - **Division.** Division uses Knuth's algorithm D, with a 128-by-64-bit
-  division written in portable code.
+  division written in portable code. When the divisor and the quotient both
+  have at least 48 words, it uses the divide-and-conquer method of
+  Algorithms 1.8 and 1.9 of "Modern Computer Arithmetic" by Brent and
+  Zimmermann (MCA), which splits the work into Karatsuba products. A divisor
+  much longer than the quotient takes a short path: the library divides the
+  top words, multiplies back once, and corrects the quotient by at most 1. The
+  threshold of 48 words was measured with both loops.
 - **Greatest common divisor.** Lehmer's method finds the quotients of many
   steps of Euclid's algorithm from the leading 60 bits, then applies them to
-  the whole numbers at once.
-- **Roots.** Square roots and k-th roots use Newton's method.
+  both whole numbers in one pass, in place, without allocating memory. Its
+  time still grows with the square of the size. A faster half-gcd method
+  (MCA section 1.6.3) is not built.
+- **Inverses.** An inverse modulo an odd number comes from the same Lehmer
+  pass. An inverse modulo a power of two uses Newton's iteration
+  (MCA section 2.5), which takes about as long as a few products. An inverse
+  modulo an even number 2^s * m joins the inverses modulo 2^s and modulo m
+  with the Chinese remainder theorem. Every inverse is checked before it is
+  returned, and a failed check throws `InternalError`.
+- **Roots.** Square roots and k-th roots use Newton's method, whose last steps
+  each take one division. For a number above 64 bits, a final check
+  confirms that the root is not too small.
 - **Powers modulo a number.** An odd modulus uses Montgomery multiplication.
   The library finds the Montgomery constant with one division instead of by
   repeated doubling, which would cost more than a power with a short exponent
-  near the capacity. An even modulus uses plain products and remainders.
+  near the capacity. From 192 words on, the Montgomery reduction uses
+  Karatsuba products (MCA Algorithm 2.7). Both thresholds were measured with
+  both loops. An even modulus 2^s * m is split into its power of two and its
+  odd part m. The power modulo 2^s uses products cut to s bits, the power
+  modulo m uses Montgomery multiplication, and the two results are joined
+  with the Chinese remainder theorem and checked. So an even modulus costs
+  about as much as an odd one of the same size.
 
 #### Bounded factoring
 
@@ -511,13 +535,49 @@ to n.
 
 Each method looks for a prime p of n for which a group with about p elements
 has an order made only of small primes. The first stage uses every prime power
-up to B1. The second stage, the standard continuation, writes each prime q from
-B1 to B2 as q = m * D plus or minus j, with D the largest of 2, 6, 30, 210,
-2,310, and 30,030 that suits the bounds, and compares m * D times the starting
-value with j times it. The methods check the greatest common divisor with n
-after every few thousand primes. If a check finds all of n at once, the method
-repeats those primes one at a time so that the primes of n can come out
-separately.
+up to B1. The second stage allows one more prime from B1 to B2, and has two
+forms.
+
+- **The standard continuation** writes each prime q from B1 to B2 as
+  q = m * D plus or minus j, with D the largest of 2, 6, 30, 210, 2,310, and
+  30,030 that suits the bounds, and compares m * D times the starting value
+  with j times it. It costs about one multiplication modulo n for each prime,
+  and needs B2 below the limit of the prime sieve, about 1.1 * 10^12. The
+  methods check the greatest common divisor with n after every few thousand
+  primes. If a check finds all of n at once, the method repeats those primes
+  one at a time so that the primes of n can come out separately.
+- **The polynomial second stage**, Montgomery's FFT continuation, follows
+  sections 8.2 and 8.3 of "FFT extension for algebraic-group factorization
+  algorithms" by Brent, Kruppa, and Zimmermann, and the file `stage2.c` of
+  GMP-ECM. With the step d = 2,310 * 2^a, for a level a from 0
+  to 8, it takes as baby steps the dF = 240 * 2^a numbers j below d / 2 that
+  share no factor with d. It builds the polynomial F whose roots are the
+  values at the baby steps, and for each block of dF giant steps the
+  polynomial G whose roots are the values at the giant steps. It keeps the
+  product of G - F modulo F over all the blocks, then evaluates that product
+  at every root of F with a tree of remainders. Each value is then the
+  product of every difference between a giant step and that baby step, so
+  one greatest common divisor covers every prime up to B2. The products use
+  a number-theoretic transform modulo up to 288 primes between 2^61 and
+  2^62. When the product of all the values gives n, the method looks at the
+  values one at a time in a fixed order, so that the primes of n can still
+  come out separately.
+
+The plan of a polynomial second stage takes the smallest level that needs at
+most 8 blocks, or the highest level allowed when none does. A level is allowed
+while d / 2 is at most B1, the memory estimate is at most 256 MiB, and at most
+288 transform primes are needed. A plan exists when B1 is at least 1,155 and n
+has at most 137 words (about 8,700 bits), for B2 up to 2^50.
+
+A B2 at or above the limit of the prime sieve always uses the polynomial
+stage. A smaller B2 uses it when B2 - B1 is at least a minimum range that
+grows with the size of n, from 10,000,000 for n of up to 5 words to 70,000,000
+above 24 words, and the plan has a level of at least 1. Otherwise it uses the
+standard continuation. Each range was measured, and the
+[implementation plan](implementation-plan.md#changes-from-the-plan-2) has the
+table. For one curve on a number of 287 bits, the second stage of the 30-digit
+row of the GMP-ECM table took 0.20 seconds on the polynomial stage, against
+0.58 seconds on the standard continuation.
 
 - **Pollard's p - 1 method** starts from 3 and works in the units modulo p,
   which have p - 1 elements.
@@ -539,7 +599,7 @@ flowchart TD
     D --> E[Each part left over]
     E --> H{Part below 2^64?}
     H -- yes --> C
-    H -- no --> F{Perfect power, at most 131,072 bits?}
+    H -- no --> F{Perfect power?}
     F -- yes --> G[Replace the part by its root and multiply the exponent]
     G --> E
     F -- no --> I{More than 8,192 bits?}
@@ -565,8 +625,8 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
 2. Otherwise, bounded factoring finds every prime up to
    `trial_division_bound`, 2^20 by default.
 3. A part left over that is below 2^64 is factored with the 64-bit `factor`.
-   Any other part is replaced by its root when it is a perfect power of at most
-   131,072 bits, and its exponent is multiplied.
+   Any other part is replaced by its root when it is a perfect power, and its
+   exponent is multiplied.
 4. A part of more than 8,192 bits gets the status unknown.
 5. A part that passes the strong probable-prime test to base 2 and is larger
    than `maximum_proof_bits` is also tested to base 3. If it passes, it gets
@@ -575,10 +635,11 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
 6. A composite part is searched, following the GMP-ECM README for factors of
    `search_digits` digits: the p - 1 method once with 10 times B1, the p + 1
    method three times with 5 times B1, and then the curves of each row of
-   Table 1 of that README up to that size, smaller rows first. B2 is lowered
-   below `maximum_search_bound` where the table asks for more. The curves use
-   sigma = 6, 7, 8, and so on, so the same n and options always give the same
-   answer.
+   Table 1 of that README up to that size, smaller rows first. Every row uses
+   the B2 of the table, including the rows for 60 and 65 digits, whose B2 is
+   above `maximum_search_bound`, because the polynomial second stage accepts
+   it. The curves use sigma = 6, 7, 8, and so on, so the same n and options
+   always give the same answer.
 7. A factor found splits its part into two. Parts that share a factor are
    split by greatest common divisors until no two share one, and the new parts
    go back to step 3. A part in which the search found nothing gets the status
@@ -589,10 +650,16 @@ multiply back to n, and throws `InternalError` if they do not.
 
 #### Helpers for large numbers
 
-- **Perfect powers.** For each prime exponent k that the size allows, a quick
-  filter checks the remainders of n modulo a few primes q that leave a
-  remainder of 1 when divided by 2k, chosen above the bit length of n. Only
-  when the filter passes does the library take the k-th root.
+- **Perfect powers.** For each prime exponent k that the size allows, the
+  library looks for an exact k-th root. It first removes the factors of 2,
+  whose count k must divide. For an odd k, it finds the only possible root
+  modulo a power of two with Newton's method, by Algorithm N2 in section 21 of
+  Bernstein's paper "Detecting perfect powers in essentially linear time",
+  and rejects it when it is too long. An even k uses the integer root. A
+  quick filter checks the remainders of n modulo a few primes q that leave a
+  remainder of 1 when divided by 2k first, when k is below 127 or n has fewer
+  than 3,584 bits, where it was measured to be faster. Every root that the
+  library returns is checked by raising it to the k-th power.
 - **Square roots modulo a prime.** The library uses the Tonelli-Shanks method.
   It looks for a non-residue among 2, 3, 4, and so on up to Bach's bound.
 - **Two squares.** Cornacchia's method finds a square root of -1 modulo p,
@@ -844,6 +911,16 @@ library, read the [usage page](usage.md). For the checks and the measured speed,
 - [Wikipedia article on Montgomery modular multiplication](https://en.wikipedia.org/wiki/Montgomery_modular_multiplication)
 - [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README):
   Table 1 gives the ECM bounds and curve counts that `factor` follows.
+- [FFT extension for algebraic-group factorization algorithms](https://maths-people.anu.edu.au/brent/pd/rpb264.pdf):
+  the chapter by Brent, Kruppa, and Zimmermann that the polynomial second
+  stage follows.
+- [GMP-ECM stage 2 source](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/stage2.c):
+  the second stage of GMP-ECM.
+- [Modern Computer Arithmetic](https://members.loria.fr/PZimmermann/mca/mca-cup-0.5.9.pdf):
+  the book by Brent and Zimmermann with the division, reduction, and inverse
+  algorithms for large numbers.
+- [Detecting perfect powers in essentially linear time](https://cr.yp.to/papers/powers-ams.pdf):
+  the paper by Bernstein behind the exact roots.
 - [Auditing RSA public keys](how-to/audit-rsa-keys.md)
 - [Research on factoring](research-factoring.md)
 - [Mining Your Ps and Qs](https://factorable.net/paper.html): the paper whose
