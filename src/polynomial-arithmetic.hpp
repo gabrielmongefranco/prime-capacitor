@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 polynomial-arithmetic.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Arithmetic on polynomials whose coefficients are numbers modulo a
          large odd n: products by the schoolbook method or by number-theoretic
          transforms modulo several word-size primes, product trees,

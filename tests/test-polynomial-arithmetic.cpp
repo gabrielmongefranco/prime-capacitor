@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-polynomial-arithmetic.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Tests of the polynomial arithmetic modulo a large odd number: the
          list of transform primes and their roots of unity, products by
          transforms against the schoolbook product and a product of packed

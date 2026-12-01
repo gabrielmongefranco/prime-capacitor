@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-factor-finding.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Tests of the p - 1 method, the p + 1 method, and the elliptic curve
          method. For primes below 2^34, the test works out with its own slow
          arithmetic whether each method must find the prime, and checks the
@@ -1125,8 +1125,8 @@ std::optional<detail::PolynomialStageTwoPlan> reference_plan(std::uint64_t b1, s
     }
     std::optional<detail::PolynomialStageTwoPlan> kept;
     for (std::uint64_t level = 0; level <= 8; ++level) {
-        const std::uint64_t step = 2310u << level;
-        const std::uint64_t block_size = 240u << level;
+        const std::uint64_t step = std::uint64_t{2310} << level;
+        const std::uint64_t block_size = std::uint64_t{240} << level;
         std::uint64_t log_block_size = 0;
         while ((std::uint64_t{1} << log_block_size) < block_size) {
             ++log_block_size;

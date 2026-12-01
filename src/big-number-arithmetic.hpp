@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-arithmetic.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Arithmetic on non-negative integers of any size held as vectors of
          64-bit words: addition, subtraction, comparison, shifts,
          multiplication by the schoolbook and Karatsuba methods, squares,

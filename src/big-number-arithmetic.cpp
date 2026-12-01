@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-arithmetic.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Arithmetic on non-negative integers of any size held as vectors of
          64-bit words: addition, subtraction, comparison, shifts,
          multiplication by the schoolbook and Karatsuba methods, squares,
@@ -1209,9 +1209,11 @@ DivisionResult divide_top_bit_set(const Words& a, const Words& b, std::size_t th
 /// beta^s by B' = b div beta^s with beta = 2^64 and s = n - m - 1, comes from
 /// a division of 2m + 1 by m + 1 words. B' keeps the top word of b, so
 /// B' >= beta^(m + 1) / 2, and A' < beta^(2m + 1), so A' / B' < 2 beta^m.
-/// The true quotient q then satisfies q < (A' + 1) / B', so q <= q' + 1,
-/// and q >= A' / (B' + 1) > A' / B' - 4 / beta, so q >= q' - 1. One product
-/// q' * b and at most one correction each way give the exact result.
+/// The real ratio a / b then satisfies a / b < (A' + 1) / B' <= q' + 1, and
+/// a / b >= A' / (B' + 1) > A' / B' - 4 / beta >= q' - 4 / beta. Taking the
+/// floor, the true quotient q = floor(a / b) satisfies q' - 1 <= q <= q'.
+/// One product q' * b and at most one correction down give the exact result.
+/// The correction up never runs while this bound holds; it stays as a check.
 DivisionResult divide_with_short_quotient(const Words& a, const Words& b, std::size_t m, std::size_t threshold) {
     const std::size_t dropped = b.size() - m - 1;
     DivisionResult estimate = divide_top_bit_set(high_words(a, dropped), high_words(b, dropped), threshold);

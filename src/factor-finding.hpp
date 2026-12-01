@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 factor-finding.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Methods that look for one factor of a large odd composite number:
          Pollard's p - 1 method, Williams' p + 1 method, and the elliptic
          curve method (ECM) on Montgomery curves, each with a first stage up to
@@ -312,8 +312,13 @@ struct PolynomialStageTwoPlan {
 /// program running one curve, on the computer described under
 /// gmp_ecm_schedule, was below the estimate in every case measured: at 287
 /// bits, 76.6 MiB against 93.0 MiB at a = 7 and 155.0 MiB against
-/// 190.8 MiB at a = 8; at 1,024 bits, 90.5 MiB against 100.7 MiB at a = 6
-/// and 182.3 MiB against 206.3 MiB at a = 7, with 4 and with 27 blocks.
+/// 190.8 MiB at a = 8; at 512 bits, 220.1 to 227.7 MiB for one curve in 3
+/// runs and 213.7 MiB for p - 1, against 255.4 MiB at a = 8 with 3 blocks;
+/// at 1,024 bits, 90.5 MiB against 100.7 MiB at a = 6 and 182.3 MiB against
+/// 206.3 MiB at a = 7, with 4 and with 27 blocks; and at 6,400 bits, 221.9
+/// MiB for one curve and 213.8 MiB for p - 1, against 255.8 MiB at a = 5
+/// with 3 blocks. The plans at 512 and 6,400 bits are the two whose estimates
+/// come closest to the limit.
 std::optional<PolynomialStageTwoPlan> polynomial_stage_two_plan(std::uint64_t b1, std::uint64_t b2,
                                                                 std::size_t modulus_words,
                                                                 bool apply_threshold = true) noexcept;

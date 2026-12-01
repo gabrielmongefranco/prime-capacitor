@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-large-numbers.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Tests of the fast paths for numbers up to the full capacity of
          2,097,152 bits: divide-and-conquer division, Montgomery arithmetic
          for large moduli, powers modulo odd and even moduli, inverses
@@ -770,6 +770,13 @@ void check_exact_roots() {
     CHECK_EQUAL(detail::exact_root(Words{1}, 5), std::optional<Words>(Words{1}));
     CHECK_EQUAL(detail::exact_root(Words{12345}, 1), std::optional<Words>(Words{12345}));
     CHECK_EQUAL(exception_thrown_by([] { detail::exact_root(Words{8}, 0); }), std::string("std::domain_error"));
+    // Zero words at the top are ignored, and the root has none.
+    Words padded_cube = odd_cube;
+    padded_cube.resize(padded_cube.size() + 2, 0);
+    CHECK_EQUAL(detail::exact_root(padded_cube, 3), std::optional<Words>(Words{0x123456789ABCDEFu}));
+    CHECK_EQUAL(detail::exact_root(Words{1024, 0, 0}, 10), std::optional<Words>(Words{2}));
+    CHECK_EQUAL(detail::exact_root(Words{1, 0}, 5), std::optional<Words>(Words{1}));
+    CHECK_EQUAL(detail::exact_root(Words{0, 0}, 5), std::optional<Words>(Words()));
     // Odd exponents on both sides of the screen threshold.
     for (const unsigned k : {detail::two_adic_screen_exponent - 2, detail::two_adic_screen_exponent,
                              detail::two_adic_screen_exponent + 2}) {

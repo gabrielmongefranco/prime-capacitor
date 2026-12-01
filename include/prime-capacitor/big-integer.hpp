@@ -248,7 +248,7 @@ inline BigInteger operator>>(const BigInteger& a, std::size_t bits) { return a.s
 /// The greatest common divisor of a and b: the largest number that divides
 /// both. gcd(a, 0) is a, so gcd(0, 0) is 0. Uses Lehmer's method, whose time
 /// grows with the square of the size: on one core of a 2026 Intel Xeon
-/// processor, two random numbers took about 0.02 seconds at 131,072 bits
+/// processor, two random numbers took about 0.013 seconds at 131,072 bits
 /// and 3.2 seconds at 2,097,151 bits. Throws std::bad_alloc when memory
 /// runs out.
 PRIME_CAPACITOR_API BigInteger gcd(const BigInteger& a, const BigInteger& b);
@@ -263,7 +263,7 @@ PRIME_CAPACITOR_API BigInteger gcd(const BigInteger& a, const BigInteger& b);
 /// about as long as a few products: 0.04 seconds at 1,048,576 bits on one
 /// core of a 2026 Intel Xeon processor. Any other modulus uses Lehmer's
 /// method on its odd part, whose time grows with the square of the size:
-/// 0.05 seconds for an odd modulus of 131,072 bits and 6.7 seconds for one
+/// 0.027 seconds for an odd modulus of 131,072 bits and 6.7 seconds for one
 /// of 2,097,151 bits.
 PRIME_CAPACITOR_API std::optional<BigInteger> inverse_modulo(const BigInteger& a, const BigInteger& modulus);
 

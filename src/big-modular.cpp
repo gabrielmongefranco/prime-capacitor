@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-modular.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Number theory helpers for natural numbers of any size: perfect
          powers and exact k-th roots by the 2-adic method, square roots
          modulo a prime by the Tonelli-Shanks method, a prime as a sum of
@@ -436,11 +436,13 @@ Words two_adic_root(const Words& odd_n, unsigned k, std::size_t bits) {
     return multiply_modulo_power_of_two(n, power_modulo_power_of_two(z, Words{Word{k} - 1}, bits), bits);
 }
 
-std::optional<Words> exact_root(const Words& n, unsigned k) {
-    if (k == 0) {
-        throw std::domain_error("The root index is 0. Use a root index of 1 or more.");
-    }
-    const Words value = normalized_copy(n);
+namespace {
+
+/// exact_root for a value with no zero words at the top and k of 1 or more.
+/// Every root it returns has no zero words at the top either. perfect_power
+/// calls this directly, because a copy of the value for each exponent took
+/// about a fifth of its time at 128 bits and most of it at 2,097,151 bits.
+std::optional<Words> exact_root_of_normalized(const Words& value, unsigned k) {
     if (k == 1 || value.empty() || is_one(value)) {
         return value;
     }
@@ -499,6 +501,15 @@ std::optional<Words> exact_root(const Words& n, unsigned k) {
     return root;
 }
 
+} // namespace
+
+std::optional<Words> exact_root(const Words& n, unsigned k) {
+    if (k == 0) {
+        throw std::domain_error("The root index is 0. Use a root index of 1 or more.");
+    }
+    return exact_root_of_normalized(normalized_copy(n), k);
+}
+
 PerfectPower perfect_power(const Words& n) {
     PerfectPower result{normalized_copy(n), 1};
     // A k-th power of 2 or more has at least k + 1 bits.
@@ -510,7 +521,7 @@ PerfectPower perfect_power(const Words& n) {
         // Once a k-th root is found, it is not a perfect power for any
         // smaller prime, or the number would have been one too.
         while (bit_length_of(result.root) > k) {
-            std::optional<Words> root = exact_root(result.root, k);
+            std::optional<Words> root = exact_root_of_normalized(result.root, k);
             if (!root) {
                 break;
             }

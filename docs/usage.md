@@ -597,10 +597,12 @@ much work `factor` does.
   Parts that are found prime, and parts too large to test, are not searched.
 - From 30 digits on, and for 25 digits on parts of up to 320 bits, the search
   uses a second stage based on polynomial arithmetic, which plans for at most
-  256 MiB of memory. The rows for 60 and 65 digits use the full bounds of the
-  GMP-ECM table. On a part of 287 bits, one curve of the 65-digit row takes
-  about 20 minutes, partly estimated, and the row has 77,666 curves, so a
-  search with 65 digits that finds nothing would take years on one core.
+  256 MiB (mebibytes; one MiB is 1,048,576 bytes) of memory. The largest peak
+  measured was about 228 MiB, on a part of 512 bits. The rows for 60 and 65
+  digits use the full bounds of the GMP-ECM table. On a part of 287 bits, one
+  curve of the 65-digit row takes about 20 minutes, partly estimated, and the
+  row has 77,666 curves, so a search with 65 digits that finds nothing would
+  take years on one core.
 - Any part, up to the capacity, is written as a perfect power when it is
   one. For example, `factor` gives (2^1048573 - 1)^2, a number of 2,097,146
   bits, as one part with exponent 2 and the status unknown, in about 2
@@ -645,6 +647,14 @@ d = prime_capacitor::find_factor_ecm(m67, 11000, 1900000, 74, 6);  // 193707721
   grows with b1, b2, and the square of the length of n. One ECM curve with
   b1 = 11,000 and b2 = 1,900,000 took about 30 milliseconds on a 512-bit
   number.
+- A large b2 needs much more memory. The second stage switches to polynomial
+  arithmetic when b1 is at least 2,310, n has at most about 8,700 bits, and
+  b2 - b1 is at least a minimum that grows with n: 10,000,000 for n of up to
+  320 bits, up to 70,000,000 above 1,536 bits. That stage is much faster for
+  a large b2 and plans for at most 256 MiB for each call. The largest peak
+  measured was about 228 MiB, for one curve on a 512-bit number with
+  b1 = 295,680 and b2 = 10^11. Each thread that runs a method at the same
+  time can use that much. A smaller b2 - b1 needs only a few MiB.
 
 #### Factoring from a multiple of lambda(n)
 

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 polynomial-arithmetic.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Polynomials with coefficients modulo a large odd n: schoolbook and
          number-theoretic transform products, product trees, reciprocals by
          Newton's iteration, remainders, and evaluation at the roots of a

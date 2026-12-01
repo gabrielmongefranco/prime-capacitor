@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Public number theory for large integers: the factoring driver that
          combines trial division, the base-2 test, proofs, and the p - 1,
          p + 1, and elliptic curve searches; the public forms of those
@@ -263,8 +263,8 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
     }
 
     const std::size_t bits = part.value.bit_length();
-    // The perfect-power check takes about 1 second at the full capacity, so
-    // every part gets it.
+    // The perfect-power check takes about 0.2 seconds at the full capacity,
+    // so every part gets it.
     if (!part.power_checked) {
         part.power_checked = true;
         const detail::PerfectPower power = detail::perfect_power(part.value.words());

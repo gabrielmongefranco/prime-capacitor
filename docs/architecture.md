@@ -39,7 +39,7 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Factoring | `include/prime-capacitor/number-theory.hpp`, `src/factor.cpp`, `src/factor.hpp` | Factoring of 64-bit numbers, one at a time and over a range, and the test for prime powers. The header also declares the functions for large numbers below. |
 | Helpers modulo a prime | `src/modular.cpp`, `src/modular-arithmetic.hpp` | Square and k-th roots, primitive roots, sums of squares, and primes in a progression |
 | Bounded factoring | `src/big-factor.cpp`, `src/big-factor.hpp` | The tree of prime products, trial division of large numbers, and the test of the cofactor |
-| Factor finding | `src/factor-finding.cpp`, `src/factor-finding.hpp` | Pollard's p - 1 method, Williams' p + 1 method, the elliptic curve method, their two second stages, and the table of ECM bounds from GMP-ECM |
+| Factor finding | `src/factor-finding.cpp`, `src/factor-finding.hpp` | Pollard's p - 1 method, Williams' p + 1 method, the elliptic curve method (ECM), their two second stages, and the table of ECM bounds from GMP-ECM |
 | Helpers for large numbers | `src/big-modular.cpp`, `src/big-modular.hpp` | Exact roots and perfect powers, square roots modulo a prime, two squares, Miller's method, and Bach's bound |
 | Factoring large numbers | `src/big-number-theory.cpp` | The factoring driver, and the public forms of the methods and helpers for large numbers |
 | Combinatorial numbers | `include/prime-capacitor/structured-numbers.hpp`, `src/structured-numbers.cpp` | Recognizing central binomial coefficients, Catalan numbers, and ternary Fuss-Catalan numbers, factoring them, and splitting 4y^4 + 1 |
@@ -97,8 +97,8 @@ separately.
 
 A sieve of Eratosthenes fills the bitmap. Three choices make it fast:
 
-- It works through the bitmap in segments of 128 KiB, so the part being written
-  stays in the processor cache.
+- It works through the bitmap in segments of 128 KiB (kibibytes; one KiB is
+  1,024 bytes), so the part being written stays in the processor cache.
 - It copies a repeating pattern into each segment that already has the
   multiples of 7, 11, 13, and 17 removed.
 - For every larger prime p, the multiples that have a bit fall into 8 series.
@@ -449,8 +449,8 @@ about a million bits and only small prime factors, which is why the capacity
 is larger than the limit of the primality functions.
 
 Inside `factor`, two smaller limits keep the time bounded. The check for
-perfect powers has no such limit: it took about 1 second on a random number of
-2^21 - 1 bits.
+perfect powers has no such limit: it took about 0.2 seconds on a random odd
+number of 2^21 - 1 bits.
 
 - A part of more than 8,192 bits (`maximum_tested_cofactor_bits`) is not
   tested or searched, and gets the status unknown. The base-2 test takes one
@@ -546,28 +546,29 @@ forms.
   methods check the greatest common divisor with n after every few thousand
   primes. If a check finds all of n at once, the method repeats those primes
   one at a time so that the primes of n can come out separately.
-- **The polynomial second stage**, Montgomery's FFT continuation, follows
-  sections 8.2 and 8.3 of "FFT extension for algebraic-group factorization
-  algorithms" by Brent, Kruppa, and Zimmermann, and the file `stage2.c` of
-  GMP-ECM. With the step d = 2,310 * 2^a, for a level a from 0
-  to 8, it takes as baby steps the dF = 240 * 2^a numbers j below d / 2 that
-  share no factor with d. It builds the polynomial F whose roots are the
-  values at the baby steps, and for each block of dF giant steps the
-  polynomial G whose roots are the values at the giant steps. It keeps the
+- **The polynomial second stage**, Montgomery's fast Fourier transform (FFT)
+  continuation, follows sections 8.2 and 8.3 of "FFT extension for
+  algebraic-group factorization algorithms" by Brent, Kruppa, and Zimmermann,
+  and the file `stage2.c` of GMP-ECM. With the step d = 2,310 * 2^a, for a
+  level a from 0 to 8, it takes as baby steps the dF = 240 * 2^a numbers j
+  below d / 2 that share no factor with d. It builds the polynomial F whose
+  roots are the values at the baby steps, and for each block of dF giant steps
+  the polynomial G whose roots are the values at the giant steps. It keeps the
   product of G - F modulo F over all the blocks, then evaluates that product
-  at every root of F with a tree of remainders. Each value is then the
-  product of every difference between a giant step and that baby step, so
-  one greatest common divisor covers every prime up to B2. The products use
-  a number-theoretic transform modulo up to 288 primes between 2^61 and
-  2^62. When the product of all the values gives n, the method looks at the
-  values one at a time in a fixed order, so that the primes of n can still
-  come out separately.
+  at every root of F with a tree of remainders. Each value is then the product
+  of every difference between a giant step and that baby step, so one greatest
+  common divisor covers every prime up to B2. The products use a
+  number-theoretic transform modulo up to 288 primes between 2^61 and 2^62.
+  When the product of all the values gives n, the method looks at the values
+  one at a time in a fixed order, so that the primes of n can still come out
+  separately.
 
 The plan of a polynomial second stage takes the smallest level that needs at
 most 8 blocks, or the highest level allowed when none does. A level is allowed
-while d / 2 is at most B1, the memory estimate is at most 256 MiB, and at most
-288 transform primes are needed. A plan exists when B1 is at least 1,155 and n
-has at most 137 words (about 8,700 bits), for B2 up to 2^50.
+while d / 2 is at most B1, the memory estimate is at most 256 MiB (mebibytes;
+one MiB is 1,048,576 bytes), and at most 288 transform primes are needed. A
+plan exists when B1 is at least 1,155 and n has at most 137 words (about 8,700
+bits), for B2 up to 2^50.
 
 A B2 at or above the limit of the prime sieve always uses the polynomial
 stage. A smaller B2 uses it when B2 - B1 is at least a minimum range that

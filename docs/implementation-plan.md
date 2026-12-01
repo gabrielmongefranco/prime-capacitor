@@ -331,11 +331,12 @@ Phase 3b removes the known limits that phase 2 left. No public function was
 added and no signature changed.
 
 - [x] **A fast second stage for ECM, p - 1, and p + 1.** The three methods now
-  have a second stage based on polynomial arithmetic, the FFT continuation of
-  Montgomery that GMP-ECM uses. For one curve on a number of 287 bits, the
-  second stage of the 30-digit row of the GMP-ECM table took 0.20 seconds
-  instead of 0.58, and that of the 40-digit row 1.9 seconds instead of 22.5.
-  From 35 digits on, the second stage now takes less time than the first.
+  have a second stage based on polynomial arithmetic, the fast Fourier transform
+  (FFT) continuation of Montgomery that GMP-ECM uses. For one curve on a number
+  of 287 bits, the second stage of the 30-digit row of the GMP-ECM table took
+  0.20 seconds instead of 0.58, and that of the 40-digit row 1.9 seconds instead
+  of 22.5. From 35 digits on, the second stage now takes less time than the
+  first.
 - [x] **The full B2 of the table.** The rows for 60 and 65 digits ask for B2
   values above the limit of the prime sieve. The polynomial second stage
   accepts them, so `factor` now runs every row with the B2 of the table.
@@ -343,7 +344,7 @@ added and no signature changed.
   inverses, k-th roots, and powers modulo odd and even numbers have new
   methods for large numbers. At 2^21 - 1 bits, a power with a 64-bit exponent
   modulo an even number took 8.9 seconds instead of 115, and the perfect-power
-  check of a random number took 1.0 second instead of 55.
+  check of a random odd number took 0.16 seconds instead of 55.
 - [x] **Perfect powers at every size.** `factor` checks every part for perfect
   powers, up to the capacity of 2,097,152 bits. It found that
   (2^1048573 - 1)^2, a number of 2,097,146 bits, is a square in about 2
@@ -362,18 +363,18 @@ added and no signature changed.
   reciprocals with Newton's method, takes remainders, and evaluates a
   polynomial at every root of a tree.
 - **The polynomial second stage.** It follows sections 8.2 and 8.3 of "FFT
-  extension for algebraic-group factorization algorithms" by Brent, Kruppa,
-  and Zimmermann, and the file `stage2.c` of GMP-ECM. The step is
-  d = 2,310 * 2^a for a level a from 0 to 8, and the baby steps are the
-  dF = 240 * 2^a numbers j below d / 2 that share no factor with d. The stage
-  builds F, the product of X - x_j over the baby steps, and for each block of
-  dF giant steps the product G of X - y_i. It keeps the product of G - F
-  modulo F over the blocks, and evaluates it at every x_j at the end. A plan
-  takes the smallest level that needs at most 8 blocks, or the highest level
-  allowed when none does. A level is allowed while d / 2 is at most B1, the
-  memory estimate stays at or below 256 MiB, and at most 288 transform primes
-  are needed. A plan needs B1 of at least 1,155 and n of at most 137 words
-  (about 8,700 bits), and accepts B2 up to 2^50.
+  extension for algebraic-group factorization algorithms" by Brent, Kruppa, and
+  Zimmermann, and the file `stage2.c` of GMP-ECM. The step is d = 2,310 * 2^a
+  for a level a from 0 to 8, and the baby steps are the dF = 240 * 2^a numbers j
+  below d / 2 that share no factor with d. The stage builds F, the product of
+  X - x_j over the baby steps, and for each block of dF giant steps the product
+  G of X - y_i. It keeps the product of G - F modulo F over the blocks, and
+  evaluates it at every x_j at the end. A plan takes the smallest level that
+  needs at most 8 blocks, or the highest level allowed when none does. A level
+  is allowed while d / 2 is at most B1, the memory estimate stays at or below
+  256 MiB (mebibytes; one MiB is 1,048,576 bytes), and at most 288 transform
+  primes are needed. A plan needs B1 of at least 1,155 and n of at most 137
+  words (about 8,700 bits), and accepts B2 up to 2^50.
 - **The choice of second stage.** A B2 at or above the limit of the prime
   sieve always takes the polynomial stage. A smaller B2 takes it when
   B2 - B1 reaches a minimum range that grows with the size of n, which the
@@ -450,9 +451,13 @@ added and no signature changed.
   internal methods accept up to 2^50. Only `factor` uses the larger bounds.
   This is open decision 7 below.
 - **A memory limit of 256 MiB.** The plan of a second stage keeps its memory
-  estimate at or below 256 MiB. The largest measured peaks were 155 MiB at
-  287 bits and 182 MiB at 1,024 bits, for a whole program running one curve.
-  This is open decision 8 below.
+  estimate at or below 256 MiB. The largest plans come closest to the limit
+  at 8 words (512 bits), estimated at 255.4 MiB, and at 100 words (6,400
+  bits), estimated at 255.8 MiB. For a whole program running one curve with
+  the largest plan at 512 bits, the measured peaks were 220 to 228 MiB in 3
+  runs, and 214 MiB for p - 1. At 6,400 bits they were 222 MiB for one curve
+  and 214 MiB for p - 1. The peaks at other sizes were lower: 155 MiB at 287
+  bits and 182 MiB at 1,024 bits. This is open decision 8 below.
 - **No half-gcd.** Lehmer's method still takes time that grows with the square
   of the size: at 2^21 - 1 bits, a greatest common divisor took 3.2 seconds
   and an inverse modulo an odd number 6.7 seconds. A subquadratic half-gcd
@@ -591,8 +596,9 @@ recommendation. The project owner makes the final choice.
    change would stay source compatible, but it relaxes a documented rule.
    Recommendation: keep the current limit in phase 3b, and relax it in a
    later change of its own if a caller needs it.
-8. **Memory of the second stage.** Recommendation: keep the fixed limit of
-   256 MiB, which every measured peak stayed below. A limit that the caller
+8. **Memory of the second stage.** Recommendation: keep the fixed limit of 256
+   MiB, which every measured peak stayed below. The worst case measured was
+   about 228 MiB, for one curve on a number of 512 bits. A limit that the caller
    sets would need a new public option.
 9. **Half-gcd.** Recommendation: leave it for later. Lehmer's method met the
    targets at the capacity, and a half-gcd would only make the largest sizes
@@ -602,7 +608,7 @@ recommendation. The project owner makes the final choice.
     default, so it can only be a k-th power for k up to log_T of the part
     (Bernstein, section 22). A check that takes T into account would try
     about 20 times fewer exponents. Recommendation: build it later. The full
-    check already takes about 1 second at the capacity.
+    check already takes about 0.2 seconds at the capacity.
 
 ### Status
 

@@ -346,6 +346,13 @@ struct FactorOptions {
 /// as long. Parts that are found prime or that are too large to test are not
 /// searched.
 ///
+/// From 30 digits on, and for 25 digits on parts of up to 320 bits, the
+/// search uses the second stage based on polynomial arithmetic described
+/// under "Finding One Factor" below. It plans for at most 256 MiB
+/// (mebibytes; one MiB is 1,048,576 bytes) at a time, and the largest peak
+/// measured was about 228 MiB, on a part of 512 bits. Searches with 20
+/// digits, and with 25 digits on parts above 320 bits, need only a few MiB.
+///
 /// Throws std::invalid_argument when n is 0 or an option is outside its
 /// range, std::bad_alloc when memory runs out, and InternalError only if the
 /// library detects a defect in itself, including when the parts do not
@@ -377,6 +384,19 @@ inline constexpr std::uint64_t maximum_search_bound = PC_MAXIMUM_SEARCH_BOUND;
 // argument is outside these rules, and std::bad_alloc when memory runs out.
 // The time grows with b1 and b2 and with the square of the length of n. Each
 // is safe to use from several threads at once.
+//
+// Memory: when b2 - b1 is large enough, the second stage uses polynomial
+// arithmetic, which is much faster for a large b2 but needs much more memory.
+// This happens when b1 is at least 2,310, n has at most 137 words (about
+// 8,700 bits), and b2 - b1 is at least a minimum that grows with the size of
+// n, from 10,000,000 for n of up to 320 bits to 70,000,000 above 1,536 bits.
+// That stage plans for at most 256 MiB (mebibytes; one MiB is 1,048,576
+// bytes) for each call, and frees it before the call returns. On one core of
+// a 2026 Intel Xeon processor, the largest peak measured for a whole program
+// was about 228 MiB, for one curve on a number of 512 bits with b1 =
+// 295,680 and b2 = 10^11. Each thread that calls one of these methods at
+// the same time can use that much. A smaller b2 - b1 uses the standard
+// second stage, which needs only a few MiB.
 
 /// Pollard's p - 1 method with 3 as the starting value. Finds a prime p of n
 /// when the order of 3 modulo p, which divides p - 1, is made of the prime

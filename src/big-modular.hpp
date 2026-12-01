@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-modular.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Number theory helpers for natural numbers of any size held as
          vectors of words: Bach's bound from a bit length, perfect powers,
          exact k-th roots by the 2-adic method, square roots modulo a prime,
@@ -86,16 +86,20 @@ struct PerfectPower {
 /// so do 0 and 1.
 ///
 /// Tries every prime exponent k that the size of n allows, and keeps taking
-/// k-th roots with exact_root while they exist. For most k, exact_root
-/// finds the only possible root from the low bits of n and rules it out
-/// with one more short power, so the time for each k shrinks as k grows.
-/// On one core of a 2026 Intel Xeon processor, with GCC 13.3 at -O3, a
-/// random number took 0.012 seconds at 131,072 bits, 0.10 seconds at
-/// 524,288 bits, 0.30 seconds at 1,048,576 bits, and 1.0 second at
-/// 2,097,151 bits. The product of the primes up to 100,000, which has
-/// 143,816 bits, took 0.002 seconds, and that product minus 1 and plus 1
-/// took 0.010 and 0.017 seconds. 3^1323000, of 2,096,906 bits, took 0.17
-/// seconds, and (2^1048573 - 1)^2 took 0.42 seconds.
+/// k-th roots with exact_root while they exist. How exact_root rules out a k
+/// depends on the size of n. Below two_adic_screen_bits (3,584 bits),
+/// may_be_kth_power rules out nearly every k with one remainder by a prime
+/// below 2^32, before any root is computed. From that size on, the same happens
+/// for k = 2 and for odd k below two_adic_screen_exponent (127), while for
+/// larger odd k exact_root finds the only possible root from the low bits of n
+/// and rules it out with one more short power, so the time for each k shrinks
+/// as k grows. On one core of a 2026 Intel Xeon processor, with GCC 13.3 at
+/// -O3, a random odd number took 0.010 seconds at 131,072 bits, 0.056 seconds
+/// at 524,288 bits, 0.11 seconds at 1,048,576 bits, and 0.16 seconds at
+/// 2,097,151 bits (median of 5 numbers). The product of the primes up to
+/// 100,000, which has 143,816 bits, took 0.001 seconds, and that product minus
+/// 1 and plus 1 took 0.008 and 0.015 seconds. 3^1323000, of 2,096,906 bits,
+/// took 0.17 seconds, and (2^1048573 - 1)^2 took 0.20 seconds.
 PerfectPower perfect_power(const Words& n);
 
 /// For odd exponents below this, exact_root runs may_be_kth_power before
@@ -106,14 +110,14 @@ PerfectPower perfect_power(const Words& n);
 /// milliseconds for k = 3 and fall as k grows, to 0.30 milliseconds for
 /// k = 127.
 ///
-/// Measured on 2026-11-30 on an Intel Xeon processor, built with GCC 13.3
-/// at -O3: perfect_power on a random number, in seconds (median of 5
-/// runs), with each value of this constant:
+/// Measured on 2026-12-01 on an Intel Xeon processor, built with GCC 13.3
+/// at -O3: perfect_power on a random odd number, in seconds (median of 5
+/// numbers), with each value of this constant:
 ///
 ///   value:            3      7      17     31     61     127
-///   131,072 bits:     0.020  0.017  0.011  0.012  0.011  0.012
-///   524,288 bits:     0.113  0.105  0.105  0.103  0.099  0.099
-///   2,097,151 bits:   1.092  1.032  1.013  1.012  0.978  0.958
+///   131,072 bits:     0.012  0.011  0.010  0.010  0.010  0.010
+///   524,288 bits:     0.068  0.062  0.057  0.056  0.055  0.055
+///   2,097,151 bits:   0.300  0.226  0.194  0.177  0.166  0.160
 inline constexpr unsigned two_adic_screen_exponent = 127;
 
 /// For numbers of fewer bits than this, exact_root runs may_be_kth_power
@@ -125,12 +129,12 @@ inline constexpr unsigned two_adic_screen_exponent = 127;
 ///
 /// Measured on 2026-12-01 on an Intel Xeon processor, built with GCC 13.3
 /// at -O3: perfect_power on random numbers, in microseconds per number
-/// (median of 5 rounds over 5 to 2,000 numbers), with the screen first only
-/// for k below 127, and with the screen first for every k:
+/// (median of 5 rounds over 300 to 2,000 numbers), with the screen first
+/// only for k below 127, and with the screen first for every k:
 ///
 ///   bits:              512    1,024  2,048  3,072  3,584  4,096  5,120
-///   k below 127:       22.0   45.5   98.0   148.5  187.1  200.0  302.5
-///   every k:           10.6   26.0   73.5   137.5  189.8  231.2  404.9
+///   k below 127:       20.5   44.6   98.5   146.6  160.9  202.1  258.3
+///   every k:           8.9    23.3   70.6   138.5  163.5  228.1  346.3
 inline constexpr std::size_t two_adic_screen_bits = 3584;
 
 /// The r from 0 to 2^bits - 1 with r^k = n (mod 2^bits), for odd n and odd

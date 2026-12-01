@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 factor-finding.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-01
 Summary: Pollard's p - 1 method, Williams' p + 1 method, and the elliptic
          curve method, which each look for one factor of a large odd
          composite number. The arithmetic is Montgomery multiplication modulo
