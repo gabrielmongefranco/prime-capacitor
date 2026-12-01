@@ -170,8 +170,13 @@ StageTwoChoice choose_stage_two(std::uint64_t b1, std::uint64_t b2, std::size_t 
     }
     choice.runs = true;
     if (kind == StageTwoKind::automatic) {
-        std::optional<PolynomialStageTwoPlan> plan = polynomial_stage_two_plan(b1, b2, modulus_words);
-        if (plan && (b2 >= odd_prime_generator_limit || plan->level >= polynomial_stage_two_minimum_level)) {
+        // From the limit of the sieve on, only the polynomial stage can run,
+        // so the threshold, which only compares the speeds of the two
+        // stages, does not apply there.
+        const bool needs_polynomial = b2 >= odd_prime_generator_limit;
+        std::optional<PolynomialStageTwoPlan> plan =
+            polynomial_stage_two_plan(b1, b2, modulus_words, !needs_polynomial);
+        if (plan && (needs_polynomial || plan->level >= polynomial_stage_two_minimum_level)) {
             choice.plan = plan;
         }
     } else if (kind == StageTwoKind::polynomial) {
@@ -1103,7 +1108,7 @@ std::optional<PolynomialStageTwoPlan> polynomial_stage_two_plan(std::uint64_t b1
                                                                 std::size_t modulus_words,
                                                                 bool apply_threshold) noexcept {
     if (b2 <= b1 || b1 < polynomial_base_step / 2 || b2 > maximum_polynomial_stage_two_bound ||
-        (apply_threshold && b2 - b1 < polynomial_stage_two_threshold)) {
+        (apply_threshold && b2 - b1 < polynomial_stage_two_threshold(modulus_words))) {
         return std::nullopt;
     }
     // A modulus this large needs far more transform primes than the list has.

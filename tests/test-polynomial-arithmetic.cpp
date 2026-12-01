@@ -8,8 +8,9 @@ Summary: Tests of the polynomial arithmetic modulo a large odd number: the
          list of transform primes and their roots of unity, products by
          transforms against the schoolbook product and a product of packed
          integers, product trees, reciprocals, remainders, and evaluation at
-         the roots of a product tree, with fixed values worked out by hand
-         and random inputs checked against slow reference methods.
+         the roots of a product tree, with fixed values computed
+         independently with exact integers and random inputs checked against
+         slow reference methods.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco

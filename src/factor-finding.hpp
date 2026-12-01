@@ -59,12 +59,14 @@ namespace prime_capacitor::detail {
 //   1.1 * 10^12, which is the largest bound the prime sieve accepts. b2 must
 //   be at most maximum_polynomial_stage_two_bound, 2^50.
 // - The second stage runs only when b2 is above b1, on one of the two paths
-//   described below. With StageTwoKind::automatic, it is the polynomial
+//   described below. With StageTwoKind::automatic and b2 at least
+//   odd_prime_generator_limit, it is the polynomial second stage, which needs
+//   polynomial_stage_two_plan(b1, b2, words of n, false) to have a value.
+//   With StageTwoKind::automatic and a smaller b2, it is the polynomial
 //   second stage when polynomial_stage_two_plan(b1, b2, words of n) has a
-//   value and either b2 is at least odd_prime_generator_limit or the plan's
-//   level is at least polynomial_stage_two_minimum_level, and the standard
-//   continuation otherwise. The standard continuation needs b2 below
-//   odd_prime_generator_limit. StageTwoKind::polynomial needs the plan with
+//   value whose level is at least polynomial_stage_two_minimum_level, and
+//   the standard continuation otherwise. The standard continuation needs b2
+//   below odd_prime_generator_limit. StageTwoKind::polynomial needs the plan with
 //   apply_threshold false, which exists when b1 is at least 1,155 and n has
 //   at most 137 words, about 8,700 bits.
 // - Each method checks the greatest common divisor with n after every few
@@ -164,17 +166,79 @@ namespace prime_capacitor::detail {
 /// Larger values throw std::invalid_argument.
 inline constexpr std::uint64_t maximum_polynomial_stage_two_bound = std::uint64_t{1} << 50;
 
-/// The automatic choice uses the polynomial second stage when b2 - b1 is at
-/// least this, and the standard continuation below it: the smallest of the
-/// measured ranges at which the polynomial stage was not slower for either
-/// B1. Measured on the computer described under gmp_ecm_schedule, for one
-/// curve on a number of 287 bits, stage 2 in seconds (median of 3 or 5
-/// runs), standard continuation against polynomial stage:
+/// One row of polynomial_stage_two_thresholds.
+struct PolynomialStageTwoThreshold {
+    std::size_t maximum_words;   // The largest modulus the row covers, in 64-bit words.
+    std::uint64_t minimum_range; // The smallest b2 - b1 at which the automatic choice takes the polynomial stage.
+};
+
+/// The automatic choice below odd_prime_generator_limit uses the polynomial
+/// second stage only when b2 - b1 is at least the minimum range for the size
+/// of n: the minimum range of the first row whose maximum_words is at least
+/// the number of words of n, or of the last row for a larger n. The
+/// polynomial stage costs more next to the standard continuation as n
+/// grows, so the minimum range grows with n.
+///
+/// Each minimum range is the smallest measured range at which the
+/// polynomial stage was not slower, at that range and at every larger range
+/// measured, on the computer described under gmp_ecm_schedule.
+///
+/// The first row comes from one curve of ECM on a number of 287 bits (5
+/// words), stage 2 in seconds (median of 3 or 5 runs), standard
+/// continuation against polynomial stage:
 ///
 ///   b2 - b1:        5,000,000     10,000,000    20,000,000    50,000,000    100,000,000
 ///   b1 = 50,000:    0.025/0.033   0.050/0.044   0.093/0.076   0.224/0.110   0.445/0.173
 ///   b1 = 250,000:   0.025/0.033   0.049/0.044   0.090/0.076   0.224/0.111   0.447/0.171
-inline constexpr std::uint64_t polynomial_stage_two_threshold = 10000000;
+///
+/// The other rows come from the p - 1 method with B1 = 50,000 on a random
+/// odd number of maximum_words words with no prime factor below 10^7, whole
+/// calls in seconds (stage 1 is the same on both paths), the smallest of 3
+/// runs up to 24 words, of 2 at 32 to 64 words, and one run at 128 words:
+///
+///   words   below the minimum range     at the minimum range        larger ranges
+///   7       10,000,000: 0.071/0.078     15,000,000: 0.101/0.095     20,000,000: 0.131/0.131; 30,000,000: 0.189/0.149
+///   12      20,000,000: 0.232/0.278     30,000,000: 0.333/0.318     50,000,000: 0.532/0.400; 100,000,000: 1.040/0.613
+///   16      30,000,000: 0.477/0.518     40,000,000: 0.620/0.585     50,000,000 to 100,000,000: faster
+///   24      30,000,000: 0.890/1.087     50,000,000: 1.421/1.369     100,000,000: 2.713/2.102
+///   32      50,000,000: 2.299/2.387     70,000,000: 3.133/2.875     100,000,000: 4.378/3.657
+///   48      50,000,000: 4.919/5.442     70,000,000: 6.701/6.567     100,000,000 and 150,000,000: faster
+///   64                                  70,000,000: 11.746/11.368   100,000,000 to 200,000,000: faster
+///   128     50,000,000: 36.375/36.443   70,000,000: 49.657/43.855   100,000,000 to 200,000,000: faster
+///
+/// The same p - 1 calls agreed with the first row: at 10,000,000 the
+/// polynomial stage was not slower at 1 to 5 words (0.052/0.051 at 5
+/// words). At 6 words it was slower at 10,000,000 (0.061/0.065) and not
+/// slower from 15,000,000 on. At 8 words it was slower at 20,000,000
+/// (0.138/0.153) and faster at 30,000,000 (0.200/0.175), so 8 words share
+/// the row of 12. One curve of ECM, the smallest of 2 runs, gave for the
+/// range below the minimum range and the minimum range 0.129/0.133 and
+/// 0.162/0.151 at 7 words, 0.357/0.394 and 0.468/0.433 at 12 words,
+/// 0.683/0.694 and 0.837/0.763 at 16 words, 1.283/1.437 and 1.853/1.735 at
+/// 24 words, and 3.020/2.983 and 3.949/3.499 at 32 words, where ECM was
+/// about 1 percent faster on the polynomial stage below the minimum range
+/// and the p - 1 method was not. The last row was
+/// measured up to 128 words and covers every larger n, up to the 137 words
+/// at which plans stop.
+inline constexpr std::array<PolynomialStageTwoThreshold, 6> polynomial_stage_two_thresholds = {{
+    {5, 10000000},
+    {7, 15000000},
+    {12, 30000000},
+    {16, 40000000},
+    {24, 50000000},
+    {137, 70000000},
+}};
+
+/// The minimum range of the automatic choice for a modulus of
+/// modulus_words words, from polynomial_stage_two_thresholds.
+constexpr std::uint64_t polynomial_stage_two_threshold(std::size_t modulus_words) noexcept {
+    for (const PolynomialStageTwoThreshold& row : polynomial_stage_two_thresholds) {
+        if (modulus_words <= row.maximum_words) {
+            return row.minimum_range;
+        }
+    }
+    return polynomial_stage_two_thresholds.back().minimum_range;
+}
 
 /// The automatic choice below odd_prime_generator_limit uses the polynomial
 /// second stage only when its plan reaches at least this level a. At level
@@ -222,7 +286,7 @@ struct PolynomialStageTwoPlan {
 /// The plan of the polynomial second stage for these bounds and a modulus of
 /// modulus_words words, or no value when there is none: when b2 <= b1,
 /// b1 < 1,155, b2 > maximum_polynomial_stage_two_bound, or, with
-/// apply_threshold, b2 - b1 < polynomial_stage_two_threshold.
+/// apply_threshold, b2 - b1 < polynomial_stage_two_threshold(modulus_words).
 ///
 /// For a = 0, 1, ..., 8, with d = 2310 * 2^a and dF = 240 * 2^a, the rule
 /// stops before an a with d / 2 > b1, with more than maximum_ntt_primes
@@ -354,7 +418,9 @@ struct EcmScheduleRow {
 ///
 /// GMP-ECM reaches these B2 values with a fast stage 2 based on polynomial
 /// arithmetic, and so does the polynomial second stage here, which the
-/// automatic choice uses for every row from 25 digits on. The B2 values of
+/// automatic choice uses for every row from 30 digits on, and for the
+/// 25-digit row on numbers of up to 5 words (320 bits), by the minimum
+/// ranges in polynomial_stage_two_thresholds. The B2 values of
 /// the rows for 60 and 65 digits are above odd_prime_generator_limit, which
 /// only the polynomial second stage accepts. Measured on 2026-11-30 and
 /// 2026-12-01 on an Intel Xeon processor with BMI2, ADX, and AVX-512 IFMA,

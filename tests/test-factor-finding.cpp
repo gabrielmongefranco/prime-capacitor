@@ -1090,6 +1090,29 @@ void check_failed_inverses() {
 
 // ### Polynomial Second Stage ###
 
+/// The minimum ranges of the automatic choice, written again here from the
+/// table in the header: 10,000,000 up to 5 words, 15,000,000 up to 7,
+/// 30,000,000 up to 12, 40,000,000 up to 16, 50,000,000 up to 24, and
+/// 70,000,000 above.
+std::uint64_t reference_threshold(std::size_t words) {
+    if (words <= 5) {
+        return 10000000;
+    }
+    if (words <= 7) {
+        return 15000000;
+    }
+    if (words <= 12) {
+        return 30000000;
+    }
+    if (words <= 16) {
+        return 40000000;
+    }
+    if (words <= 24) {
+        return 50000000;
+    }
+    return 70000000;
+}
+
 /// The plan rule of the header, written again here from its description, so
 /// that the test compares the library with an independent copy. The memory
 /// constants are the ones the header states: 8 k + 40 bytes for each
@@ -1097,7 +1120,7 @@ void check_failed_inverses() {
 std::optional<detail::PolynomialStageTwoPlan> reference_plan(std::uint64_t b1, std::uint64_t b2, std::size_t words,
                                                              bool apply_threshold) {
     if (b2 <= b1 || b1 < 1155 || b2 > (std::uint64_t{1} << 50) ||
-        (apply_threshold && b2 - b1 < detail::polynomial_stage_two_threshold)) {
+        (apply_threshold && b2 - b1 < reference_threshold(words))) {
         return std::nullopt;
     }
     std::optional<detail::PolynomialStageTwoPlan> kept;
@@ -1208,18 +1231,39 @@ void check_polynomial_plan() {
     }
     CHECK(!detail::polynomial_stage_two_plan(1155, 1200, 138, false));
 
-    // With the threshold, every row whose B2 - B1 reaches it has a plan at 5,
-    // 16, and 128 words: the rows from 25 digits on, since the 25-digit row
-    // has B2 - B1 = 12,950,000 and the 20-digit row 1,889,000. Without the
-    // threshold, every row has one.
-    CHECK(detail::polynomial_stage_two_threshold > 1889000 && detail::polynomial_stage_two_threshold <= 12950000);
-    for (const std::size_t words : {std::size_t{5}, std::size_t{16}, std::size_t{128}}) {
+    // The minimum ranges of the automatic choice match the table in the
+    // header for every size, and never shrink as n grows.
+    for (std::size_t words = 0; words <= 300; ++words) {
+        CHECK_EQUAL_AT(words, detail::polynomial_stage_two_threshold(words), reference_threshold(words));
+    }
+    for (std::size_t row = 1; row < detail::polynomial_stage_two_thresholds.size(); ++row) {
+        CHECK_AT(row, detail::polynomial_stage_two_thresholds[row].maximum_words >
+                          detail::polynomial_stage_two_thresholds[row - 1].maximum_words);
+        CHECK_AT(row, detail::polynomial_stage_two_thresholds[row].minimum_range >
+                          detail::polynomial_stage_two_thresholds[row - 1].minimum_range);
+    }
+    CHECK_EQUAL(detail::polynomial_stage_two_thresholds.back().maximum_words, std::size_t{137});
+
+    // With the threshold, the rows from 30 digits on have a plan at every
+    // size up to 137 words, since the 30-digit row has B2 - B1 = 129,750,000.
+    // The 25-digit row, with B2 - B1 = 12,950,000, has one only up to 5
+    // words, so from 6 words on, which includes 1,024 bits, its curves use
+    // the standard continuation. The same holds for
+    // the p - 1 and p + 1 calls of the driver for 25 digits, with B1 of
+    // 500,000 and 250,000. The 20-digit row has none. Without the threshold,
+    // every row has one.
+    for (const std::size_t words : {std::size_t{1}, std::size_t{5}, std::size_t{6}, std::size_t{8}, std::size_t{16},
+                                    std::size_t{32}, std::size_t{128}, std::size_t{137}}) {
         for (const detail::EcmScheduleRow& row : detail::gmp_ecm_schedule) {
             const std::string label = std::to_string(row.factor_digits) + " digits, " + std::to_string(words) + " words";
+            const bool expected = row.factor_digits >= 30 || (row.factor_digits == 25 && words <= 5);
             CHECK_EQUAL_AT(label, detail::polynomial_stage_two_plan(row.b1, row.gmp_ecm_b2, words).has_value(),
-                           row.factor_digits >= 25);
+                           expected);
             CHECK_AT(label, detail::polynomial_stage_two_plan(row.b1, row.gmp_ecm_b2, words, false).has_value());
         }
+        const std::string label = std::to_string(words) + " words";
+        CHECK_EQUAL_AT(label, detail::polynomial_stage_two_plan(500000, 13000000, words).has_value(), words <= 5);
+        CHECK_EQUAL_AT(label, detail::polynomial_stage_two_plan(250000, 13000000, words).has_value(), words <= 5);
     }
 
     const std::uint64_t limit = detail::odd_prime_generator_limit;
@@ -1243,7 +1287,7 @@ void check_polynomial_plan() {
                         detail::polynomial_stage_two_plan(b1, b2, words, apply_threshold);
                     CHECK_EQUAL_AT(label, plan_text(plan), plan_text(reference_plan(b1, b2, words, apply_threshold)));
                     if (b1 < 1155 || b2 <= b1 || b2 > (std::uint64_t{1} << 50) ||
-                        (apply_threshold && b2 - b1 < detail::polynomial_stage_two_threshold)) {
+                        (apply_threshold && b2 - b1 < reference_threshold(words))) {
                         CHECK_AT(label, !plan);
                     }
                     if (!plan) {
@@ -1362,6 +1406,11 @@ void check_polynomial_argument_rules() {
     CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, 1155, detail::maximum_polynomial_stage_two_bound, 0, 6); }),
                 none);
     CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, 1154, limit, 0, 6); }), invalid);
+    // From the limit of the sieve on, the automatic choice takes the
+    // polynomial second stage even when B2 - B1 is below the threshold.
+    CHECK(limit + 1000 - (limit - 1) < detail::polynomial_stage_two_threshold(n.size()));
+    CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, limit - 1, limit + 1000, 0, 6); }), none);
+    CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, limit - 1, limit, 0, 6); }), none);
     // The polynomial second stage needs B1 of at least 1,155.
     CHECK_EQUAL(exception_thrown_by(
                     [&] { detail::ecm(n, 1154, 100000, 0, 6, detail::StageTwoKind::polynomial); }),
