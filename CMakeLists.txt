@@ -132,6 +132,7 @@ add_library(prime-capacitor
     src/ifma-arithmetic.cpp
     src/key-audit.cpp
     src/modular.cpp
+    src/polynomial-arithmetic.cpp
     src/power-forms.cpp
     src/primality-tests.cpp
     src/prime-count.cpp

@@ -140,6 +140,7 @@ prime_capacitor_add_test(test-big-arithmetic test-big-arithmetic.cpp HAS_LONG_TI
 prime_capacitor_add_test(test-big-factor test-big-factor.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-big-number-theory test-big-number-theory.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-factor-finding test-factor-finding.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-polynomial-arithmetic test-polynomial-arithmetic.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-big-modular test-big-modular.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-structured-numbers test-structured-numbers.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-valuations test-valuations.cpp HAS_LONG_TIER)
