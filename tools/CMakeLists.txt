@@ -121,8 +121,6 @@ if(CMAKE_TESTING_ENABLED)
         FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
         TIMEOUT 60
         LABELS "certificate")
-    # The checker in this build is a placeholder, so these runs are disabled.
-    set_tests_properties(prime-capacitor-check-certificate-example prime-capacitor-check-certificate-forged prime-capacitor-check-certificate-number PROPERTIES DISABLED TRUE)
 endif()
 
 ### Smoke Test ###
