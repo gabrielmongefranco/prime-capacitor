@@ -961,11 +961,24 @@ void check_comment_edits(const std::string& name, const std::string& text, const
                     with_inserted_line(text, first_step.header_line + 1, "# Inside a step."), counts);
 }
 
+/// The certificates that the tampering checks change: every committed test
+/// certificate, and in the long tier also the prover's certificates of 256
+/// and 512 bits. The 1,024-bit one has about 2,900 single edits, which would
+/// take several minutes, so it is only checked whole, by test-primality-proof.
+std::vector<std::string> tampered_certificate_names() {
+    std::vector<std::string> names = valid_certificate_names();
+    if (test_support::long_tier()) {
+        names.push_back("prover-256.txt");
+        names.push_back("prover-512.txt");
+    }
+    return names;
+}
+
 void check_tampering() {
     test_support::RandomGenerator random(tamper_seed);
     TamperCounts counts;
     std::uint64_t root_count = 0;
-    for (const std::string& name : valid_certificate_names()) {
+    for (const std::string& name : tampered_certificate_names()) {
         const std::string text = read_certificate(name);
         if (text.empty()) {
             continue;
