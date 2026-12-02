@@ -12,7 +12,8 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 This page shows how to build the library and call it from C++ and from C. It
-covers the three operations, strict mode, large numbers, the use of several
+covers the three operations, strict mode, large numbers, the primality proofs
+for large numbers with their certificates, the use of several
 threads for large numbers, prime counts, the factoring of 64-bit numbers,
 arithmetic on large numbers, the factoring of large numbers, combinatorial
 numbers, prime exponents of factorials and binomials, numbers of the form
@@ -155,7 +156,8 @@ int main() {
 Every answer is exact. These operations never return "probably prime". The
 factoring of large numbers labels a part it could not prove either way as
 unknown, as the section on
-[factoring large numbers](#full-factoring-with-statuses) explains.
+[factoring large numbers](#full-factoring-with-statuses) explains, and so do
+the [primality proofs](#primality-proofs-and-certificates).
 
 ### Strict mode
 
@@ -175,6 +177,54 @@ auto next = prime_capacitor::next_prime(1000000000000u, Mode::strict);
 Two more functions run one test directly and never use a prime table:
 `is_prime_fixed_base(n)` and `is_prime_bounded_base(n)`. They exist for testing
 and for comparing the two tests.
+
+#### Strict mode for large numbers
+
+For a `BigInteger` of 2^64 and above, strict mode uses only proofs that do not
+depend on the generalized Riemann hypothesis:
+
+1. Trial division by the primes below 1,024, the Lucas-Lehmer test for
+   Mersenne numbers and Proth's theorem for Proth numbers, at any size.
+2. The strong test to base 2, which proves most composite numbers composite.
+3. APR-CL for numbers of up to 4,096 bits.
+4. ECPP for numbers of up to 16,384 bits, with its certificate checked.
+
+When none of these decides a number, strict mode throws
+`prime_capacitor::ProofNotFoundError`, and the message names the methods it
+tried. It never falls back to the bounded-base test. The searches throw it
+too, because skipping a candidate could skip the true answer.
+
+```cpp
+try {
+    bool answer = prime_capacitor::is_prime(value, Mode::strict, prime_capacitor::all_processors);
+} catch (const prime_capacitor::ProofNotFoundError& error) {
+    // No proof decided the number. Standard mode still gives an exact answer.
+    bool answer = prime_capacitor::is_prime(value, Mode::standard);
+}
+```
+
+What this costs, measured on one core of the 4-core cloud computer with the
+AVX-512 IFMA instructions:
+
+- **Up to 4,096 bits** APR-CL decided every number tested. A prime took 0.42
+  seconds at 768 bits, 1.3 seconds at 1,024 bits, 17 seconds at 2,048 bits,
+  102 seconds at 3,072 bits, and 337 seconds at 4,096 bits. A composite
+  number usually fails the strong test to base 2 at once.
+- **From 4,097 to 16,384 bits** only ECPP can prove a prime, and with its
+  current table of class polynomials it usually answers unknown above about
+  3,000 bits. Strict mode then throws after the time of that attempt: 3.9
+  seconds for a 4,096-bit number, 87 seconds for an 8,192-bit number, and 240
+  seconds for a 16,384-bit number in the tests of ECPP.
+- **Above 16,384 bits** strict mode throws right after the strong test to
+  base 2, which took 0.7 seconds at 16,410 bits.
+- **Mersenne and Proth numbers** are decided at every size, as in standard
+  mode.
+
+Use strict mode when an answer must not depend on the generalized Riemann
+hypothesis, and be ready to catch `ProofNotFoundError` above 4,096 bits. Below
+2^64 strict mode works as before: it uses the bounded-base test, whose proof
+uses the hypothesis, as the [architecture page](architecture.md#decisions-for-the-proofs)
+explains.
 
 ### Large numbers
 
@@ -210,9 +260,12 @@ std::optional<BigInteger> previous = prime_capacitor::previous_prime(value);
 - Numbers below 2^64 give the same answers as the 64-bit functions, and strict
   mode works the same way for them.
 - "Is prime" checks numbers of 2^64 and above for two special forms first, as
-  the next section describes. Every other number of 2^64 and above uses the
+  the next section describes. In standard mode, every other number of 768 to
+  4,096 bits uses APR-CL, which is faster there, and every other size uses the
   bounded-base test, because the fixed-base test is proven only below 2^64.
-  Standard and strict mode give the same result there.
+  Strict mode uses only proofs, as
+  [strict mode for large numbers](#strict-mode-for-large-numbers) describes.
+  Both modes give the same answer whenever strict mode gives one.
 
 #### Mersenne and Proth numbers
 
@@ -233,7 +286,7 @@ bool answer = prime_capacitor::is_prime(m44497);  // true, in about 4.7 seconds
 ```
 
 - The tests check the form of the number themselves. A number of any other form
-  goes to the bounded-base test, so the answer is always exact.
+  goes to the next test, so the answer is always exact.
 - None of these proofs depends on an unproven hypothesis.
 - The Proth test looks for its base among the primes up to the base limit of
   the bounded-base test, and below 2^32. A perfect square is rejected before
@@ -241,9 +294,10 @@ bool answer = prime_capacitor::is_prime(m44497);  // true, in about 4.7 seconds
   Riemann hypothesis means that the search finds a base, or a prime factor,
   whenever the base limit is below 2^32, which holds up to 94,548 bits. Above
   that size the 2^32 cap could end the search without a base, and the number
-  then goes to the bounded-base test, so the answer is still exact.
-- The next prime and previous prime searches and `is_prime_bounded_base` use
-  the bounded-base test only, in C++ and in C.
+  then goes to the next test, so the answer is still exact.
+- The next prime and previous prime searches in standard mode and
+  `is_prime_bounded_base` do not use these tests, in C++ and in C. The strict
+  searches use them.
 - The special-form tests run on the calling thread, whatever thread count you
   pass.
 
@@ -265,35 +319,124 @@ processor and GCC 13.3, measured on 2026-11-29:
 
 A composite number is usually rejected after one test, in well under a
 millisecond. A prime takes much longer, because every prime base up to
-`ln(n)^2` must be tried. The next and previous prime cost about the same as
-one prime, because the search ends with one. These times come from one core of a shared
-cloud computer with an Intel Xeon processor and GCC 13.3, measured on 2026-11-29.
-That processor has the AVX-512 IFMA instructions, which the library uses when
-they are present. Without them, primes of 128 bits and more take 5 to 6.4
-times as long, as the [benchmarks page](benchmarks.md#effect-of-ifma) shows.
+`ln(n)^2` must be tried, or APR-CL must run. The next and previous prime cost
+about the same as one prime, because the search ends with one. These times come from one core of a shared
+cloud computer with an Intel Xeon processor and GCC 13.3. That processor has
+the AVX-512 IFMA instructions, which the bounded-base test uses when they are
+present. Without them, the bounded-base test takes 5 to 6.4 times as long for
+primes of 128 bits and more, as the
+[benchmarks page](benchmarks.md#effect-of-ifma) shows. APR-CL takes the same
+time with and without them.
 
-| Size of the number | Is prime, prime input | Is prime, composite input | Next prime |
-|---|---|---|---|
-| 128 bits | 0.53 ms | under 0.1 ms | 0.57 ms |
-| 256 bits | 5.8 ms | under 0.1 ms | 5.8 ms |
-| 384 bits | 35 ms | under 0.1 ms | 31 ms |
-| 512 bits | 98 ms | under 0.1 ms | 100 ms |
-| 768 bits | 0.58 s | under 0.1 ms | 0.49 s |
-| 1,024 bits | 2.0 s | under 0.1 ms | 1.8 s |
-| 2,048 bits | 44 s | 0.19 ms | 42 s |
+| Size of the number | Test in standard mode | Is prime, prime input | Is prime, composite input | Next prime |
+|---|---|---|---|---|
+| 128 bits | Bounded-base | 0.53 ms | under 0.1 ms | 0.57 ms |
+| 256 bits | Bounded-base | 5.8 ms | under 0.1 ms | 5.8 ms |
+| 384 bits | Bounded-base | 35 ms | under 0.1 ms | 31 ms |
+| 512 bits | Bounded-base | 98 ms | under 0.1 ms | 100 ms |
+| 768 bits | APR-CL | 0.42 s | under 0.1 ms | not timed |
+| 1,024 bits | APR-CL | 1.3 s | under 0.1 ms | not timed |
+| 2,048 bits | APR-CL | 17 s | 0.19 ms | not timed |
+| 4,096 bits | APR-CL | 337 s | not timed | not timed |
 
-Doubling the size of a prime makes it take 11 to 22 times as long, and the
-factor grows with the size. A 4,096-bit prime was not measured. By the same
-growth it would take about a quarter of an hour on one core, and more than an
-hour without IFMA. The bounded-base test stays exact
-at every size up to 131,072 bits, because it makes its list of bases in chunks
-with 64-bit values. Above about 4,096 bits a prime takes from many minutes to
-many hours, so the
-tests for Mersenne and Proth numbers are the practical way to prove a prime
-that large. Even a composite number can take minutes near 131,072 bits:
+The rows up to 512 bits were measured on 2026-11-29, and the rows from 768
+bits, which use APR-CL, on 2026-12-02. A search costs about one proof plus one
+strong test to base 2 for each candidate that survives the sieve. Doubling the
+size of a prime makes APR-CL take about 10 to 13 times as long. Above 4,096
+bits standard mode uses the bounded-base test again, which stays exact at
+every size up to 131,072 bits, because it makes its list of bases in chunks
+with 64-bit values. A prime that large takes from many minutes to many hours,
+so the tests for Mersenne and Proth numbers are the practical way to prove a
+prime of more than 4,096 bits. Even a composite number can take minutes near 131,072 bits:
 2^131071 + 3, which has no prime factor below 1,000, took 5.9 minutes to reject
 on one core. That is the reason for the default maximum. If your program reads
 numbers from untrusted users, keep the maximum as small as your purpose allows.
+
+### Primality proofs and certificates
+
+The two proofs that strict mode uses are also public, in
+`prime-capacitor/primality-proof.hpp`, which `prime-capacitor.hpp` includes.
+Each returns `ProofResult::prime`, `ProofResult::composite`, or
+`ProofResult::unknown`. Unknown means that the method could not finish within
+its built-in limits, so you can try the other method. It says nothing about
+whether the number is prime.
+
+```cpp
+using prime_capacitor::BigInteger;
+using prime_capacitor::ProofResult;
+
+BigInteger n = *prime_capacitor::previous_prime(BigInteger::power_of_two(512));
+
+// APR-CL, up to 4,096 bits, on 4 threads.
+ProofResult answer = prime_capacitor::prove_prime_apr_cl(n, 4);
+
+// ECPP, up to 16,384 bits, with a certificate.
+prime_capacitor::EcppOptions options;
+options.thread_count = prime_capacitor::all_processors;
+prime_capacitor::EcppProof proof = prime_capacitor::prove_prime_ecpp(n, options);
+if (proof.result == ProofResult::prime) {
+    // proof.certificate holds the text of the certificate, which has already
+    // passed the checker. Save it, or check it again later:
+    prime_capacitor::CertificateCheck check =
+        prime_capacitor::check_primality_certificate(proof.certificate, n);
+    if (!check.valid) {
+        std::cout << "Line " << check.line << ": "
+                  << prime_capacitor::certificate_problem_message(check.problem) << "\n";
+    }
+}
+```
+
+- `prove_prime_apr_cl(n)` and `prove_prime_apr_cl(n, thread_count)` accept
+  numbers of up to 4,096 bits (`maximum_apr_cl_bits`). The answer is the same
+  for every thread count. It returns unknown only when a search inside the
+  test runs out of candidates, which no natural input has done in the tests.
+- `prove_prime_ecpp(n)` and `prove_prime_ecpp(n, options)` accept numbers of
+  up to 16,384 bits (`maximum_certificate_bits`). `EcppOptions::seed`
+  chooses the curve points; the same number, seed and library version give
+  the same certificate for every thread count. With the current table of class
+  polynomials ECPP proved 10 of 10 random primes at 1,024 bits, 9 of 10 at
+  1,536 bits and 7 of 10 at 2,048 bits, and usually answers unknown above
+  about 3,000 bits.
+- A composite answer of ECPP comes with a factor or a failed strong test,
+  both checked again before the function returns. A prime answer comes with
+  a certificate that the checker accepted.
+- `check_primality_certificate(text, n)` checks that the text proves n prime.
+  `check_primality_certificate(text)` checks the text without a number and
+  puts the proven number in `CertificateCheck::n`; use it only when you do
+  not know n beforehand, so that a valid certificate for another number is
+  not taken for one for yours. The text is untrusted input: the checker
+  never throws because of it, never copies its bytes into a message, and
+  refuses any certificate that would take more than its work limit. The
+  [certificate format page](certificate-format.md) defines the format and
+  the measured time of the largest certificate that the limit allows.
+- `certificate_problem_name(problem)` gives a name such as
+  `point_not_on_curve`, and `certificate_problem_message(problem)` a sentence.
+
+To check a certificate file from the command line, use
+`prime-capacitor-check-certificate`, as the
+[how-to page](how-to/check-a-certificate.md) shows.
+
+These times are the means of four primes of each size on one core of the
+4-core cloud computer with the AVX-512 IFMA instructions, measured on
+2026-12-02. The [benchmarks page](benchmarks.md#primality-proofs) has every
+row, the times on four threads, and the times without IFMA.
+
+| Size | APR-CL | ECPP | ECPP proved | Certificate check | Bounded-base test, for comparison |
+|---|---:|---:|---:|---:|---:|
+| 256 bits | 8.3 ms | 37 ms | 4 of 4 | 13 ms | 5.7 ms |
+| 512 bits | 0.12 s | 0.19 s | 4 of 4 | 0.07 s | 0.089 s |
+| 768 bits | 0.42 s | 0.62 s | 4 of 4 | 0.19 s | 0.50 s |
+| 1,024 bits | 1.3 s | 1.7 s | 4 of 4 | 0.47 s | 1.7 s |
+| 1,536 bits | 5.1 s | 5.6 s | 3 of 4 | 1.4 s | 10.7 s |
+| 2,048 bits | 17 s | 19 s | 4 of 4 | 3.6 s | 40 s |
+| 3,072 bits | 102 s | not timed | | | not timed |
+| 4,096 bits | 337 s | not timed | | | not timed |
+
+The ECPP column counts only the primes that ECPP proved. Without the IFMA
+instructions the bounded-base test took 9.6 seconds at 1,024 bits and 216
+seconds at 2,048 bits, while APR-CL and ECPP took the same time as above. The
+rows for 3,072 and 4,096 bits were timed once each, on 2^3072 - 47 and
+2^4096 - 2549; the 4,096-bit proof used at most 31 MB of memory.
 
 ### Prime counts and the n-th prime
 
@@ -1193,6 +1336,52 @@ char next[PC_DECIMAL_BUFFER_SIZE];
 status = pc_next_prime_decimal(digits, strlen(digits), 256, next, sizeof(next));
 ```
 
+Strict mode for large numbers has its own three functions, which take a
+thread count like the `_threads` functions. They return `PC_NO_PROOF` when no
+proof that strict mode allows decides the number, and then change no output.
+The functions without `_strict` never return `PC_NO_PROOF`.
+
+```c
+status = pc_is_prime_strict_decimal(digits, strlen(digits), 4096, PC_ALL_PROCESSORS, &prime);
+if (status == PC_NO_PROOF) {
+    /* No proof decided the number. Standard mode still gives an exact answer. */
+    status = pc_is_prime_decimal(digits, strlen(digits), 4096, &prime);
+}
+```
+
+The proofs and the checker are in C too. `pc_prove_prime_ecpp_decimal` calls
+your function once with the certificate when the answer is
+`PC_PROOF_PRIME`; the text stays valid only during that call.
+
+```c
+static void save_certificate(const char *text, size_t text_length, void *user_data) {
+    fwrite(text, 1, text_length, (FILE *)user_data);
+}
+
+pc_proof_result result = PC_PROOF_UNKNOWN;
+FILE *file = fopen("certificate.txt", "wb");
+if (file != NULL) {
+    status = pc_prove_prime_ecpp_decimal(digits, strlen(digits), 4096, PC_ALL_PROCESSORS, 1, save_certificate,
+                                         file, &result);
+    fclose(file);
+}
+
+/* certificate_text and certificate_length hold a certificate that your program read. */
+bool valid = false;
+pc_certificate_problem problem = PC_CERTIFICATE_VALID;
+uint64_t line = 0;
+status = pc_check_certificate(certificate_text, certificate_length, digits, strlen(digits), 4096, &valid, &problem,
+                              &line);
+if (status == PC_OK && !valid) {
+    printf("Line %" PRIu64 ": %s\n", line, pc_certificate_problem_message(problem));
+}
+```
+
+`pc_check_certificate` returns `PC_OK` whenever the check ran, whatever the
+verdict, and stores the verdict in `valid`, `problem` and `line`. A
+certificate larger than `PC_CERTIFICATE_MAX_BYTES` (32 MiB) is a verdict too:
+`valid` is false and `problem` is `PC_CERTIFICATE_TOO_LARGE`.
+
 To factor a large number from C, call `pc_factor_decimal`. It factors the
 number as the C++ `factor` does, then calls your function once for each part,
 in ascending order, with the digits, the exponent, and the status. Fill a
@@ -1257,6 +1446,9 @@ thread library for you.
 | `pc_table_is_prime_u64`, `pc_table_next_prime_u64`, `pc_table_prev_prime_u64` | The three operations with a larger table |
 | `pc_is_prime_decimal`, `pc_next_prime_decimal`, `pc_prev_prime_decimal` | The three operations for large numbers given as decimal text |
 | `pc_is_prime_decimal_threads`, `pc_next_prime_decimal_threads`, `pc_prev_prime_decimal_threads` | The same three operations with a thread count before the output argument |
+| `pc_is_prime_strict_decimal`, `pc_next_prime_strict_decimal`, `pc_prev_prime_strict_decimal` | The three operations for large numbers in strict mode, with a thread count. They can return `PC_NO_PROOF`. |
+| `pc_prove_prime_apr_cl_decimal`, `pc_prove_prime_ecpp_decimal` | The APR-CL and ECPP proofs, with results in a `pc_proof_result` |
+| `pc_check_certificate`, `pc_certificate_problem_name`, `pc_certificate_problem_message` | The certificate checker and the name and sentence of each problem |
 | `pc_threads_supported` | Whether the library was built with thread support |
 | `pc_count_primes_u64`, `pc_count_primes_between_u64`, `pc_nth_prime_u64` | Prime counts and the n-th prime |
 | `pc_factor_u64`, `pc_factor_range_u64`, `pc_prime_power_u64` | Factoring, with results in `pc_prime_factor` entries |
@@ -1281,10 +1473,15 @@ thread library for you.
 | `PC_INVALID_NUMBER` | The text is not a decimal integer. | Pass only the digits 0 to 9, with no sign, spaces, or separators. |
 | `PC_NUMBER_TOO_LARGE` | The number has more bits than the maximum you passed, or the next prime has more than 131,072 bits. | Use a smaller number, or a larger maximum if your program allows it. |
 | `PC_BUFFER_TOO_SMALL` | The result does not fit in your buffer. | Pass a buffer of `PC_DECIMAL_BUFFER_SIZE` characters. |
+| `PC_NO_PROOF` | Only from the three strict decimal functions: no proof that strict mode allows decided the number. | Use the function without `_strict` for an exact answer from standard mode, or accept that this number has no strict answer. |
 
 A result variable is changed only when the status is `PC_OK`.
 
-In C++, `prime_capacitor::InternalError` is the exception that maps to
+In C++, `prime_capacitor::ProofNotFoundError` maps to `PC_NO_PROOF`. Strict
+mode throws it for a `BigInteger` of 2^64 and above when neither APR-CL nor
+ECPP decides the number; the section on
+[strict mode for large numbers](#strict-mode-for-large-numbers) says when
+that happens. `prime_capacitor::InternalError` is the exception that maps to
 `PC_INTERNAL_ERROR`. The library throws it when it finds a defect in itself,
 such as a search that passes the largest gap between 64-bit primes without
 finding a prime. On a processor with AVX-512 IFMA, the test of a large number
@@ -1329,21 +1526,25 @@ pc_status status = pc_is_prime_decimal_threads(digits, strlen(digits), 1024, 4, 
 - The largest count is 64 (`maximum_thread_count`, `PC_MAX_THREAD_COUNT`). A
   larger count throws `std::invalid_argument` in C++ and returns
   `PC_INVALID_ARGUMENT` in C.
-- Base 2 and the first group of bases always run on the calling thread. The
-  group holds the next 4 bases, or 8 on a processor with AVX-512 IFMA. Nearly
-  every composite number fails one of them, so it never starts a thread.
-  Numbers below 2^64 always run on the calling thread.
+- In the bounded-base test, base 2 and the first group of bases always run on
+  the calling thread. The group holds the next 4 bases, or 8 on a processor
+  with AVX-512 IFMA. Nearly every composite number fails one of them, so it
+  never starts a thread. Numbers below 2^64 always run on the calling thread.
+- APR-CL shares its pairs of primes among the threads, and ECPP shares the
+  steps of its certificate. Both give the same answer, and ECPP the same
+  certificate, for every thread count.
 - The call starts its threads and stops them before it returns. If the system
   cannot start a thread, the call uses the threads it has.
 - A library built with `-DPRIME_CAPACITOR_ENABLE_THREADS=OFF` runs every count
   on the calling thread. `pc_threads_supported()` returns `false` then.
 
 On a shared cloud computer with 4 cores and the AVX-512 IFMA instructions,
-measured on 2026-11-29, a 512-bit prime took 0.10 seconds with 1 thread and
-0.028 seconds with 4 threads. A 1,024-bit prime took 2.0 seconds with 1 thread
-and 0.54 seconds with 4 threads. A 2,048-bit prime took 44 seconds with 1
-thread and 11 seconds with 4 threads. The [benchmarks page](benchmarks.md) has
-the full table, and the times without IFMA.
+measured on 2026-12-02, a 512-bit prime took 0.092 seconds with 1 thread and
+0.029 seconds with 4 threads, with the bounded-base test. A 1,024-bit prime
+took 1.34 seconds with 1 thread and 0.38 seconds with 4 threads, and a
+2,048-bit prime 17 seconds and 4.5 seconds, with APR-CL. The
+[benchmarks page](benchmarks.md) has the full table, and the times without
+IFMA.
 
 ### Limits
 
@@ -1354,6 +1555,10 @@ the full table, and the times without IFMA.
 - The prime exponents and the functions for b^n + c take unsigned 64-bit
   inputs, and n in b^n + c can be any 64-bit value. The key audit accepts
   moduli of up to 16,384 bits.
+- APR-CL accepts up to 4,096 bits and ECPP up to 16,384 bits. A certificate
+  may have at most 32 MiB, lines of at most 5,000 bytes, numbers of at most
+  4,933 digits, and at most 2^28 units of work, as the
+  [certificate format page](certificate-format.md#work-and-time) defines.
 - The code does not run in constant time. Do not use it on numbers that must
   stay secret, such as cryptographic keys. This includes the factoring
   functions, the helpers modulo a prime, and the key audit, which must be given
@@ -1363,7 +1568,8 @@ the full table, and the times without IFMA.
 ### Conclusion
 
 You can now build the library, call the three operations from C++ or C,
-choose between standard and strict mode, do arithmetic on and factor large
+choose between standard and strict mode, prove large numbers prime with APR-CL
+or ECPP and check their certificates, do arithmetic on and factor large
 numbers, recognize combinatorial numbers, find prime exponents without building
 a number, and audit public RSA moduli. To audit keys from the command line, read
 the [how-to page on auditing RSA keys](how-to/audit-rsa-keys.md). To learn how the answers are computed
@@ -1374,6 +1580,8 @@ the library, read the [verification and benchmarks page](verification.md).
 ### Additional resources
 
 - [Architecture](architecture.md)
+- [Primality certificate format](certificate-format.md)
+- [Checking a primality certificate](how-to/check-a-certificate.md)
 - [Verification and benchmarks](verification.md)
 - [Auditing RSA public keys](how-to/audit-rsa-keys.md)
 - [Research on factoring](research-factoring.md)

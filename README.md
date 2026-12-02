@@ -97,7 +97,9 @@ every size in the chart, and a 64-bit number takes about a microsecond. See the
   [verification and benchmarks](./docs/verification.md),
   the [roadmap](./docs/roadmap.md), the [plan for the exact library](./docs/exact-library-plan.md),
   the [implementation plan](./docs/implementation-plan.md), [research on factoring](./docs/research-factoring.md),
-  and [auditing RSA public keys](./docs/how-to/audit-rsa-keys.md).
+  [auditing RSA public keys](./docs/how-to/audit-rsa-keys.md), the
+  [primality certificate format](./docs/certificate-format.md), and
+  [checking a primality certificate](./docs/how-to/check-a-certificate.md).
 
 
 

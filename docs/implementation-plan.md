@@ -20,9 +20,9 @@ exact proofs that the earlier plan left unfinished. The work comes from issues
 maintainers and contributors who want to know what is built, what comes next, and
 why some ideas from those issues were left out.
 
-> **Status:** phases 1, 2, and 3a are done. Phase 3b is built and in review.
-> Phase 4 is planned. The [status table](#status) at the end of the plan is
-> updated with each phase.
+> **Status:** phases 1, 2, 3a, and 3b are done. Phase 4 is built and in
+> review. The [status table](#status) at the end of the plan is updated with
+> each phase.
 
 ### Background
 
@@ -325,7 +325,7 @@ describes the modules in more detail.
   `test-key-audit`. The CTest run `prime-capacitor-audit-keys-example` checks
   that the tool finds the 4 weak moduli of `tools/audit-keys-example.txt`.
 
-#### Phase 3b: built and in review
+#### Phase 3b: done, merged in pull request 18
 
 Phase 3b removes the known limits that phase 2 left. No public function was
 added and no signature changed.
@@ -490,7 +490,7 @@ added and no signature changed.
 ### Phase 4: exact proofs carried over from the earlier plan
 
 These items were open in the [roadmap](roadmap.md) and in milestone 6 of the
-[plan for the exact library](exact-library-plan.md).
+[plan for the exact library](exact-library-plan.md). The plan said:
 
 - **APR-CL in strict mode.** The Adleman-Pomerance-Rumely test, as improved by
   Cohen and Lenstra, proves primality without GRH.
@@ -505,6 +505,156 @@ These items were open in the [roadmap](roadmap.md) and in milestone 6 of the
 **Done when** both tests agree with the bounded-base test, the large test vectors,
 and the known Mersenne and Proth primes, and the checker rejects certificates that
 were changed.
+
+#### Phase 4: built and in review
+
+- [x] **APR-CL.** `prove_prime_apr_cl` proves numbers of up to 4,096 bits
+  prime or composite with the Jacobi sum test of Cohen and Lenstra. It answers
+  unknown only when its search for an extra prime runs out.
+- [x] **ECPP with certificates.** `prove_prime_ecpp` proves numbers of up to
+  16,384 bits prime by the method of Atkin and Morain and returns a
+  certificate in the project's own [format](certificate-format.md). It
+  returns prime only after the independent checker has accepted that
+  certificate.
+- [x] **The checker.** `check_primality_certificate` and the tool
+  `prime-capacitor-check-certificate` check certificates of version 1. The
+  checker shares no code with the prover, and a CTest test enforces that.
+- [x] **Strict mode for large numbers.** For a `BigInteger` of 2^64 and above,
+  strict mode uses the tests for special forms, APR-CL and ECPP, and throws
+  `ProofNotFoundError` when none decides. It never uses the bounded-base test
+  there. C has three strict decimal functions that return `PC_NO_PROOF`.
+- [x] **The benchmark has run.** The
+  [benchmarks page](benchmarks.md#primality-proofs) has the measured times of
+  the bounded-base test, APR-CL, ECPP and the certificate check at 256 to
+  2,048 bits, with and without IFMA, on one thread and on four.
+
+#### Design
+
+- **Strict routing.** `detail::is_prime_strict` in `src/big-primality.cpp`
+  runs trial division, the special forms, the strong test to base 2, APR-CL up
+  to 4,096 bits and ECPP up to 16,384 bits, in that order, and throws
+  `ProofNotFoundError` with a message that names the methods it tried. The
+  strict searches sieve as before and send every survivor through the same
+  steps. A set of test settings, `StrictRoutingHooks`, can force either proof
+  to answer unknown and counts the calls, so the tests reach
+  `ProofNotFoundError` without minutes of work.
+- **APR-CL** uses a fixed list of 26 values of t from 60 to 21,621,600. It
+  shrinks s for each number by the cost per bit of each prime q, multiplies
+  in the rings of roots of unity with lazy reduction in a Montgomery context
+  with one spare word, follows the 1984 paper of Cohen and Lenstra for
+  condition L_p, p = 2 included, and runs the pairs on threads. It checks the
+  norm of every Jacobi sum and computes every composite answer of a pair a
+  second way.
+- **ECPP** takes its discriminants from a table of 1,225 class polynomials
+  with class number at most 16, generated offline by
+  `tools/generate-class-polynomials.py`. Its down-run backtracks when a
+  number cannot continue, and its up-run finds the curves and points on
+  threads. Every step is checked with exact affine arithmetic before it is
+  kept.
+- **Certificates** use the project's own text format, version 1, defined on
+  the [certificate format page](certificate-format.md). It stores every value,
+  has one fixed grammar, and defines the order of the checks, so two checkers
+  report the same problem on the same line.
+- **The checker** treats a certificate as untrusted input. It enforces the
+  size, line, digit and work limits before it converts a number, never echoes
+  input bytes, and maps every arithmetic error to a failed check. It may
+  include only public headers.
+- **Tests.** `test-apr-cl`, `test-ecpp`, `test-primality-certificate` and
+  `test-primality-proof` are new, with quick and long tiers. The fuzz target
+  `prime-capacitor-fuzz-certificate` and its standalone program feed changed
+  certificates to the checker. The new file `data/test-vectors-proofs.csv`
+  holds large primes with Pocklington certificates and composite numbers
+  that pass base 2, and the long tier checks every row in C++.
+
+#### Changes from the plan
+
+- **Standard mode uses APR-CL from 768 to 4,096 bits.** The plan kept the
+  bounded-base test in standard mode unless the benchmark showed APR-CL
+  faster at a size with and without IFMA. It was: at 768 bits APR-CL took
+  0.42 seconds against 0.50 seconds for the bounded-base test with IFMA and
+  2.85 seconds without it. At 512 bits it was slower with IFMA, so the
+  bounded-base test stays below 768 bits. When APR-CL answers unknown,
+  standard mode falls back to the bounded-base test.
+- **No IFMA kernels for APR-CL.** The plan allowed them only if scalar APR-CL
+  did not beat the bounded-base test with IFMA at 1,024 bits. It did, with
+  1.33 seconds against 1.77.
+- **The 30 to 70 times of issue #11 do not hold.** At 1,024 to 2,048 bits,
+  APR-CL was 1.3 to 2.4 times as fast as the bounded-base test with IFMA, and
+  ECPP 1.0 to 2.1 times. Without IFMA, APR-CL was 7.3 to 12.9 times as fast.
+  Issue #11 had estimated the bounded-base test at 33 seconds for 1,024 bits
+  and 790 seconds for 2,048 bits, about 20 times the measured times.
+- **ECPP stops at about 3,000 bits.** With the table of class number up to 16,
+  ECPP proved 10 of 10 random primes at 1,024 bits, 9 of 10 at 1,536 bits and
+  7 of 10 at 2,048 bits, and usually answers unknown above about 3,000 bits.
+  Strict mode therefore throws `ProofNotFoundError` for most numbers between
+  4,097 and 16,384 bits that have no special form.
+- **The proof test vectors** include composite numbers of 256, 512 and 768
+  bits as well as the planned ones of 1,024 to 2,048 bits, so that the
+  benchmark takes its composite inputs of every size from the file.
+- **The research notes on PARI/GP** are a section of the
+  [research page](research-factoring.md#primality-proofs-in-other-libraries)
+  instead of a page of their own.
+
+#### Decisions for phase 4
+
+The project owner answered four questions on 2026-12-01:
+
+1. **Strict mode for numbers of 2^64 and above.** Answer: run APR-CL up to
+   4,096 bits, then ECPP up to 16,384 bits, then throw `ProofNotFoundError`;
+   never fall back to the bounded-base test; give C callers strict decimal
+   functions that can return `PC_NO_PROOF`.
+2. **Certificate format.** Answer: the project's own versioned text format,
+   version 1, with no PARI/GP or Primo output.
+3. **A Python checker.** Answer: none. Only the C++ checker and its tool.
+   Offline Python generators that use only the standard library stay allowed,
+   and C++ tests check their output.
+4. **IFMA for APR-CL.** Answer: build scalar APR-CL first and measure; add
+   IFMA kernels only if it does not beat the bounded-base test with IFMA at
+   1,024 bits. It did, so there are none.
+
+Where the owner did not decide, these defaults were taken, each for the
+reason given:
+
+- Strict mode below 2^64 is unchanged, because the 64-bit functions cannot
+  fail and cannot run APR-CL.
+- Standard mode uses APR-CL only where it was faster with and without IFMA,
+  which is 768 to 4,096 bits.
+- The class polynomial table stops at class number 16, is computed offline,
+  and is checked by tests; the proof does not depend on it.
+- The certificate checker has a work limit of 2^28 units, so that a valid
+  certificate cannot keep it busy for hours; the measured worst case is about
+  17 minutes on the computer used for the measurements, below the 30 minutes that the design allowed. `FactorOptions::maximum_proof_bits` stays 1,024.
+- The checker ships as the separate tool `prime-capacitor-check-certificate`.
+- Nobody contacts the PARI/GP developers; the findings are recorded on the
+  research page.
+- "Rejects changed certificates" means every change to what a certificate
+  proves and to every value that is not interchangeable. Replacing y by
+  n - y, x by another root, or a Pocklington base by another valid base still
+  gives a correct proof, and the tests expect the checker to accept it.
+- The version stays 0.4.0.
+
+#### Done when
+
+- [x] APR-CL and ECPP agree with the bounded-base test on random primes and
+  composite numbers from 65 to 1,024 bits, on the large test vectors, and on
+  the proof test vectors up to 1,024 bits, in `test-apr-cl`, `test-ecpp` and
+  `test-primality-proof`. Every row of `data/test-vectors-proofs.csv`, up to
+  2,048 bits, is checked in C++ in the long tier.
+- [x] Both proofs agree with the known Mersenne and Proth primes, called
+  directly without the tests for special forms, in `test-apr-cl` and
+  `test-ecpp`. ECPP may answer unknown above the size it reaches, and never
+  gives a wrong answer.
+- [x] The checker rejects changed certificates, in the owner's meaning, in
+  `test-primality-certificate`: every single change to every number of the
+  committed certificates, every structural change, and the forged
+  certificate for a composite number. The interchangeable changes are
+  accepted, as the [format page](certificate-format.md#changed-certificates)
+  explains.
+- [x] The ECPP benchmark has run, and the [benchmarks page](benchmarks.md#primality-proofs)
+  states the measured times and ratios.
+- [x] Results are exact. Each proof returns prime, composite, or unknown, and
+  no function, comment or page describes a number in any other way.
+- [x] Strict mode does not depend on GRH for 2^64 and above.
 
 ### Work outside this repository
 
@@ -617,8 +767,8 @@ recommendation. The project owner makes the final choice.
 | 1. Factoring and helpers for 64-bit numbers | Done. See the [usage page](usage.md#factoring-and-helpers). |
 | 2. Arithmetic and factor finding for large numbers | Done, merged in pull request 16. See the [usage page](usage.md#arithmetic-on-large-numbers). |
 | 3a. Structured numbers, b^n + c, and the RSA key audit | Done, merged in pull request 17. See the [usage page](usage.md#combinatorial-numbers) and the [how-to page](how-to/audit-rsa-keys.md). |
-| 3b. Faster ECM and fast paths near the capacity | Built and in review. See the [architecture page](architecture.md#factor-finding) and the [benchmarks page](benchmarks.md#arithmetic-and-factoring-of-large-numbers). |
-| 4. Exact proofs carried over from the earlier plan | Not started |
+| 3b. Faster ECM and fast paths near the capacity | Done, merged in pull request 18. See the [architecture page](architecture.md#factor-finding) and the [benchmarks page](benchmarks.md#arithmetic-and-factoring-of-large-numbers). |
+| 4. Exact proofs carried over from the earlier plan | Built and in review. See the [architecture page](architecture.md#proofs-for-large-numbers), the [usage page](usage.md#primality-proofs-and-certificates), and the [certificate format page](certificate-format.md). |
 
 ### Conclusion
 
@@ -628,12 +778,14 @@ numbers. Phase 2 extends arithmetic and factoring to large numbers of up to
 from #8, the divisibility checks for b^n + c, and the key audit from #11. Phase
 3b gives ECM, p - 1, and p + 1 a fast second stage and makes arithmetic near
 the capacity faster. Phase 4 finishes the exact proofs that the earlier plan
-left open. To follow the work, read the [roadmap](roadmap.md) and the issues
+left open: APR-CL, ECPP with certificates and an independent checker, strict
+mode without the bounded-base test for large numbers, and the benchmark. To follow the work, read the [roadmap](roadmap.md) and the issues
 linked below.
 
 ### Additional resources
 
 - [Research on factoring](research-factoring.md)
+- [Primality certificate format](certificate-format.md)
 - [Plan for the exact library](exact-library-plan.md)
 - [Roadmap](roadmap.md)
 - [Usage of the C++ library](usage.md)

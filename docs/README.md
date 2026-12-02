@@ -18,16 +18,25 @@ The guides below cover the library, the project plan, and the repository documen
 ### Guides
 
 - [Usage of the C++ library](usage.md): build steps and options, the three operations,
-  strict mode, large numbers, Mersenne and Proth numbers, threads, prime counts,
+  strict mode, large numbers, Mersenne and Proth numbers, the APR-CL and ECPP proofs
+  and their certificates, threads, prime counts,
   factoring and helpers modulo a prime, arithmetic on and factoring of large numbers,
   combinatorial numbers, prime exponents, numbers of the form b^n + c, the RSA key
   audit, the larger prime table, and errors.
 - [Auditing RSA public keys](how-to/audit-rsa-keys.md): how to extract moduli with
   OpenSSL, run the key audit tool, and read its output, exit codes, and checks.
+- [Checking a primality certificate](how-to/check-a-certificate.md): how to make a
+  certificate with ECPP, check it with `prime-capacitor-check-certificate`, and read
+  its output and exit codes.
+- [Primality certificate format](certificate-format.md): the normative definition of
+  certificate version 1, the order of the checks, the work limit and its measured
+  time, and the values that may change without changing the proof.
 - [Architecture of the C++ library](architecture.md): the parts of the library, the design
-  choices, and the evidence behind each answer.
-- [Benchmarks](benchmarks.md): time to find and prove primes by size, to count
-  primes, to factor 64-bit numbers, and to do arithmetic on and factor large numbers.
+  choices, the path of strict mode through APR-CL and ECPP, and the evidence behind each
+  answer.
+- [Benchmarks](benchmarks.md): time to find and prove primes by size, the bounded-base
+  test against APR-CL and ECPP, time to count primes, to factor 64-bit numbers, and to
+  do arithmetic on and factor large numbers.
 - [Verification and benchmarks](verification.md): the checks behind the library, the
   quick and long tiers of tests, the check script for prime exponents, the continuous
   integration jobs, the commands that repeat the checks, and measured speed.
@@ -36,13 +45,14 @@ The guides below cover the library, the project plan, and the repository documen
   for the first work area.
 - [Implementation plan](implementation-plan.md): the phases for factoring, helpers
   modulo a prime, structured numbers, the RSA key audit, faster ECM, and the exact
-  proofs still open, with their status, the open decisions, and the ideas that were
-  left out and why.
+  proofs, with their status, the decisions, and the ideas that were left out and why.
 - [Research on factoring](research-factoring.md): what issues #8, #11, and #12
   tested, what worked, why none of it makes factoring large numbers faster, what
-  can be learned about the factors of b^n + c without expanding it, and the
-  parameters of the ROCA fingerprint.
-- [Datasets](datasets.md): prime numbers, test results, and the test vectors.
+  can be learned about the factors of b^n + c without expanding it, the
+  parameters of the ROCA fingerprint, and what the design of the proofs found in
+  other libraries.
+- [Datasets](datasets.md): prime numbers, test results, the test vectors, the proof
+  test vectors, and the committed certificates.
 - [Documentation template](doc-template.md): starting structure for a knowledge base page.
 - [Skill authoring examples](skill-examples.md): optional recipes for common project types.
 

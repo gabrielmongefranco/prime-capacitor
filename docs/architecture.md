@@ -13,8 +13,9 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 This page describes how the C++ library is built: its parts, the
 path an input takes through them, and the reasons for the main design choices.
-It also covers the modules for combinatorial numbers, prime exponents, numbers
-of the form b^n + c, and the RSA key audit.
+It also covers the primality proofs for large numbers (APR-CL and ECPP) with
+their certificates, and the modules for combinatorial numbers, prime exponents,
+numbers of the form b^n + c, and the RSA key audit.
 It also states what the correctness of each answer rests on. It is for
 maintainers, reviewers, and anyone who wants to judge the answers.
 
@@ -32,7 +33,12 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Large numbers | `include/prime-capacitor/big-integer.hpp`, `src/big-integer.cpp` | The `BigInteger` class: reading and writing decimal text, and its public arithmetic |
 | Large-number arithmetic | `src/big-number-arithmetic.cpp`, `src/big-number-arithmetic.hpp` | Arithmetic on vectors of words: schoolbook and Karatsuba products, division by Knuth's algorithm D and by divide and conquer, greatest common divisors, inverses, roots, Montgomery reduction for large moduli, and powers modulo odd and even numbers |
 | Polynomial arithmetic | `src/polynomial-arithmetic.cpp`, `src/polynomial-arithmetic.hpp` | Polynomials whose coefficients are numbers modulo n: products by a number-theoretic transform, product trees, reciprocals, remainders, and evaluation at many points, for the second stage of factor finding |
-| Large-number tests and searches | `src/big-primality.cpp`, `src/big-arithmetic.hpp` | The bounded-base test and the two searches for numbers of 2^64 and above, the arithmetic on arrays of words, and the checks of the processor features |
+| Large-number tests and searches | `src/big-primality.cpp`, `src/big-primality.hpp`, `src/big-arithmetic.hpp` | The bounded-base test, the choice of test for each mode, and the two searches for numbers of 2^64 and above, the arithmetic on arrays of words, and the checks of the processor features |
+| Primality proofs | `include/prime-capacitor/primality-proof.hpp`, `src/primality-proof.cpp` | The public APR-CL and ECPP functions. The ECPP function writes a certificate and returns prime only after the checker accepts it. |
+| APR-CL | `src/apr-cl.cpp`, `src/apr-cl-parameters.cpp`, `src/cyclotomic-ring.cpp`, `src/jacobi-sums.cpp` and their headers | The Jacobi sum test of Cohen and Lenstra: the choice of t and s, the Jacobi sums, the arithmetic in the rings of roots of unity, condition L_p, and the final trial division |
+| ECPP | `src/ecpp.cpp`, `src/weierstrass-curve.cpp`, `src/quadratic-forms.cpp`, `src/polynomial-roots.cpp`, `src/class-polynomials.cpp`, `src/modular-context.hpp`, `src/certificate-writer.cpp` and their headers | Elliptic curve primality proving by the method of Atkin and Morain, its table of class polynomials, and the writer of certificates |
+| Certificate checker | `src/certificate-check.cpp` | Reads a certificate of version 1 as untrusted input and checks every step. It shares no code with the prover. |
+| Certificate tool | `tools/check-certificate.cpp` | The command-line tool `prime-capacitor-check-certificate`. It uses only the public checker. |
 | IFMA arithmetic | `src/ifma-arithmetic.cpp`, `src/ifma-arithmetic.hpp` | Montgomery arithmetic that uses the AVX-512 IFMA instructions to test 8 bases at once, and the choice between it and the 64-bit arithmetic |
 | Special forms | `src/special-forms.cpp`, `src/special-forms.hpp` | The Lucas-Lehmer test for Mersenne numbers and Proth's theorem for Proth numbers |
 | Prime counts | `src/prime-count.cpp` | The count of primes up to x, the count in a range, the n-th prime, and the proven bounds on both |
@@ -52,8 +58,9 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 
 ### Path of an input
 
-The diagram shows how "is prime" answers for an input n. The text after it
-gives the same information.
+The diagram shows how "is prime" answers for a 64-bit input n. The text after
+it gives the same information. Large numbers take the path in the section on
+[large numbers](#large-numbers).
 
 ```mermaid
 flowchart TD
@@ -188,11 +195,18 @@ use the steps below.
 3. A Mersenne number or a Proth number is decided by its own test, described
    below. Every other number goes on to step 4.
 4. A Miller-Rabin test with base 2 rejects nearly all the rest.
-5. A number that passes base 2 is tested with every other prime base up to
-   `ln(n)^2`, computed from the bit length as for 64-bit numbers. If it
-   passes every base, it is prime. This is the bounded-base test, and the
-   fixed-base test is never used here, because its proof covers only numbers
-   below 2^64.
+5. In standard mode, a number of 768 to 4,096 bits is proven prime or
+   composite with APR-CL, which was faster than the bounded-base test at
+   those sizes. Every other size, and the rare number for which APR-CL
+   answers unknown, is tested with every other prime base up to `ln(n)^2`,
+   computed from the bit length as for 64-bit numbers. If it passes every
+   base, it is prime. This is the bounded-base test, and the fixed-base test
+   is never used here, because its proof covers only numbers below 2^64.
+6. In strict mode, the number goes to APR-CL up to 4,096 bits and then to
+   ECPP up to 16,384 bits, and never to the bounded-base test. If neither
+   decides, strict mode throws `ProofNotFoundError`. The section on
+   [proofs for large numbers](#proofs-for-large-numbers) describes both
+   proofs.
 
 The test makes its list of prime bases in chunks, and holds each base and the
 limit as 64-bit values, so it stays exact at every size up to 131,072 bits.
@@ -223,17 +237,22 @@ detecting the form can only send a number to the bounded-base test.
   value proves n composite by Euler's criterion. The search stops at the base
   limit of the bounded-base test and then leaves the number to that test.
 
-The searches for the next and previous prime do not use these tests, because
-almost none of their candidates has a special form.
+The searches for the next and previous prime in standard mode do not use
+these tests, because almost none of their candidates has a special form. In
+strict mode every candidate goes through the same steps as "is prime", so a
+candidate of a special form uses its test there.
 
 #### Searches for large primes
 
 The searches sieve a range of odd candidates with every odd prime below 4,096.
 The range holds 4 times as many odd numbers as the number has bits, which is
-several times the average gap between primes of that size. The survivors are
-tested with base 2, and the first one that passes goes through the rest of the
-bounded-base test. Remainders by the sieve primes are computed once and then
-updated as the search moves to the next range.
+several times the average gap between primes of that size. In standard mode
+the survivors are tested with base 2, and the first one that passes goes
+through APR-CL or the rest of the bounded-base test, as in step 5 above. In
+strict mode each survivor goes through the steps of strict mode. If no proof
+decides a candidate, the search throws `ProofNotFoundError`, because skipping
+the candidate could skip the true answer. Remainders by the sieve primes are
+computed once and then updated as the search moves to the next range.
 
 #### Speed of the large-number tests
 
@@ -837,6 +856,166 @@ of two 64-bit numbers. `src/bit-operations.hpp` has three paths:
 
 The library never divides a 128-bit number.
 
+### Proofs for large numbers
+
+Two proofs decide large numbers without the generalized Riemann hypothesis
+(GRH): APR-CL up to 4,096 bits and elliptic curve primality proving (ECPP) up
+to 16,384 bits. Both are public (`prove_prime_apr_cl` and `prove_prime_ecpp`),
+and strict mode uses them for every number of 2^64 and above that has no
+special form. Each returns prime, composite, or unknown. Unknown means only
+that the method ran out of its built-in limits; it says nothing about the
+number.
+
+#### Path of a large number in strict mode
+
+The diagram shows how strict mode answers for a number n of 2^64 and above.
+The numbered list after it gives the same information.
+
+```mermaid
+flowchart TD
+    A[n of 2^64 or more] --> B{Even, or a factor below 1,024?}
+    B -- yes --> C[Composite]
+    B -- no --> D{Mersenne or Proth number?}
+    D -- yes --> E[Answer of the Lucas-Lehmer test or Proth's theorem]
+    D -- no --> F{Passes the strong test to base 2?}
+    F -- no --> C
+    F -- yes --> G{At most 4,096 bits?}
+    G -- yes --> H[APR-CL]
+    H -- prime or composite --> I[That answer]
+    H -- unknown --> J{At most 16,384 bits?}
+    G -- no --> J
+    J -- yes --> K[ECPP, certificate checked]
+    K -- prime or composite --> I
+    K -- unknown --> L[ProofNotFoundError]
+    J -- no --> L
+```
+
+1. An even number, or one with a prime factor below 1,024, is composite.
+2. A Mersenne or Proth number gets the answer of its own test, at any size.
+3. A number that fails the strong test to base 2 is composite.
+4. A number of at most 4,096 bits goes to APR-CL. A prime or composite answer
+   is final. Unknown moves on to step 5.
+5. A number of at most 16,384 bits goes to ECPP. ECPP returns prime only after
+   the independent checker has accepted its certificate. A prime or composite
+   answer is final. Unknown moves on to step 6.
+6. Strict mode throws `ProofNotFoundError`, and the message names the methods
+   it tried. In C the strict decimal functions return `PC_NO_PROOF`.
+
+With the current table of class polynomials, ECPP usually answers unknown
+above about 3,000 bits, so strict mode throws there after it has spent the
+time of the attempt, unless the number has a special form. The
+[usage page](usage.md#strict-mode-for-large-numbers) gives the measured times.
+
+#### APR-CL
+
+APR-CL is the test of Adleman, Pomerance and Rumely in the form of Cohen and
+Lenstra, which uses Jacobi sums. It picks two numbers: t, from a fixed list of
+26 values from 60 to 21,621,600, and s, the product of the primes q for which
+q - 1 divides t, with s^2 > n. For each pair of a prime p dividing t and a
+prime q dividing s, it checks a power of a Jacobi sum in the ring of
+p^k-th roots of unity modulo n. A composite n fails one of these checks,
+fails condition L_p, or shows a factor in the final trial division by the
+numbers n^i mod s. The answer for a prime rests on the theorems of Cohen and
+Lenstra (1984) and needs no unproven hypothesis.
+
+- **Unknown.** Condition L_p can need an extra prime q, which the test
+  searches for. The search stops after 50 candidates, and then the answer is
+  unknown. This is the only way to get unknown, and the tests reach it only
+  through a setting that makes the search fail.
+- **Speed.** Each ring product adds up its partial products without reducing
+  them and reduces once at the end, in a Montgomery context with one spare
+  word. The pairs run on threads, with the answers combined in pair order, so
+  the answer does not depend on the thread count. APR-CL uses no IFMA code.
+- **Checks of itself.** Every Jacobi sum S must satisfy S times its conjugate
+  equals q. Every composite answer of a pair is computed again with plain
+  Montgomery products. A failed check throws `InternalError`.
+- **Memory.** The largest q is 4,324,321, so its table of discrete logarithms
+  takes 17.3 MB. A program that proved a 4,096-bit prime used at most 31 MB.
+
+#### ECPP
+
+ECPP follows Atkin and Morain. The down-run looks for a chain of numbers
+n = N_0 > N_1 > ... in which each N_(i+1) is a large factor of the number of
+points of an elliptic curve modulo N_i, with complex multiplication by a
+discriminant D. It tries the discriminants of its table in order of class
+number, solves 4N = u^2 + |D|v^2 with the modified Cornacchia method, removes
+the primes below 2^20 from each candidate order, and keeps a cofactor that
+passes the strong test to base 2. A number that cannot continue sends the
+down-run back to the number before. The up-run then finds a root of the class
+polynomial modulo each N_i, builds the curve and its twists, and finds a
+point whose multiples prove the step. The up-run runs on threads, with the
+steps stored by index, so the same number, seed and library version give the
+same certificate for every thread count.
+
+- **Class polynomials.** `src/class-polynomials.cpp` holds one polynomial for
+  each of the 1,225 fundamental discriminants with class number at most 16,
+  in gamma2 when 3 does not divide D and in j otherwise. The offline script
+  `tools/generate-class-polynomials.py` writes it, and its `--check` option
+  and the tests of `test-ecpp` check it. The source file has 1.83 MB, and
+  the compiled table adds about 0.66 MB to the library.
+- **Reach.** With this table ECPP proved 10 of 10 random primes at 1,024 bits,
+  9 of 10 at 1,536 bits and 7 of 10 at 2,048 bits, and none above about 3,000
+  bits. Larger tables or other class invariants would reach further.
+- **Soundness.** A step proves its number prime from the curve, the point, m
+  and q alone. The discriminant, the class polynomial and the claim that m is
+  the number of points are not part of the proof, so an error in any of them
+  can only make a step fail, never prove a composite number prime.
+- **Answers.** Prime comes with a certificate that the checker has accepted.
+  Composite comes with a factor or a base to which n fails the strong test,
+  both checked again before the function returns. Unknown means that the
+  down-run ran out of discriminants, backtracks or work.
+
+#### Certificates and the checker
+
+The [certificate format page](certificate-format.md) defines the text format,
+version 1, and is normative. The checker in `src/certificate-check.cpp`
+treats a certificate as untrusted input: it enforces the size, line, digit and
+work limits before it converts any number, it reports a problem name and a
+line instead of echoing bytes, and any arithmetic error counts as a failed
+check. It may include only the public headers and a fixed list of standard
+headers, and it may not call the prover or any primality test; the CTest test
+`test-certificate-check-includes` enforces this. The command-line tool
+`prime-capacitor-check-certificate` calls only this checker.
+
+#### Decisions for the proofs
+
+The project owner decided the first four; the others are defaults taken where
+the owner did not decide, each with its reason.
+
+1. **Strict mode for numbers of 2^64 and above** runs APR-CL up to 4,096
+   bits, then ECPP up to 16,384 bits, then throws `ProofNotFoundError`. It
+   never falls back to the bounded-base test. C callers get strict decimal
+   functions that can return `PC_NO_PROOF`.
+2. **The certificate format** is this project's own versioned text format.
+   The library writes no PARI/GP or Primo output.
+3. **There is no Python checker.** Only the C++ checker and its tool check
+   certificates. Offline Python scripts that use only the standard library
+   generate tables and test data, and C++ tests check their output.
+4. **APR-CL uses scalar arithmetic.** It took 1.33 seconds for a 1,024-bit
+   prime, against 1.77 seconds for the bounded-base test with IFMA, so the
+   IFMA kernels for APR-CL were not built.
+5. **Strict mode below 2^64 is unchanged.** The 64-bit functions cannot fail
+   and allocate no memory, so they cannot run APR-CL.
+6. **Standard mode uses APR-CL from 768 to 4,096 bits.** The rule was to
+   switch only at sizes where APR-CL was faster than the bounded-base test
+   with and without IFMA. It was faster at 768 bits and above in both
+   builds, and slower at 512 bits with IFMA. ECPP is never the standard
+   choice, because its time varies with the number and it can answer
+   unknown.
+7. **The class polynomial table stops at class number 16.** It is computed
+   offline and checked by tests, and the proof does not depend on it.
+8. **Limits.** APR-CL accepts 4,096 bits and ECPP 16,384 bits. A certificate
+   has lines of at most 5,000 bytes, numbers of at most 4,933 digits, at most
+   32 MiB and at most 2^28 units of work, so that a valid certificate cannot
+   keep the checker busy for hours. `FactorOptions::maximum_proof_bits` stays
+   1,024.
+9. **The checker ships as a separate tool**, `prime-capacitor-check-certificate`.
+10. **Changed certificates.** "Rejects changed certificates" means that the
+    checker rejects every change to what a certificate proves and to every
+    value that is not interchangeable. Replacing y by n - y, x by another
+    root of the curve equation, or the base of a Pocklington step by another
+    valid base still gives a correct proof, and the checker may accept it.
+
 ### Evidence behind each answer
 
 | Method | Inputs | Correctness rests on |
@@ -844,7 +1023,9 @@ The library never divides a 128-bit number.
 | Prime table | Below the table limit | The sieve of Eratosthenes, which has an elementary proof, and the tests of this implementation |
 | Trial division, and any failed Miller-Rabin base | Composite answers | Elementary arithmetic. A divisor or a failed base is a proof that the number is composite. |
 | Fixed-base test | Prime answers below 2^64 in standard mode | The list of every base-2 pseudoprime below 2^64, computed by Jan Feitsma and arranged by William Galway. The [verification page](verification.md) describes this project's own run against that list. |
-| Bounded-base test | Prime answers in strict mode, and every prime answer of 2^64 and above that the tests for special forms do not give | The theorem of Lamzouri, Li, and Soundararajan (Bach's theorem below 3,000) and the 2026 proof of the generalized Riemann hypothesis |
+| Bounded-base test | Prime answers in strict mode below 2^64, and prime answers of 2^64 and above in standard mode below 768 bits, above 4,096 bits, and when APR-CL answers unknown | The theorem of Lamzouri, Li, and Soundararajan (Bach's theorem below 3,000) and the 2026 proof of the generalized Riemann hypothesis |
+| APR-CL | Prime and composite answers of 2^64 and above in strict mode up to 4,096 bits, and in standard mode from 768 to 4,096 bits | The Jacobi sum theorems of Cohen and Lenstra (1984), which need no unproven hypothesis. The hypothesis affects only how long the search for an extra prime takes, and that search has a fixed limit. |
+| ECPP and its certificates | Prime answers of `prove_prime_ecpp`, and strict-mode answers that APR-CL leaves open, up to 16,384 bits | The theorem of Goldwasser and Kilian as refined by Atkin and Morain, Pocklington's theorem, and the fixed-base test below 2^64, checked step by step by the independent checker |
 | Lucas-Lehmer test and Proth's theorem | Mersenne numbers and Proth numbers of 2^64 and above | Proven theorems that need no unproven hypothesis |
 | Search limit of 1,550 | Both searches below 2^64 | An exhaustive search by others for prime gaps below 2^64 |
 | Prime counts and the n-th prime | All three counting functions | Exact counting and sieving. The proven limit on the error of li(x) affects only where the search for the n-th prime starts. |
@@ -896,11 +1077,16 @@ library, read the [usage page](usage.md). For the checks and the measured speed,
 ### Additional resources
 
 - [Usage of the C++ library](usage.md)
+- [Primality certificate format](certificate-format.md)
 - [Implementation plan](implementation-plan.md)
 - [Verification and benchmarks](verification.md)
 - [Plan for the exact library](exact-library-plan.md)
 - [Roadmap](roadmap.md)
 - [Documentation index](README.md)
+- [Primality testing and Jacobi sums](https://doi.org/10.1090/S0025-5718-1984-0726006-X):
+  the paper by H. Cohen and H. W. Lenstra behind APR-CL.
+- [Elliptic curves and primality proving](https://www.ams.org/journals/mcom/1993-61-203/S0025-5718-1993-1199989-X/):
+  the paper by Atkin and Morain behind ECPP.
 - [Explicit bounds for primality testing and related problems](https://doi.org/10.1090/S0025-5718-1990-1023756-8):
   Bach's 1990 paper with the `2 * ln(n)^2` bound.
 - [Conditional bounds for the least quadratic non-residue and related problems](https://arxiv.org/abs/1309.3595):
