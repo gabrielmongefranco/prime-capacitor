@@ -197,9 +197,9 @@ PRIME_CAPACITOR_API pc_status pc_next_prime_u64(uint64_t n, uint64_t *result);
 PRIME_CAPACITOR_API pc_status pc_prev_prime_u64(uint64_t n, uint64_t *result);
 
 /*
- * Strict mode. These three functions give the same answers as the functions
- * above, but above the built-in prime table they prove primality with the
- * bounded-base test instead of the fixed-base test. The bounded-base test tries
+ * Strict mode for 64-bit integers. These three functions give the same
+ * answers as the functions above, but above the built-in prime table they
+ * prove primality with the bounded-base test instead of the fixed-base test. The bounded-base test tries
  * every prime base up to ln(n)^2 (up to 2 * ln(n)^2 below 3,000), which is up
  * to 297 bases for a 64-bit input, so it is much slower for prime inputs.
  * Use strict mode when the answer must not depend on the computed list of
@@ -267,13 +267,14 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
 
 /*
  * Large numbers. These functions take and return decimal text, so they work
- * for numbers of any size up to PC_BIG_INTEGER_MAX_BITS bits. Inputs below
- * 2^64 are answered as by the 64-bit functions. Inputs of 2^64 and above are
- * proven prime with the bounded-base test, which takes much longer for a
- * prime than for a composite number, and longer for a larger number. On one
- * core, a 1,024-bit prime takes about 2 seconds on a processor with the
- * AVX-512 IFMA instructions and about 10 seconds without them. Above about
- * 4,096 bits a prime takes from many minutes to many hours.
+ * for numbers of any size up to PC_BIG_INTEGER_MAX_BITS bits. They use
+ * standard mode. Inputs below 2^64 are answered as by the 64-bit functions.
+ * Inputs of 2^64 and above are proven prime with APR-CL from 768 to
+ * PC_APR_CL_MAX_BITS bits and with the bounded-base test at every other
+ * size. A prime takes much longer than a composite number, and longer for a
+ * larger number. On one core of a processor with the AVX-512 IFMA
+ * instructions, a 1,024-bit prime takes about 1.3 seconds. Above 4,096 bits a
+ * prime takes from many minutes to many hours.
  *
  * pc_is_prime_decimal and pc_is_prime_decimal_threads also have fast exact
  * tests for two special forms, which cost about as much as one base of the
@@ -281,7 +282,9 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
  * Proth numbers k * 2^m + 1 with k odd and k < 2^m, which include the Fermat
  * numbers. These are the practical way to prove a prime of more than about
  * 4,096 bits; for example, 2^44497 - 1 takes about 5 seconds and 2^86243 - 1
- * about 35 seconds on one core. The searches use the bounded-base test only.
+ * about 35 seconds on one core. The searches do not use them. These
+ * functions never return PC_NO_PROOF; the strict decimal functions further
+ * below can.
  *
  * text and text_length give the digits 0 to 9, with no sign, spaces, or
  * separators, and no closing null character is needed. Leading zeros are
@@ -315,14 +318,15 @@ PRIME_CAPACITOR_API pc_status pc_prev_prime_decimal(const char *text, size_t tex
 /*
  * Large numbers with a thread count. These three functions give exactly the
  * same answers as the three above, which use one thread. They spread the
- * bounded-base test over thread_count threads, counting the calling thread,
- * so a prime of 2^64 or above is proven sooner on a computer with several
- * processors. Inputs below 2^64 always run on the calling thread.
+ * bounded-base test or APR-CL over thread_count threads, counting the calling
+ * thread, so a prime of 2^64 or above is proven sooner on a computer with
+ * several processors. Inputs below 2^64 always run on the calling thread.
  *
  * thread_count is from 0 to PC_MAX_THREAD_COUNT. 1 uses only the calling
  * thread, and PC_ALL_PROCESSORS (0) uses one thread for each processor. The
- * extra threads start only after base 2 and the first group of other bases
- * pass, so a composite number almost never starts a thread. The threads are
+ * extra threads start only after base 2, and in the bounded-base test only
+ * after the first group of other bases, pass, so a composite number almost
+ * never starts a thread. The threads are
  * joined before the function returns. If the system cannot start a thread,
  * the call uses the threads that did start. A library built without thread
  * support runs every count on the calling thread; see pc_threads_supported.
@@ -606,12 +610,17 @@ PRIME_CAPACITOR_API const char *pc_certificate_problem_name(pc_certificate_probl
  * Strict mode for large numbers. These give the answers of
  * pc_is_prime_decimal_threads, pc_next_prime_decimal_threads and
  * pc_prev_prime_decimal_threads with strict mode, as pc_is_prime_strict_u64
- * does for 64-bit numbers. Every prime answer for 2^64 and above comes from
- * a proof that does not depend on the generalized Riemann hypothesis. When
- * no such proof decides a number, the functions return PC_NO_PROOF and
- * change no output; usage.md lists the sizes where that happens and how long
- * it takes. The other parameters and status values are those of the
- * functions with the same name without _strict.
+ * does for 64-bit numbers. Every answer for 2^64 and above comes from the
+ * tests for Mersenne and Proth numbers, the strong test to base 2, APR-CL up
+ * to PC_APR_CL_MAX_BITS bits, or ECPP with a checked certificate up to
+ * PC_CERTIFICATE_MAX_BITS bits, none of which depends on the generalized
+ * Riemann hypothesis. When none of them decides a number, the functions
+ * return PC_NO_PROOF and change no output. Up to 4,096 bits APR-CL decides;
+ * above that ECPP usually ends without an answer after seconds to a few
+ * minutes, and above 16,384 bits no proof is tried; usage.md lists the
+ * measured times. A search returns PC_NO_PROOF as soon as one candidate
+ * cannot be decided. The other parameters and status values are those of
+ * the functions with the same name without _strict.
  */
 PRIME_CAPACITOR_API pc_status pc_is_prime_strict_decimal(const char *text, size_t text_length, size_t maximum_bits,
                                                          unsigned thread_count, bool *result);

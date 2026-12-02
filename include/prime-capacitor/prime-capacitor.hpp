@@ -55,14 +55,21 @@ inline constexpr std::uint64_t maximum_table_limit = PC_TABLE_MAX_LIMIT;
 
 /// Chooses the primality test used above the prime table.
 enum class Mode {
-    /// The fixed-base test: Miller-Rabin with seven fixed bases. Its correctness
-    /// below 2^64 rests on a computed list of every base-2 pseudoprime below 2^64.
+    /// Below 2^64, the fixed-base test: Miller-Rabin with seven fixed bases.
+    /// Its correctness rests on a computed list of every base-2 pseudoprime
+    /// below 2^64. For a BigInteger of 2^64 and above, the tests for special
+    /// forms, then APR-CL from 768 to 4,096 bits and the bounded-base test at
+    /// every other size, whichever was faster in the measurements.
     standard,
-    /// The bounded-base test: Miller-Rabin with every prime base up to
-    /// ln(n)^2, or up to 2 * ln(n)^2 for n below 3,000. Its correctness rests
-    /// on the theorem of Lamzouri, Li, and Soundararajan (Bach's theorem below
-    /// 3,000) and the proof of the generalized Riemann hypothesis. It is much
-    /// slower for prime inputs.
+    /// Below 2^64, the bounded-base test: Miller-Rabin with every prime base
+    /// up to ln(n)^2, or up to 2 * ln(n)^2 for n below 3,000. Its correctness
+    /// rests on the theorem of Lamzouri, Li, and Soundararajan (Bach's theorem
+    /// below 3,000) and the proof of the generalized Riemann hypothesis. It is
+    /// much slower for prime inputs. For a BigInteger of 2^64 and above, only
+    /// proofs that do not depend on that hypothesis: the tests for special
+    /// forms, APR-CL up to 4,096 bits, and ECPP with a checked certificate up
+    /// to 16,384 bits. When none of them decides, the functions for a
+    /// BigInteger throw ProofNotFoundError.
     strict
 };
 

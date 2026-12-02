@@ -7,9 +7,11 @@ Last Modified: 2026-12-02
 Summary: Is prime, next prime, and previous prime for numbers of up to
          131,072 bits. Numbers of 2^64 and above are proven prime with the
          tests for Mersenne and Proth numbers when they have one of those
-         forms, and otherwise with the bounded-base test, whose bases can be
-         spread over several threads; the searches sieve a range of
-         candidates first and use the bounded-base test only.
+         forms. Otherwise standard mode uses APR-CL for the sizes where it
+         is faster and the bounded-base test, whose bases can be spread over
+         several threads, for the rest; strict mode uses APR-CL and then ECPP
+         and never the bounded-base test. The searches sieve a range of
+         candidates first and test each survivor in the same way.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -43,6 +45,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #  include <thread>
 #endif
 
+#include "apr-cl.hpp"
 #include "big-arithmetic.hpp"
 #include "big-primality.hpp"
 #include "ifma-arithmetic.hpp"
@@ -564,6 +567,115 @@ unsigned threads_to_use(unsigned thread_count) {
 #endif
 }
 
+// ### Routing For Numbers Of 2^64 And Above ###
+
+namespace {
+
+static_assert(maximum_apr_cl_bits == 4096 && maximum_certificate_bits == 16384,
+              "update the bit counts in the messages of throw_proof_not_found");
+
+/// Standard mode proves numbers of at least this many bits, and at most
+/// maximum_apr_cl_bits, with APR-CL instead of the bounded-base test, because
+/// APR-CL was faster from this size on with and without the IFMA kernels. At
+/// 512 bits the bounded-base test with the IFMA kernels was faster.
+/// docs/benchmarks.md has the measured times.
+constexpr std::size_t standard_apr_cl_minimum_bits = 768;
+
+/// Standard mode for n of 2^64 and above, after trial division and the tests
+/// for special forms: APR-CL for the sizes where it is faster, with the
+/// bounded-base test when APR-CL answers unknown, and the bounded-base test
+/// for every other size. n is odd.
+bool passes_standard_test(const Words& n, unsigned thread_count) {
+    const std::size_t bits = bit_length_of_words(n.data(), n.size());
+    if (bits >= standard_apr_cl_minimum_bits && bits <= maximum_apr_cl_bits) {
+        switch (prove_apr_cl(n, thread_count, nullptr)) {
+        case ProofResult::prime:
+            return true;
+        case ProofResult::composite:
+            return false;
+        case ProofResult::unknown:
+            break;
+        }
+    }
+    return passes_bounded_base_test(n, thread_count);
+}
+
+[[noreturn]] void throw_proof_not_found(std::size_t bits) {
+    const std::string size = "The number has " + std::to_string(bits) + " bits. ";
+    if (bits <= maximum_apr_cl_bits) {
+        throw ProofNotFoundError(size + "Strict mode could not prove whether it is prime: APR-CL and ECPP both "
+                                        "ended without an answer. Use standard mode for this number.");
+    }
+    if (bits <= maximum_certificate_bits) {
+        throw ProofNotFoundError(size + "Strict mode could not prove whether it is prime: ECPP ended without an "
+                                        "answer, and APR-CL accepts at most 4,096 bits. Above about 3,000 bits "
+                                        "this is the usual outcome. Use standard mode for this number.");
+    }
+    throw ProofNotFoundError(size + "Strict mode has no proof for numbers of more than 16,384 bits that are not "
+                                    "Mersenne or Proth numbers, and the number passed the strong test to base 2. "
+                                    "Use standard mode for this number.");
+}
+
+/// Decides a survivor of the sieve in a search: is_prime_strict in strict
+/// mode, and the standard test without the special forms otherwise.
+bool decide_candidate(const Words& candidate, Mode mode, unsigned thread_count, StrictRoutingHooks* hooks) {
+    if (mode == Mode::strict) {
+        return is_prime_strict(candidate, thread_count, hooks);
+    }
+    return passes_standard_test(candidate, thread_count);
+}
+
+} // namespace
+
+// The steps are ordered by cost, so the cheap ones decide most numbers before
+// a proof starts. A step that returns unknown passes the number on.
+bool is_prime_strict(const std::vector<Word>& n, unsigned thread_count, StrictRoutingHooks* hooks) {
+    // ### Small Factors And Special Forms ###
+    if ((n[0] & 1u) == 0 || has_small_factor(n.data(), n.size())) {
+        return false;
+    }
+    if (const std::optional<bool> special = decide_special_form(n)) {
+        return *special;
+    }
+    if (!passes_strong_test_to_base_2(n)) {
+        return false;
+    }
+    const std::size_t bits = bit_length_of_words(n.data(), n.size());
+
+    // ### APR-CL ###
+    if (bits <= maximum_apr_cl_bits) {
+        ProofResult answer = ProofResult::unknown;
+        if (hooks != nullptr) {
+            ++hooks->apr_cl_calls;
+        }
+        if (hooks == nullptr || !hooks->force_apr_cl_unknown) {
+            answer = prove_apr_cl(n, thread_count, nullptr);
+        }
+        if (answer != ProofResult::unknown) {
+            return answer == ProofResult::prime;
+        }
+    }
+
+    // ### ECPP With A Checked Certificate ###
+    // prove_prime_ecpp returns prime only after the independent checker has
+    // accepted its certificate.
+    if (bits <= maximum_certificate_bits) {
+        ProofResult answer = ProofResult::unknown;
+        if (hooks != nullptr) {
+            ++hooks->ecpp_calls;
+        }
+        if (hooks == nullptr || !hooks->force_ecpp_unknown) {
+            EcppOptions options;
+            options.thread_count = thread_count;
+            answer = prove_prime_ecpp(BigInteger::from_words(n), options).result;
+        }
+        if (answer != ProofResult::unknown) {
+            return answer == ProofResult::prime;
+        }
+    }
+    throw_proof_not_found(bits);
+}
+
 namespace {
 
 // ### Searches ###
@@ -632,11 +744,14 @@ void check_input_size(const BigInteger& n) {
 /// least 2^64. A downward search returns no value once the candidates fall
 /// below 2^64.
 ///
-/// Each range of candidates is sieved with the odd primes below 4,096. The
-/// survivors are tested with base 2, and the first one that passes is proven
-/// prime with the rest of the bounded-base test on thread_count threads. A
-/// candidate that fails any step is proven composite, so no prime is skipped.
-std::optional<Words> search_for_prime(Words first, bool upward, unsigned thread_count) {
+/// Each range of candidates is sieved with the odd primes below 4,096. Each
+/// survivor is decided by decide_candidate in the mode of the search, on
+/// thread_count threads. A candidate is skipped only when it is proven
+/// composite, so no prime is skipped. In strict mode a candidate that no
+/// proof decides throws ProofNotFoundError, which ends the search, because
+/// skipping it could skip the answer.
+std::optional<Words> search_for_prime(Words first, bool upward, Mode mode, unsigned thread_count,
+                                      StrictRoutingHooks* hooks) {
     const std::vector<PrimeGroup>& groups = sieve_groups();
 
     // remainders[i] is first modulo the prime small_prime_list.values[i].
@@ -681,7 +796,7 @@ std::optional<Words> search_for_prime(Words first, bool upward, unsigned thread_
             if (candidate.size() < 2) {
                 return std::nullopt; // The candidate is below 2^64.
             }
-            if (passes_bounded_base_test(candidate, thread_count)) {
+            if (decide_candidate(candidate, mode, thread_count, hooks)) {
                 return candidate;
             }
         }
@@ -728,13 +843,16 @@ bool is_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
     if ((words[0] & 1u) == 0 || detail::has_small_factor(words.data(), words.size())) {
         return false;
     }
+    if (mode == Mode::strict) {
+        return detail::is_prime_strict(words, threads, nullptr);
+    }
     // Mersenne and Proth numbers have their own exact tests, which cost about
     // as much as one base of the bounded-base test. A number of neither form
     // gets no answer from them.
     if (const std::optional<bool> special = detail::decide_special_form(words)) {
         return *special;
     }
-    return detail::passes_bounded_base_test(words, threads);
+    return detail::passes_standard_test(words, threads);
 }
 
 bool is_prime(const BigInteger& n, Mode mode) {
@@ -762,12 +880,14 @@ bool is_prime_bounded_base(const BigInteger& n) {
     return is_prime_bounded_base(n, 1);
 }
 
-BigInteger next_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
-    const unsigned threads = detail::threads_to_use(thread_count);
-    detail::check_input_size(n);
-    detail::Words first;
+namespace detail {
+
+BigInteger next_prime_routed(const BigInteger& n, Mode mode, unsigned thread_count, StrictRoutingHooks* hooks) {
+    const unsigned threads = threads_to_use(thread_count);
+    check_input_size(n);
+    Words first;
     if (const std::optional<std::uint64_t> small = n.to_uint64()) {
-        if (const std::optional<std::uint64_t> found = next_prime(*small, mode)) {
+        if (const std::optional<std::uint64_t> found = prime_capacitor::next_prime(*small, mode)) {
             return BigInteger(*found);
         }
         // No prime lies between the largest 64-bit prime and 2^64, so the
@@ -776,15 +896,43 @@ BigInteger next_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
     } else {
         first = n.plus(1).words();
         if ((first[0] & 1u) == 0) {
-            first = detail::add_small(first, 1);
+            first = add_small(first, 1);
         }
     }
-    const std::optional<detail::Words> found = detail::search_for_prime(std::move(first), true, threads);
+    const std::optional<Words> found = search_for_prime(std::move(first), true, mode, threads, hooks);
     if (!found) {
         throw InternalError("Prime Capacitor finished a search for the next prime without a result. "
                             "This is a defect in the library. Please report it.");
     }
     return BigInteger::from_words(*found);
+}
+
+std::optional<BigInteger> previous_prime_routed(const BigInteger& n, Mode mode, unsigned thread_count,
+                                                StrictRoutingHooks* hooks) {
+    const unsigned threads = threads_to_use(thread_count);
+    check_input_size(n);
+    if (const std::optional<std::uint64_t> small = n.to_uint64()) {
+        const std::optional<std::uint64_t> found = prime_capacitor::previous_prime(*small, mode);
+        return found ? std::optional<BigInteger>(BigInteger(*found)) : std::nullopt;
+    }
+    Words first = n.minus(1).words();
+    if ((first[0] & 1u) == 0) {
+        first = subtract_small(first, 1);
+    }
+    if (first.size() >= 2) {
+        if (const std::optional<Words> found = search_for_prime(std::move(first), false, mode, threads, hooks)) {
+            return BigInteger::from_words(*found);
+        }
+    }
+    // No prime lies between 2^64 and n, so the answer is the largest prime
+    // below 2^64. 2^64 - 1 is composite, so it is the previous prime of 2^64 - 1.
+    return BigInteger(*prime_capacitor::previous_prime(UINT64_MAX, mode));
+}
+
+} // namespace detail
+
+BigInteger next_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
+    return detail::next_prime_routed(n, mode, thread_count, nullptr);
 }
 
 BigInteger next_prime(const BigInteger& n, Mode mode) {
@@ -796,24 +944,7 @@ BigInteger next_prime(const BigInteger& n) {
 }
 
 std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode, unsigned thread_count) {
-    const unsigned threads = detail::threads_to_use(thread_count);
-    detail::check_input_size(n);
-    if (const std::optional<std::uint64_t> small = n.to_uint64()) {
-        const std::optional<std::uint64_t> found = previous_prime(*small, mode);
-        return found ? std::optional<BigInteger>(BigInteger(*found)) : std::nullopt;
-    }
-    detail::Words first = n.minus(1).words();
-    if ((first[0] & 1u) == 0) {
-        first = detail::subtract_small(first, 1);
-    }
-    if (first.size() >= 2) {
-        if (const std::optional<detail::Words> found = detail::search_for_prime(std::move(first), false, threads)) {
-            return BigInteger::from_words(*found);
-        }
-    }
-    // No prime lies between 2^64 and n, so the answer is the largest prime
-    // below 2^64. 2^64 - 1 is composite, so it is the previous prime of 2^64 - 1.
-    return BigInteger(*previous_prime(UINT64_MAX, mode));
+    return detail::previous_prime_routed(n, mode, thread_count, nullptr);
 }
 
 std::optional<BigInteger> previous_prime(const BigInteger& n, Mode mode) {
