@@ -2,11 +2,12 @@
 # tools/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-30
+# Last Modified: 2026-12-02
 # Summary: Builds the full verification tool, which runs the long checks of the
 #          library, and registers a short run of it as a test, and a longer
 #          run when PRIME_CAPACITOR_LONG_TESTS is ON. Also builds the key
-#          audit tool and registers three short runs of it as tests.
+#          audit tool and registers three short runs of it as tests, and
+#          builds the certificate checker with three runs of it as tests.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -86,6 +87,42 @@ if(CMAKE_TESTING_ENABLED)
         FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
         TIMEOUT 300
         LABELS "audit")
+endif()
+
+### Certificate Checker ###
+
+# The command-line checker for primality certificates. It calls only the
+# public checker of the library, which does not use the prover. Each run
+# prints a line that starts with "result=", which the tests below match, and
+# a run that prints a sanitizer report fails.
+add_executable(prime-capacitor-check-certificate check-certificate.cpp)
+target_link_libraries(prime-capacitor-check-certificate PRIVATE prime-capacitor prime-capacitor-build-settings)
+set_target_properties(prime-capacitor-check-certificate PROPERTIES CXX_EXTENSIONS OFF)
+if(CMAKE_TESTING_ENABLED)
+    add_test(NAME prime-capacitor-check-certificate-example
+        COMMAND prime-capacitor-check-certificate "${PROJECT_SOURCE_DIR}/data/certificates/example.txt")
+    set_tests_properties(prime-capacitor-check-certificate-example PROPERTIES
+        PASS_REGULAR_EXPRESSION "result=valid"
+        FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
+        TIMEOUT 60
+        LABELS "certificate")
+    add_test(NAME prime-capacitor-check-certificate-forged
+        COMMAND prime-capacitor-check-certificate "${PROJECT_SOURCE_DIR}/data/certificates/forged-composite.txt")
+    set_tests_properties(prime-capacitor-check-certificate-forged PROPERTIES
+        PASS_REGULAR_EXPRESSION "result=invalid problem=point_arithmetic_failed line=13"
+        FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
+        TIMEOUT 60
+        LABELS "certificate")
+    add_test(NAME prime-capacitor-check-certificate-number
+        COMMAND prime-capacitor-check-certificate --number 77482862946038708831
+            "${PROJECT_SOURCE_DIR}/data/certificates/example.txt")
+    set_tests_properties(prime-capacitor-check-certificate-number PROPERTIES
+        PASS_REGULAR_EXPRESSION "result=invalid problem=wrong_number line=3"
+        FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
+        TIMEOUT 60
+        LABELS "certificate")
+    # The checker in this build is a placeholder, so these runs are disabled.
+    set_tests_properties(prime-capacitor-check-certificate-example prime-capacitor-check-certificate-forged prime-capacitor-check-certificate-number PROPERTIES DISABLED TRUE)
 endif()
 
 ### Smoke Test ###

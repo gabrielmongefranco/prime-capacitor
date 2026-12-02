@@ -3,12 +3,13 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
          131,072 bits, the optional larger prime table, prime counts,
-         factoring and helpers modulo a prime for 64-bit integers, and
-         factoring of decimal numbers of up to 2,097,152 bits.
+         factoring and helpers modulo a prime for 64-bit integers,
+         factoring of decimal numbers of up to 2,097,152 bits, and the
+         primality proofs for large numbers with their certificates.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -147,7 +148,8 @@ typedef enum pc_status {
     PC_INTERNAL_ERROR = 5,   /* The library detected a defect in itself. Please report it. */
     PC_INVALID_NUMBER = 6,   /* The text is not a decimal integer. */
     PC_NUMBER_TOO_LARGE = 7, /* The number has more bits than the caller's maximum allows. */
-    PC_BUFFER_TOO_SMALL = 8  /* The result does not fit in the buffer the caller gave. */
+    PC_BUFFER_TOO_SMALL = 8, /* The result does not fit in the buffer the caller gave. */
+    PC_NO_PROOF = 9          /* No method that strict mode allows could decide the number. */
 } pc_status;
 
 /*
@@ -502,6 +504,123 @@ PRIME_CAPACITOR_API pc_status pc_next_prime_in_progression_u64(uint64_t n, uint6
  */
 PRIME_CAPACITOR_API pc_status pc_prime_count_bounds_u64(uint64_t x, uint64_t *lower, uint64_t *upper);
 PRIME_CAPACITOR_API pc_status pc_nth_prime_bounds_u64(uint64_t n, uint64_t *lower, uint64_t *upper);
+
+/*
+ * Primality proofs for large numbers, and their certificates. See
+ * prime-capacitor/primality-proof.hpp for the C++ interface, which these
+ * functions call.
+ *
+ * pc_prove_prime_apr_cl_decimal proves the decimal number in text prime or
+ * composite with the APR-CL test, whose answers do not depend on the
+ * generalized Riemann hypothesis. maximum_bits is from 1 to
+ * PC_APR_CL_MAX_BITS.
+ *
+ * pc_prove_prime_ecpp_decimal proves the number prime with elliptic curve
+ * primality proving. When *result is PC_PROOF_PRIME and write_certificate is
+ * not null, it calls write_certificate once, with the whole certificate,
+ * before it returns; the text is valid only during that call. maximum_bits
+ * is from 1 to PC_CERTIFICATE_MAX_BITS. seed chooses the curve points; the
+ * same number, seed and library version give the same certificate.
+ *
+ * pc_check_certificate checks that the certificate proves the decimal number
+ * in text prime. It returns PC_OK whenever the check ran, whatever its
+ * verdict, and stores the verdict in *valid, *problem and *line. A
+ * certificate larger than PC_CERTIFICATE_MAX_BYTES is a verdict, not a
+ * status: *valid is false and *problem is PC_CERTIFICATE_TOO_LARGE.
+ * maximum_bits is from 1 to PC_CERTIFICATE_MAX_BITS.
+ *
+ * Each function returns PC_INVALID_ARGUMENT for a null pointer, a
+ * thread_count above PC_MAX_THREAD_COUNT or a maximum_bits outside its range;
+ * PC_INVALID_NUMBER when text is not a decimal integer; PC_NUMBER_TOO_LARGE
+ * when the number has more than maximum_bits bits; PC_OUT_OF_MEMORY when
+ * memory runs out; and PC_INTERNAL_ERROR if the library detects a defect in
+ * itself. The outputs are changed only when the function returns PC_OK.
+ */
+#define PC_APR_CL_MAX_BITS 4096
+#define PC_CERTIFICATE_MAX_BITS 16384
+#define PC_CERTIFICATE_MAX_LINE_LENGTH 5000
+#define PC_CERTIFICATE_MAX_DIGITS 4933
+#define PC_CERTIFICATE_MAX_BYTES 33554432
+#define PC_CERTIFICATE_MAX_WORK UINT64_C(268435456)
+
+typedef enum pc_proof_result {
+    PC_PROOF_COMPOSITE = 0, /* Proven not prime. */
+    PC_PROOF_PRIME = 1,     /* Proven prime. */
+    PC_PROOF_UNKNOWN = 2    /* Neither proven within the method's limits. */
+} pc_proof_result;
+
+typedef enum pc_certificate_problem {
+    PC_CERTIFICATE_VALID = 0,
+    PC_CERTIFICATE_TOO_LARGE = 1,
+    PC_CERTIFICATE_LINE_TOO_LONG = 2,
+    PC_CERTIFICATE_BAD_CHARACTER = 3,
+    PC_CERTIFICATE_MISSING_LINE_FEED = 4,
+    PC_CERTIFICATE_WRONG_HEADER = 5,
+    PC_CERTIFICATE_UNSUPPORTED_VERSION = 6,
+    PC_CERTIFICATE_UNEXPECTED_LINE = 7,
+    PC_CERTIFICATE_BAD_NUMBER = 8,
+    PC_CERTIFICATE_NUMBER_TOO_LARGE = 9,
+    PC_CERTIFICATE_MISSING_SMALL_STEP = 10,
+    PC_CERTIFICATE_MISSING_END = 11,
+    PC_CERTIFICATE_TEXT_AFTER_END = 12,
+    PC_CERTIFICATE_TOO_MUCH_WORK = 13,
+    PC_CERTIFICATE_WRONG_NUMBER = 14,
+    PC_CERTIFICATE_TOO_MANY_STEPS = 15,
+    PC_CERTIFICATE_VALUE_OUT_OF_RANGE = 16,
+    PC_CERTIFICATE_NOT_COPRIME_TO_6 = 17,
+    PC_CERTIFICATE_SINGULAR_CURVE = 18,
+    PC_CERTIFICATE_POINT_NOT_ON_CURVE = 19,
+    PC_CERTIFICATE_ORDER_OUT_OF_RANGE = 20,
+    PC_CERTIFICATE_Q_DOES_NOT_DIVIDE_M = 21,
+    PC_CERTIFICATE_Q_TOO_LARGE = 22,
+    PC_CERTIFICATE_Q_TOO_SMALL = 23,
+    PC_CERTIFICATE_SMALL_STEP_NOT_PRIME = 24,
+    PC_CERTIFICATE_POCKLINGTON_FAILED = 25,
+    PC_CERTIFICATE_POINT_ARITHMETIC_FAILED = 26,
+    PC_CERTIFICATE_POINT_ORDER_WRONG = 27
+} pc_certificate_problem;
+
+/* The number of pc_certificate_problem values. */
+#define PC_CERTIFICATE_PROBLEM_COUNT 28
+
+/* Receives text that the library owns for the duration of the call. */
+typedef void (*pc_text_visitor)(const char *text, size_t text_length, void *user_data);
+
+PRIME_CAPACITOR_API pc_status pc_prove_prime_apr_cl_decimal(const char *text, size_t text_length,
+                                                            size_t maximum_bits, unsigned thread_count,
+                                                            pc_proof_result *result);
+PRIME_CAPACITOR_API pc_status pc_prove_prime_ecpp_decimal(const char *text, size_t text_length, size_t maximum_bits,
+                                                          unsigned thread_count, uint64_t seed,
+                                                          pc_text_visitor write_certificate, void *user_data,
+                                                          pc_proof_result *result);
+PRIME_CAPACITOR_API pc_status pc_check_certificate(const char *certificate, size_t certificate_length,
+                                                   const char *text, size_t text_length, size_t maximum_bits,
+                                                   bool *valid, pc_certificate_problem *problem, uint64_t *line);
+
+/* The sentence and the name of certificate_problem_message and
+   certificate_problem_name in the C++ interface. Never null. */
+PRIME_CAPACITOR_API const char *pc_certificate_problem_message(pc_certificate_problem problem);
+PRIME_CAPACITOR_API const char *pc_certificate_problem_name(pc_certificate_problem problem);
+
+/*
+ * Strict mode for large numbers. These give the answers of
+ * pc_is_prime_decimal_threads, pc_next_prime_decimal_threads and
+ * pc_prev_prime_decimal_threads with strict mode, as pc_is_prime_strict_u64
+ * does for 64-bit numbers. Every prime answer for 2^64 and above comes from
+ * a proof that does not depend on the generalized Riemann hypothesis. When
+ * no such proof decides a number, the functions return PC_NO_PROOF and
+ * change no output; usage.md lists the sizes where that happens and how long
+ * it takes. The other parameters and status values are those of the
+ * functions with the same name without _strict.
+ */
+PRIME_CAPACITOR_API pc_status pc_is_prime_strict_decimal(const char *text, size_t text_length, size_t maximum_bits,
+                                                         unsigned thread_count, bool *result);
+PRIME_CAPACITOR_API pc_status pc_next_prime_strict_decimal(const char *text, size_t text_length,
+                                                           size_t maximum_bits, unsigned thread_count, char *buffer,
+                                                           size_t buffer_size);
+PRIME_CAPACITOR_API pc_status pc_prev_prime_strict_decimal(const char *text, size_t text_length,
+                                                           size_t maximum_bits, unsigned thread_count, char *buffer,
+                                                           size_t buffer_size);
 
 #ifdef __cplusplus
 } /* extern "C" */

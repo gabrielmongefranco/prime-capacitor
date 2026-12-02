@@ -3,12 +3,12 @@ This file is part of Prime Capacitor
 prime-capacitor.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: C++17 interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers, plus the optional larger prime table.
          It also includes the interfaces for large numbers, factoring,
          combinatorial numbers, prime exponents, numbers of the form b^n + c,
-         and the RSA key audit.
+         the RSA key audit, and the primality proofs with their certificates.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -72,6 +72,17 @@ enum class Mode {
 class PRIME_CAPACITOR_TYPE_API InternalError : public std::logic_error {
 public:
     using std::logic_error::logic_error;
+};
+
+/// Thrown by is_prime, next_prime and previous_prime for a BigInteger in
+/// strict mode when no proof that strict mode allows could decide whether a
+/// number of 2^64 or more is prime. Strict mode never falls back to a test
+/// whose correctness depends on the generalized Riemann hypothesis there. The
+/// message says which methods were tried; usage.md lists the sizes where this
+/// happens.
+class PRIME_CAPACITOR_TYPE_API ProofNotFoundError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
 };
 
 /// Is prime. Returns true when n is prime. The answer is exact for every n.
@@ -225,5 +236,6 @@ private:
 #include "valuations.hpp"
 #include "power-forms.hpp"
 #include "key-audit.hpp"
+#include "primality-proof.hpp"
 
 #endif // PRIME_CAPACITOR_PRIME_CAPACITOR_HPP

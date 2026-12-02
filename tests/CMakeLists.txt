@@ -2,7 +2,7 @@
 # tests/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-01
+# Last Modified: 2026-12-02
 # Summary: Builds the test programs and registers each one with CTest, with
 #          the quick tier of checks by default and the long tier when
 #          PRIME_CAPACITOR_LONG_TESTS is ON.
@@ -151,3 +151,15 @@ prime_capacitor_add_test(test-structured-numbers test-structured-numbers.cpp HAS
 prime_capacitor_add_test(test-valuations test-valuations.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-power-forms test-power-forms.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-key-audit test-key-audit.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-apr-cl test-apr-cl.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-ecpp test-ecpp.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-primality-certificate test-primality-certificate.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-primality-proof test-primality-proof.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+
+# The certificate checker may include only the headers that the script
+# allows, and may not call the prover, so that it stays independent of it.
+add_test(NAME test-certificate-check-includes
+    COMMAND ${CMAKE_COMMAND}
+        "-DSOURCE_DIRECTORY=${PROJECT_SOURCE_DIR}/src"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check-certificate-includes.cmake")
+set_tests_properties(test-certificate-check-includes PROPERTIES TIMEOUT 60)

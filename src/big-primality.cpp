@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-primality.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: Is prime, next prime, and previous prime for numbers of up to
          131,072 bits. Numbers of 2^64 and above are proven prime with the
          tests for Mersenne and Proth numbers when they have one of those
@@ -265,10 +265,10 @@ private:
 #if defined(PRIME_CAPACITOR_THREADS)
         // A thread for which no group is left would do nothing, so the count
         // never exceeds the number of remaining groups.
-        const std::size_t threads_to_use = std::min<std::size_t>(thread_count, group_count - end_group);
-        if (threads_to_use > 1) {
+        const std::size_t useful_threads = std::min<std::size_t>(thread_count, group_count - end_group);
+        if (useful_threads > 1) {
             return passes_groups_on_threads(bases, correction, end_group, group_count,
-                                            static_cast<unsigned>(threads_to_use - 1));
+                                            static_cast<unsigned>(useful_threads - 1));
         }
 #else
         static_cast<void>(thread_count); // Without thread support every group runs on the calling thread.
@@ -542,8 +542,6 @@ bool passes_strong_test_to_base_2(const std::vector<Word>& n) {
     return setup.passes_base_2();
 }
 
-namespace {
-
 /// Checks a thread count from a caller and returns the number of threads to
 /// use, from 1 to maximum_thread_count.
 unsigned threads_to_use(unsigned thread_count) {
@@ -565,6 +563,8 @@ unsigned threads_to_use(unsigned thread_count) {
     return 1;
 #endif
 }
+
+namespace {
 
 // ### Searches ###
 

@@ -3,9 +3,11 @@ This file is part of Prime Capacitor
 big-primality.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: Internal interface of the bounded-base test for large numbers, so
-         that the tests can run it with a small number of bases at a time.
+         that the tests can run it with a small number of bases at a time,
+         and the check of a caller's thread count that every test for large
+         numbers shares.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -58,6 +60,13 @@ bool passes_bounded_base_test(const std::vector<Word>& n, unsigned thread_count,
 /// n very likely prime but not proven. It takes one modular squaring of n
 /// per bit of n, so its time grows with the cube of the length of n.
 bool passes_strong_test_to_base_2(const std::vector<Word>& n);
+
+/// Checks a thread count from a caller and returns the number of threads to
+/// use, from 1 to maximum_thread_count: all_processors (0) becomes the
+/// processor count, and every count becomes 1 without thread support.
+/// Throws std::invalid_argument when thread_count is above
+/// maximum_thread_count.
+unsigned threads_to_use(unsigned thread_count);
 
 } // namespace prime_capacitor::detail
 
