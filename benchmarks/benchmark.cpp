@@ -3,15 +3,16 @@ This file is part of Prime Capacitor
 benchmark.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-01
+Last Modified: 2026-12-02
 Summary: Benchmark program. It times is prime, next prime, and previous prime on
          fixed batches of 64-bit inputs and of large numbers up to 1,024 bits,
          proofs of 512-bit and 1,024-bit primes on one thread and on every
          processor, and Mersenne and Proth primes of up to 19,937 bits. It
          compares is prime with a textbook test, times prime counts, the
-         n-th prime, and arithmetic and factoring of large numbers of up to
-         2,097,151 bits, and prints the timing tables that the documentation
-         quotes.
+         n-th prime, arithmetic and factoring of large numbers of up to
+         2,097,151 bits, and the primality proofs (the bounded-base test,
+         APR-CL, ECPP and the certificate check) of 256 to 2,048 bits, and
+         prints the timing tables that the documentation quotes.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -521,10 +522,17 @@ void print_help() {
                  "10^7, or 10^8 numbers with the memory of a list of prime counts stored every\n"
                  "block. Two more tables time factoring and the helpers modulo a prime for 64-bit\n"
                  "numbers, and arithmetic and factoring of large numbers of up to 2,097,151 bits.\n"
-                 "The full run takes under a minute, and needs about 400 MB of memory for the range\n"
-                 "near 2^64.\n"
+                 "The last table times the primality proofs: the bounded-base test, APR-CL, ECPP and\n"
+                 "the certificate check, on primes and on a composite number of 256 to 2,048 bits, on\n"
+                 "one thread and on every processor.\n"
                  "\n"
-                 "Usage: prime-capacitor-benchmark [--quick] [--table-limit N] [--help]\n"
+                 "The run without the proofs takes about a minute, and needs about 400 MB of memory\n"
+                 "for the range near 2^64. The proofs up to 2,048 bits add about 15 minutes with the\n"
+                 "AVX-512 IFMA instructions and about 45 minutes without them, most of it in the\n"
+                 "bounded-base test.\n"
+                 "\n"
+                 "Usage: prime-capacitor-benchmark [--quick] [--table-limit N] [--maximum-proof-bits N]\n"
+                 "                                 [--help]\n"
                  "\n"
                  "Options:\n"
                  "  --quick          Use small batches. The run takes a few seconds, and its\n"
@@ -539,6 +547,10 @@ void print_help() {
               << ".\n"
                  "                   The table uses one byte of memory for every 30 integers, which\n"
                  "                   is about 143 MB for N = 4294967296.\n"
+                 "  --maximum-proof-bits N\n"
+                 "                   Time the proofs only up to N bits, from 0 to 4096. The default\n"
+                 "                   is 2048, and 0 leaves the proofs out. --quick times them at\n"
+                 "                   256 and 512 bits only.\n"
                  "  --help           Show this text.\n"
                  "\n"
                  "The program exits with 0 when it finishes, 1 when a check fails, and 2 when it\n"
@@ -551,6 +563,8 @@ struct Options {
     bool show_help = false;
     bool quick = false;
     std::optional<std::uint64_t> table_limit;
+    /// The largest size of the proof section, in bits; 0 leaves it out.
+    std::size_t maximum_proof_bits = 2048;
 };
 
 /// Thrown when the command line is not understood. The message is shown to the person.
@@ -591,6 +605,28 @@ std::uint64_t parse_table_limit(std::string_view text) {
     return value;
 }
 
+/// Reads the largest size of the proof section: 0, or a whole number of bits
+/// up to 4,096.
+std::size_t parse_maximum_proof_bits(std::string_view text) {
+    constexpr std::size_t maximum = 4096;
+    std::size_t value = 0;
+    if (text.empty()) {
+        throw UsageError("The option --maximum-proof-bits needs a number after it, such as --maximum-proof-bits 1024.");
+    }
+    for (const char character : text) {
+        if (character < '0' || character > '9') {
+            throw UsageError("The size \"" + std::string(text) +
+                             "\" is not a whole number. Use digits only, such as --maximum-proof-bits 1024.");
+        }
+        value = value * 10 + static_cast<std::size_t>(character - '0');
+        if (value > maximum) {
+            throw UsageError("The size " + std::string(text) + " is above the maximum of 4096 bits. Use a smaller "
+                             "size, or 0 to leave out the proofs.");
+        }
+    }
+    return value;
+}
+
 Options parse_options(int argument_count, char** arguments) {
     Options options;
     const std::string_view table_limit_prefix = "--table-limit=";
@@ -608,6 +644,13 @@ Options parse_options(int argument_count, char** arguments) {
             options.table_limit = parse_table_limit(arguments[index]);
         } else if (argument.substr(0, table_limit_prefix.size()) == table_limit_prefix) {
             options.table_limit = parse_table_limit(argument.substr(table_limit_prefix.size()));
+        } else if (argument == "--maximum-proof-bits") {
+            if (index + 1 >= argument_count) {
+                throw UsageError("The option --maximum-proof-bits needs a number after it, such as "
+                                 "--maximum-proof-bits 1024.");
+            }
+            ++index;
+            options.maximum_proof_bits = parse_maximum_proof_bits(arguments[index]);
         } else {
             throw UsageError("The option \"" + std::string(argument) +
                              "\" is not known. Run the program with --help to see the options.");
@@ -1018,11 +1061,12 @@ void run_large_number_section(bool quick, const BatchSizes& sizes) {
     // ### Describe The Rows ###
 
     std::cout << "\nLarge numbers\n";
-    std::cout << "Inputs of 2^64 and above use the bounded-base test, except Mersenne and Proth numbers, which\n"
-                 "use their own exact tests. Each composite row is the best of "
+    std::cout << "Inputs of 2^64 and above use the bounded-base test below 768 bits and APR-CL from 768 to 4,096\n"
+                 "bits, except Mersenne and Proth numbers, which use their own exact tests. Each composite row\n"
+                 "is the best of "
               << sizes.library_passes << (sizes.library_passes == 1 ? " pass" : " passes")
               << ".\nThe other rows time a single pass, because proving a number prime takes milliseconds to seconds.\n"
-                 "The rows that name a thread count spread the bounded-base test over that many threads, and\n"
+                 "The rows that name a thread count spread the test over that many threads, and\n"
                  "the rows marked (all) ask for one thread for each processor. The other rows use one thread.\n"
                  "Checksum is the number of primes found for is prime, and the sum of the lowest 64 bits of\n"
                  "the results for the searches, wrapped at 2^64.\n";
@@ -1100,6 +1144,320 @@ void run_large_number_section(bool quick, const BatchSizes& sizes) {
     // ### Time The Special Forms ###
 
     run_special_form_rows(quick);
+}
+
+// ### Primality Proofs ###
+
+/// A composite number of one size of the proof section. It passes the strong
+/// test to base 2, so it reaches the proofs instead of failing at once. Each
+/// is a product p * (2p - 1), taken from data/test-vectors-proofs.csv, where
+/// tools/generate-big-test-vectors.py builds it.
+struct ProofComposite {
+    std::size_t bits;
+    const char* digits;
+};
+
+constexpr ProofComposite proof_composites[] = {
+    {256,
+     "64842435892198323063880992941025080628805660152286397459450439464963333856901"
+    },
+    {512,
+     "890208273030164439016402097120236304656694160857525223965690641898214818442781021904351408920672"
+     "9567030520459783040266548778584948333246259187584653646221"
+    },
+    {768,
+     "153731023610290616957142724526933136484074246175562342811002494313843839645304971828599164489537"
+     "450821207884985956864231232466234890992118705091750352073849028258847917374037402309409484344793"
+     "9807411765387827768318629813277180243253"
+    },
+    {1024,
+     "104812400646646199404437410937422125030230309150905254968065532619218155641590909573472175805499"
+     "868460405218055402673453384408684578829735055609303930291219070111049513165672130109711778846307"
+     "132547532586488524155213832972544664773386200696503506437524929789724696053037268413633156900064"
+     "025234786967667246653"
+    },
+    {1536,
+     "163367179742333130125909405782051931719397007633965451589357532672630544537579957485365248756742"
+     "803168429492493211515354979472488466426595041584906181680567077409644444347405443984096511295117"
+     "451435926916611712735584680690325882687868500252672396319586242720561463551491512284232309399254"
+     "889571303477579687972360753003977489999116669513675411719046830790730078712879031853859103222426"
+     "0737637317366894430795404103475168347224456121778270211101756872467128622676653"
+    },
+    {2048,
+     "221520069422500315644392683420609515847757832932529139286660686370055953417905651341949566401496"
+     "207093223725806758616601164249426822806549659213738084069037607063134041239836132201930490196346"
+     "494972181931596969625075355935648407544455597993638605555626152252911603837184233010401049525042"
+     "535473854529536662836298553629086842279048611943008415435143306943714405721806683327579267009683"
+     "164010824322332889511721192439056314577510721455509823903279712572528424720693960121431609346921"
+     "988665574474923488006583171453168119876982311992127890957935419910799273152925173618469545801577"
+     "37823643733227802390702967100124888513181"
+    }
+};
+
+/// The sizes of the proof section, in bits. The full run measures every size
+/// up to --maximum-proof-bits, and --quick only the first two.
+constexpr std::size_t proof_sizes[] = {256, 512, 768, 1024, 1536, 2048};
+constexpr std::size_t quick_proof_size_count = 2;
+
+/// Up to this size each time is the best of proof_repeats runs; above it one
+/// run is timed, because one run takes seconds to minutes.
+constexpr std::size_t proof_repeat_maximum_bits = 1024;
+constexpr int proof_repeats = 3;
+
+/// The number of primes from random starts at each size, after the prime
+/// below 2^bits.
+constexpr std::size_t proof_random_prime_count = 3;
+
+/// The odd primes below 1,000 that the candidate search divides by.
+std::vector<std::uint64_t> small_odd_primes() {
+    std::vector<std::uint64_t> primes;
+    for (std::uint64_t value = 3; value < 1000; value += 2) {
+        if (prime_capacitor::is_prime(value)) {
+            primes.push_back(value);
+        }
+    }
+    return primes;
+}
+
+/// The first odd number from start, upward or downward, that has no prime
+/// factor below 1,000 and passes the Fermat test to base 2. The proofs that
+/// the section times then decide it; it is a prime in every measured case,
+/// and the section checks that every method agrees. Searching this way takes
+/// a fraction of a second, where a proven next_prime would take as long as
+/// the proofs being timed.
+BigInteger proof_candidate(BigInteger start, bool upward) {
+    static const std::vector<std::uint64_t> divisors = small_odd_primes();
+    if (start.is_even()) {
+        start = upward ? start.plus(1) : start.minus(1);
+    }
+    for (;;) {
+        bool has_small_factor = false;
+        for (const std::uint64_t divisor : divisors) {
+            if (start.modulo(BigInteger(divisor)).bit_length() == 0) {
+                has_small_factor = true;
+                break;
+            }
+        }
+        if (!has_small_factor &&
+            prime_capacitor::power_modulo(BigInteger(2), start.minus(1), start) == BigInteger(1)) {
+            return start;
+        }
+        start = upward ? start.plus(2) : start.minus(2);
+    }
+}
+
+/// The best time of repeats calls of operation, in nanoseconds, and the result
+/// of the last call.
+template <typename Result, typename Operation>
+std::pair<double, Result> best_time(int repeats, Operation operation) {
+    double best = std::numeric_limits<double>::infinity();
+    Result result{};
+    for (int repeat = 0; repeat < repeats; ++repeat) {
+        const Clock::time_point start = Clock::now();
+        result = operation();
+        const Clock::time_point end = Clock::now();
+        best = std::min(best, std::chrono::duration<double, std::nano>(end - start).count());
+    }
+    return {best, result};
+}
+
+const char* proof_result_text(prime_capacitor::ProofResult result) noexcept {
+    switch (result) {
+    case prime_capacitor::ProofResult::prime:
+        return "prime";
+    case prime_capacitor::ProofResult::composite:
+        return "composite";
+    case prime_capacitor::ProofResult::unknown:
+        break;
+    }
+    return "unknown";
+}
+
+/// The number of step lines in a certificate.
+std::size_t certificate_step_count(const std::string& certificate) {
+    std::size_t count = 0;
+    for (std::size_t place = certificate.find("\nstep "); place != std::string::npos;
+         place = certificate.find("\nstep ", place + 1)) {
+        ++count;
+    }
+    return count;
+}
+
+/// The times of one input of the proof section, in nanoseconds.
+struct ProofTimes {
+    double bounded_base = 0.0;
+    double apr_cl = 0.0;
+    double ecpp = 0.0;
+    double check = 0.0;  // 0 when ECPP gave no certificate.
+    bool ecpp_proved = false;
+};
+
+constexpr int proof_label_width = 26;
+constexpr int proof_column_width = 18;
+constexpr int proof_count_width = 8;
+constexpr int proof_bytes_width = 10;
+
+void print_proof_table_header(const char* first_column) {
+    std::cout << std::left << std::setw(proof_label_width) << first_column << std::right << std::setw(bits_width)
+              << "Bits" << std::setw(proof_column_width) << "Bounded-base" << std::setw(proof_column_width)
+              << "APR-CL" << std::setw(proof_column_width) << "ECPP" << std::setw(proof_column_width) << "ECPP result"
+              << std::setw(proof_count_width) << "Steps" << std::setw(proof_bytes_width) << "Bytes"
+              << std::setw(proof_column_width) << "Check" << '\n';
+    std::cout << std::string(static_cast<std::size_t>(proof_label_width + bits_width + 5 * proof_column_width +
+                                                      proof_count_width + proof_bytes_width),
+                             '-')
+              << '\n';
+}
+
+/// Times the three methods and the certificate check on one input, prints its
+/// row, and checks that APR-CL, ECPP and the bounded-base test agree. ECPP may
+/// answer unknown; it must never contradict the others.
+ProofTimes run_proof_row(const std::string& label, const BigInteger& n, unsigned thread_count, int repeats) {
+    ProofTimes times;
+    const std::pair<double, bool> bounded_run =
+        best_time<bool>(repeats, [&] { return prime_capacitor::is_prime_bounded_base(n, thread_count); });
+    times.bounded_base = bounded_run.first;
+    const bool bounded_answer = bounded_run.second;
+    const std::pair<double, prime_capacitor::ProofResult> apr_cl_run = best_time<prime_capacitor::ProofResult>(
+        repeats, [&] { return prime_capacitor::prove_prime_apr_cl(n, thread_count); });
+    times.apr_cl = apr_cl_run.first;
+    const prime_capacitor::ProofResult apr_cl_answer = apr_cl_run.second;
+    prime_capacitor::EcppOptions options;
+    options.thread_count = thread_count;
+    const std::pair<double, prime_capacitor::EcppProof> ecpp_run = best_time<prime_capacitor::EcppProof>(
+        repeats, [&] { return prime_capacitor::prove_prime_ecpp(n, options); });
+    times.ecpp = ecpp_run.first;
+    const prime_capacitor::EcppProof& proof = ecpp_run.second;
+
+    const prime_capacitor::ProofResult expected =
+        bounded_answer ? prime_capacitor::ProofResult::prime : prime_capacitor::ProofResult::composite;
+    if (apr_cl_answer != expected ||
+        (proof.result != expected && proof.result != prime_capacitor::ProofResult::unknown)) {
+        report_large_number_defect("The bounded-base test, APR-CL and ECPP disagree about the " +
+                                   std::to_string(n.bit_length()) + "-bit input \"" + label + "\".");
+    }
+
+    std::string steps = "-";
+    std::string bytes = "-";
+    std::string check = "-";
+    if (proof.result == prime_capacitor::ProofResult::prime) {
+        const std::pair<double, bool> check_run = best_time<bool>(
+            repeats, [&] { return prime_capacitor::check_primality_certificate(proof.certificate, n).valid; });
+        const double check_time = check_run.first;
+        if (!check_run.second) {
+            report_large_number_defect("The checker rejected the certificate of the " +
+                                       std::to_string(n.bit_length()) + "-bit input \"" + label + "\".");
+        }
+        times.check = check_time;
+        times.ecpp_proved = true;
+        steps = std::to_string(certificate_step_count(proof.certificate));
+        bytes = std::to_string(proof.certificate.size());
+        check = format_duration(check_time);
+    }
+    std::cout << std::left << std::setw(proof_label_width) << label << std::right << std::setw(bits_width)
+              << n.bit_length() << std::setw(proof_column_width) << format_duration(times.bounded_base)
+              << std::setw(proof_column_width) << format_duration(times.apr_cl) << std::setw(proof_column_width)
+              << format_duration(times.ecpp) << std::setw(proof_column_width) << proof_result_text(proof.result)
+              << std::setw(proof_count_width) << steps << std::setw(proof_bytes_width) << bytes
+              << std::setw(proof_column_width) << check << std::endl;
+    return times;
+}
+
+/// The inputs of one size: the largest prime below 2^bits, primes from
+/// seeded random starts, and the composite that passes base 2.
+std::vector<std::pair<std::string, BigInteger>> proof_inputs(std::size_t bits, std::size_t random_count) {
+    std::vector<std::pair<std::string, BigInteger>> inputs;
+    inputs.emplace_back("Prime below 2^" + std::to_string(bits),
+                        proof_candidate(BigInteger::power_of_two(bits).minus(1), false));
+    SplitMix64 generator(input_seed ^ 0x50524F4F46u ^ static_cast<std::uint64_t>(bits));
+    while (inputs.size() < 1 + random_count) {
+        const BigInteger prime = proof_candidate(random_odd_number(generator, bits), true);
+        if (prime.bit_length() == bits) {
+            inputs.emplace_back("Prime from random start " + std::to_string(inputs.size()), prime);
+        }
+    }
+    for (const ProofComposite& composite : proof_composites) {
+        if (composite.bits == bits) {
+            inputs.emplace_back("Composite, passes base 2", BigInteger::from_decimal(composite.digits, bits));
+        }
+    }
+    return inputs;
+}
+
+/// Times the bounded-base test, APR-CL, ECPP and the certificate check on
+/// primes and on a composite number of each size, on one thread and on every
+/// processor, and prints the mean times of the primes and their ratios.
+void run_proof_section(bool quick, std::size_t maximum_proof_bits) {
+    if (maximum_proof_bits < proof_sizes[0]) {
+        return;
+    }
+    const unsigned all_threads = threads_for_all_processors();
+    std::cout << "\nPrimality proofs\n";
+    std::cout << "Each input is timed with the bounded-base test (is_prime_bounded_base), APR-CL\n"
+                 "(prove_prime_apr_cl), and ECPP (prove_prime_ecpp, which includes the check of its own\n"
+                 "certificate). Check is a second check of that certificate with check_primality_certificate,\n"
+                 "Steps the number of steps of the certificate, and Bytes its size. Up to "
+              << proof_repeat_maximum_bits << " bits each time is the\nbest of " << proof_repeats
+              << " runs; above it one run is timed. The composite input of each size passes the strong\n"
+                 "test to base 2, so it reaches the proofs.\n";
+    if (quick) {
+        std::cout << "This quick run times one prime and the composite number at 256 and 512 bits, once\n"
+                     "each, on one thread.\n";
+    }
+
+    for (const unsigned thread_count : {1u, prime_capacitor::all_processors}) {
+        if (quick && thread_count != 1u) {
+            break;
+        }
+        const unsigned used = thread_count == 1u ? 1u : all_threads;
+        std::cout << '\n' << "On " << thread_text(used) << (thread_count == 1u ? "" : " (all processors)") << ":\n";
+        print_proof_table_header("Input");
+        std::vector<std::string> summaries;
+        std::size_t size_index = 0;
+        for (const std::size_t bits : proof_sizes) {
+            if (bits > maximum_proof_bits || (quick && size_index >= quick_proof_size_count)) {
+                break;
+            }
+            ++size_index;
+            const int repeats = quick || bits > proof_repeat_maximum_bits ? 1 : proof_repeats;
+            // The ECPP mean and ratio count only the primes that ECPP proved.
+            ProofTimes sum;
+            double bounded_base_of_proved = 0.0;
+            std::size_t prime_count = 0;
+            std::size_t proved_count = 0;
+            for (const auto& [label, n] : proof_inputs(bits, quick ? 0 : proof_random_prime_count)) {
+                const ProofTimes times = run_proof_row(label, n, thread_count, repeats);
+                if (label.rfind("Prime", 0) == 0) {
+                    sum.bounded_base += times.bounded_base;
+                    sum.apr_cl += times.apr_cl;
+                    ++prime_count;
+                    if (times.ecpp_proved) {
+                        sum.ecpp += times.ecpp;
+                        bounded_base_of_proved += times.bounded_base;
+                        ++proved_count;
+                    }
+                }
+            }
+            const double count = static_cast<double>(prime_count);
+            std::ostringstream summary;
+            summary << std::fixed << std::setprecision(1) << "  " << bits << " bits: bounded-base "
+                    << format_duration(sum.bounded_base / count) << ", APR-CL " << format_duration(sum.apr_cl / count)
+                    << " (bounded-base / APR-CL " << sum.bounded_base / sum.apr_cl << "); ECPP proved "
+                    << proved_count << " of " << prime_count;
+            if (proved_count != 0) {
+                summary << ", mean " << format_duration(sum.ecpp / static_cast<double>(proved_count))
+                        << " (bounded-base / ECPP " << bounded_base_of_proved / sum.ecpp << ")";
+            }
+            summary << '.';
+            summaries.push_back(summary.str());
+        }
+        std::cout << "Mean times of the primes:\n";
+        for (const std::string& summary : summaries) {
+            std::cout << summary << '\n';
+        }
+    }
+    std::cout << "\nAPR-CL and ECPP agreed with the bounded-base test on every proof input, and every\n"
+                 "certificate passed the second check.\n";
 }
 
 // ### Prime Counts ###
@@ -1537,6 +1895,7 @@ int run(const Options& options) {
     run_prime_count_section(options.quick);
     run_factoring_section(options.quick);
     run_large_factoring_section(options.quick);
+    run_proof_section(options.quick, options.maximum_proof_bits);
     if (options.table_limit) {
         run_table_section(*options.table_limit, sizes);
     }
