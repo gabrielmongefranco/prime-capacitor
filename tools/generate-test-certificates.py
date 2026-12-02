@@ -106,9 +106,16 @@ MIXED_TOP_BITS = (100, 150, 200)
 SMALL_STEP_NUMBERS = (2, 3, 5, 2**64 - 59)
 
 # The bases of the strong test that the generated numbers must pass. For a
-# number below 3.3 * 10^24 passing all of them shows that it is prime, which
-# covers every number of a small step.
+# number below STRONG_TEST_PROOF_LIMIT, passing all of them shows that it is
+# prime, which covers every number of a small step and both forged factors.
+# Above that limit, passing them only selects candidates, and the C++ test
+# checks every step of every written certificate.
 STRONG_TEST_BASES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)
+
+# The smallest composite number that passes the strong test to every base in
+# STRONG_TEST_BASES: 318665857834031151167461 = 399165290221 * 798330580441,
+# about 3.19 * 10^23. tests/test-tricky-composites.cpp lists the same number.
+STRONG_TEST_PROOF_LIMIT = 318665857834031151167461
 
 # Curve orders are searched for a large prime cofactor q after removing the
 # prime factors below this bound.
@@ -184,7 +191,9 @@ def passes_strong_test(n, base):
 
 def passes_strong_tests(n):
     """Return True when n passes trial division by the bases and the strong
-    test to each of them. Below 3.3 * 10^24 this shows that n is prime."""
+    test to each of them. Below STRONG_TEST_PROOF_LIMIT this shows that n is
+    prime. At or above it, a composite n can pass, so the result only selects
+    a candidate."""
     if n < 2:
         return False
     for base in STRONG_TEST_BASES:
@@ -530,8 +539,10 @@ def check_forged_certificate():
     the point arithmetic, and that its number is the product of its factors."""
     values = FORGED_STEP
     n, a, b, m, q, x, y = (values[key] for key in ECPP_KEYS)
-    if math.prod(FORGED_FACTORS) != n or not all(passes_strong_tests(factor) for factor in FORGED_FACTORS):
-        raise SelfCheckError("The number of the forged certificate is not the product of its two factors.")
+    if math.prod(FORGED_FACTORS) != n or not all(
+        factor < STRONG_TEST_PROOF_LIMIT and passes_strong_tests(factor) for factor in FORGED_FACTORS
+    ):
+        raise SelfCheckError("The number of the forged certificate is not the product of its two prime factors.")
     cheap_checks_pass = (
         n % 6 in (1, 5)
         and all(0 <= value < n for value in (a, b, x, y))

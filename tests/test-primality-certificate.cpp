@@ -10,7 +10,8 @@ Summary: Tests of the certificate checker: its limits; the name and the
          it must reject; one hand-built certificate for each problem, with
          the expected problem and line; every single change to the committed
          certificates, which it must reject unless the changed value is
-         interchangeable; malformed text; the work limit; and small steps.
+         interchangeable; the order in which the checks of different steps
+         run; malformed text; the work limit; and small steps.
          The long tier adds more changed values and 200,000 changed copies
          of the example certificate.
 Notes: See README file for documentation and full license information.
@@ -102,6 +103,35 @@ constexpr const char* example_point_of_small_order_y = "61763858004139507042";
 constexpr const char* example_other_curve_a = "68229687828960331797";
 constexpr const char* example_other_curve_x = "10030617429605439951";
 constexpr const char* example_other_curve_y = "24697245912572475650";
+
+/// A valid elliptic curve step with m = 2q, the smallest m that the format
+/// allows for its q. The curve is y^2 = x^3 + ax, whose point (0, 0) has
+/// order 2, and q is below 2^64, so a small step for q follows.
+constexpr const char* double_cofactor_n = "25341104367971814977";
+constexpr const char* double_cofactor_a = "11263564477279978186";
+constexpr const char* double_cofactor_m = "25341104358299901386";
+constexpr const char* double_cofactor_q = "12670552179149950693";
+constexpr const char* double_cofactor_x = "24941014622601221127";
+constexpr const char* double_cofactor_y = "3341866229916651270";
+
+/// The line numbers of data/certificates/generated-mixed-01.txt: an elliptic
+/// curve step, a Pocklington step, another elliptic curve step and a small
+/// step.
+constexpr std::uint64_t mixed_first_m_line = 12;
+constexpr std::uint64_t mixed_first_x_line = 14;
+constexpr std::uint64_t mixed_first_y_line = 15;
+constexpr std::uint64_t mixed_second_a_line = 19;
+constexpr std::uint64_t mixed_third_m_line = 24;
+constexpr std::uint64_t mixed_third_x_line = 26;
+constexpr std::uint64_t mixed_third_y_line = 27;
+
+/// The points q * P for the points P of the first and the third step of
+/// data/certificates/generated-mixed-01.txt. (m/q) times each is O, so each
+/// fails an expensive check with point_order_wrong on the m line of its step.
+constexpr const char* mixed_first_small_order_x = "257665931688003177706186617086";
+constexpr const char* mixed_first_small_order_y = "443777004921783985293032067338";
+constexpr const char* mixed_third_small_order_x = "967661185776583258949";
+constexpr const char* mixed_third_small_order_y = "848351668646149662848";
 
 /// The factors of the number of data/certificates/forged-composite.txt.
 constexpr std::uint64_t forged_factor_small = 59617;
@@ -603,6 +633,24 @@ void check_one_case_per_problem(const std::string& example) {
     expect_problem("q = 2", with_line(example, example_q_line, "q 2"), CertificateProblem::q_too_small,
                    example_q_line);
 
+    // The format asks for m >= 2q, so a step with m = 2q is valid. A curve
+    // y^2 = x^3 + ax always has a point of order 2, so this shape is common.
+    const std::string double_cofactor =
+        certificate_of(double_cofactor_n,
+                       {"step ecpp", std::string("n ") + double_cofactor_n, std::string("a ") + double_cofactor_a,
+                        "b 0", std::string("m ") + double_cofactor_m, std::string("q ") + double_cofactor_q,
+                        std::string("x ") + double_cofactor_x, std::string("y ") + double_cofactor_y, "step small",
+                        std::string("n ") + double_cofactor_q});
+    CHECK(BigInteger::from_decimal(double_cofactor_m) == BigInteger::from_decimal(double_cofactor_q).times(2));
+    expect_valid("m = 2q", double_cofactor, double_cofactor_n);
+    // One less than 2q is not a multiple of q, and is rejected on the q line.
+    const std::uint64_t double_cofactor_m_line = 8;
+    const std::uint64_t double_cofactor_q_line = 9;
+    expect_problem("m = 2q - 1",
+                   with_line(double_cofactor, double_cofactor_m_line,
+                             "m " + BigInteger::from_decimal(double_cofactor_m).minus(1).to_decimal()),
+                   CertificateProblem::q_does_not_divide_m, double_cofactor_q_line);
+
     // The expensive checks of an elliptic curve step.
     expect_problem("a point of small order",
                    with_line(with_line(example, example_x_line,
@@ -653,6 +701,42 @@ void check_one_case_per_problem(const std::string& example) {
         expect_problem("a base whose power is 1", with_line(chain, a_line, "a " + power_base.to_decimal()),
                        CertificateProblem::pocklington_failed, a_line);
     }
+}
+
+// ### Order Of The Checks Between Steps ###
+
+/// The checker runs the cheap checks of every step before any expensive
+/// check, and the expensive checks from the first step to the last, so two
+/// checkers that follow the format report the same problem and line.
+void check_order_between_steps() {
+    const std::string chain = read_certificate("generated-mixed-01.txt");
+    if (chain.empty()) {
+        return;
+    }
+    const std::string first_small_order =
+        with_line(with_line(chain, mixed_first_x_line, std::string("x ") + mixed_first_small_order_x),
+                  mixed_first_y_line, std::string("y ") + mixed_first_small_order_y);
+    const std::string third_small_order =
+        with_line(with_line(chain, mixed_third_x_line, std::string("x ") + mixed_third_small_order_x),
+                  mixed_third_y_line, std::string("y ") + mixed_third_small_order_y);
+    expect_problem("an expensive failure in the first step", first_small_order,
+                   CertificateProblem::point_order_wrong, mixed_first_m_line);
+    expect_problem("an expensive failure in the third step", third_small_order,
+                   CertificateProblem::point_order_wrong, mixed_third_m_line);
+
+    // The second step fails a cheap check, which is reported before the
+    // expensive failure of the first step.
+    expect_problem("an expensive failure in the first step and a cheap failure in the second",
+                   with_line(first_small_order, mixed_second_a_line, "a 1"), CertificateProblem::value_out_of_range,
+                   mixed_second_a_line);
+
+    // Both the first and the third step fail an expensive check, and the
+    // first step is reported.
+    const std::string both_small_order =
+        with_line(with_line(first_small_order, mixed_third_x_line, std::string("x ") + mixed_third_small_order_x),
+                  mixed_third_y_line, std::string("y ") + mixed_third_small_order_y);
+    expect_problem("expensive failures in the first and the third step", both_small_order,
+                   CertificateProblem::point_order_wrong, mixed_first_m_line);
 }
 
 // ### Interchangeable Values ###
@@ -918,6 +1002,14 @@ void check_malformed_input(const std::string& example) {
                    example_b_line);
     expect_problem("byte 0x80", with_line(example, example_comment_line, "# \x80"),
                    CertificateProblem::bad_character, example_comment_line);
+    expect_problem("byte 0x7F", with_line(example, example_comment_line, "# \x7F"),
+                   CertificateProblem::bad_character, example_comment_line);
+    expect_problem("byte 0x1F", with_line(example, example_comment_line, "# \x1F"),
+                   CertificateProblem::bad_character, example_comment_line);
+
+    // The first and the last printable bytes, 0x20 and 0x7E, are allowed.
+    expect_valid("a comment with bytes 0x20 and 0x7E", with_line(example, example_comment_line, "# ~"),
+                 example_number);
 
     // Numbers that are not plain decimal digits.
     expect_problem("leading zero", with_line(example, example_m_line, "m 077482862942051566610"),
@@ -1036,6 +1128,15 @@ void check_work_limit() {
             const auto start = std::chrono::steady_clock::now();
             expect_problem(label, text, CertificateProblem::too_much_work, 0);
             CHECK(std::chrono::steady_clock::now() - start < quick_refusal_time);
+
+            // The work check comes before the conversion of any number, so
+            // it also comes before the comparison with the caller's number.
+            const BigInteger caller_numbers[] = {
+                BigInteger(5), BigInteger::from_decimal(number, prime_capacitor::maximum_certificate_bits)};
+            for (const BigInteger& caller_number : caller_numbers) {
+                expect_problem(label + " for the number " + caller_number.to_decimal().substr(0, 8), text,
+                               CertificateProblem::too_much_work, 0, &caller_number);
+            }
         } else {
             // The work passes, and the first step fails because its number is even.
             expect_problem(label, text, CertificateProblem::pocklington_failed, 5);
@@ -1271,6 +1372,7 @@ void run_tests() {
     }
     check_committed_certificates();
     check_one_case_per_problem(example);
+    check_order_between_steps();
     check_malformed_input(example);
     check_work_limit();
     check_small_steps();
