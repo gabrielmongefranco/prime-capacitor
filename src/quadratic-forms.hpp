@@ -52,6 +52,16 @@ int jacobi_symbol_small(std::uint64_t a, std::uint64_t m) noexcept;
 /// Legendre symbol, so -1 proves that a is not a square modulo m.
 int jacobi_symbol_of_words(const Words& a, const Words& m);
 
+/// Non-squares modulo a large n are searched for among the numbers from 2 up
+/// to this limit, by the Jacobi symbol. For a prime n the search fails only
+/// when each of the 9,592 primes below the limit is a square modulo n. The
+/// simple way to build such a prime, k * 8 * (product of the odd primes below
+/// the limit) + 1, gives numbers of about 143,800 bits, far above the
+/// 16,384 bits of the largest proof. When the search fails, the caller fails
+/// the step or the root, which is never a claim about n. The search costs one
+/// Jacobi symbol for each number tried, and for most n it stops below 10.
+inline constexpr std::uint64_t maximum_non_square_search = 100000;
+
 /// The Kronecker symbol (d / m) for a signed d with |d| below 2^32 and an
 /// odd m of at least 3, given as words. For odd m it equals the Jacobi
 /// symbol of d modulo m, computed by quadratic reciprocity from m mod |d|.
@@ -110,9 +120,6 @@ public:
     std::size_t roots_computed() const noexcept { return roots_computed_; }
 
 private:
-    /// The non-squares are searched for below this.
-    static constexpr std::uint64_t maximum_non_square = 100000;
-
     /// Finds the constants of the method of Tonelli and Shanks once. Returns
     /// false when no non-square was found.
     bool prepare();

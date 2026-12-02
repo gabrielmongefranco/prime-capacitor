@@ -80,6 +80,14 @@ constexpr std::size_t minimum_bits_gained = 8;
 /// so the limit keeps the time near a small multiple of one pass.
 constexpr std::uint64_t maximum_backtracks = 16;
 
+/// A step of the up-run fails for a prime number only when its seeded
+/// choices are unlucky, which is rare. A number after n whose steps fail
+/// this many times is treated like a number that a step showed composite:
+/// the prover gives it up, and the number before it tries its next curve
+/// order. Searching the same number again keeps its cached square roots, so
+/// it is tried first.
+constexpr unsigned maximum_up_run_failures_per_level = 2;
+
 /// Bases of the strong test that n must pass before the down-run, beyond the
 /// base 2 that the caller tested. A composite n that passes base 2 almost
 /// always fails one of them, which gives a verified witness at once.
@@ -91,11 +99,6 @@ constexpr std::uint64_t extra_witness_bases[] = {3, 5, 7};
 constexpr unsigned maximum_root_attempts = 64;
 constexpr unsigned maximum_x_attempts = 64;
 constexpr unsigned maximum_point_attempts = 8;
-
-/// Non-squares are searched for among the numbers from 2 up to this limit.
-/// For a prime n the least non-square is far below it in practice; when none
-/// is found the step fails, which is never a claim about n.
-constexpr std::uint64_t maximum_non_square_search = 1000;
 
 const PrimeProductTree& small_prime_tree() {
     static const PrimeProductTree tree(small_prime_bound);
@@ -219,6 +222,8 @@ struct Level {
     /// True once a strong test to base 3 has passed, after a failed square
     /// root suggested that n might be composite.
     bool passed_extra_test = false;
+    /// The number of times a step of the up-run failed for this number.
+    unsigned up_run_failures = 0;
     /// The step chosen at this level: the table entry, the curve order and q.
     std::size_t chosen_entry = 0;
     Words chosen_m;
@@ -882,14 +887,28 @@ EcppRun prove_ecpp_unchecked(const std::vector<Word>& n, const EcppOptions& opti
                 run.factor = failed.factor;
                 return finish(std::move(run));
             }
-            // Keep the outcomes of the steps before the failed one, which do
-            // not change, and search again from the failed step's number.
             if (statistics.backtracks == maximum_backtracks) {
                 return finish(std::move(run));
             }
             ++statistics.backtracks;
-            levels.resize(first_failure + 1);
-            outcomes.resize(first_failure);
+            Level& failed_level = *levels[first_failure];
+            ++failed_level.up_run_failures;
+            const bool give_up_number =
+                first_failure > 0 &&
+                (!failed.factor.empty() || failed_level.up_run_failures >= maximum_up_run_failures_per_level);
+            if (give_up_number) {
+                // The failed step's number cannot continue the chain, so go
+                // back to the level before it, keep the outcomes of the
+                // steps before that level, and try its next curve order.
+                levels.resize(first_failure);
+                outcomes.resize(first_failure - 1);
+            } else {
+                // Keep the outcomes of the steps before the failed one, which
+                // do not change, and search again from the failed step's
+                // number.
+                levels.resize(first_failure + 1);
+                outcomes.resize(first_failure);
+            }
         }
     } catch (const std::invalid_argument&) {
         // Every internal function that can throw this does so only for

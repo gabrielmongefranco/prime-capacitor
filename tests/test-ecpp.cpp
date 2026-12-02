@@ -770,6 +770,62 @@ void check_large_symbols() {
     }
 }
 
+/// True when value is a prime discriminant: -4, 8, -8, or q* for an odd
+/// prime q, which is q when q = 1 (mod 4) and -q when q = 3 (mod 4).
+bool is_prime_discriminant(std::int64_t value) {
+    if (value == -4 || value == 8 || value == -8) {
+        return true;
+    }
+    const std::uint64_t magnitude =
+        value < 0 ? 0 - static_cast<std::uint64_t>(value) : static_cast<std::uint64_t>(value);
+    if (magnitude % 2 == 0 || !test_support::is_prime_by_reference_test(magnitude)) {
+        return false;
+    }
+    return (magnitude % 4 == 1) == (value > 0);
+}
+
+void check_prime_discriminants() {
+    namespace detail = prime_capacitor::detail;
+    // Discriminants with each power of 2 a fundamental discriminant can have:
+    // none, 4 (as -4) and 8 (as 8 or -8).
+    const std::pair<std::uint64_t, std::vector<std::int64_t>> known[] = {
+        {3, {-3}},         {4, {-4}},          {7, {-7}},          {8, {-8}},
+        {15, {-3, 5}},     {20, {5, -4}},      {24, {-3, 8}},      {40, {5, -8}},
+        {84, {-3, -7, -4}}, {120, {-3, 5, 8}}, {420, {-3, 5, -7, -4}}};
+    for (const auto& [discriminant, expected] : known) {
+        CHECK_AT("D=-" + std::to_string(discriminant), detail::prime_discriminants(discriminant) == expected);
+    }
+    // For every table entry: each element is a prime discriminant, the odd
+    // primes come in ascending order, the power of 2 comes last, and the
+    // elements multiply to -D.
+    std::size_t with_eight = 0;
+    for (const std::uint64_t discriminant : table_discriminants(1)) {
+        const std::string name = "D=-" + std::to_string(discriminant);
+        const std::vector<std::int64_t> list = detail::prime_discriminants(discriminant);
+        std::int64_t product = 1;
+        std::uint64_t previous_odd = 0;
+        for (std::size_t index = 0; index < list.size(); ++index) {
+            const std::int64_t element = list[index];
+            CHECK_AT(name + " element " + std::to_string(element), is_prime_discriminant(element));
+            const std::uint64_t magnitude =
+                element < 0 ? 0 - static_cast<std::uint64_t>(element) : static_cast<std::uint64_t>(element);
+            if (magnitude % 2 == 0) {
+                CHECK_AT(name, index + 1 == list.size());
+            } else {
+                CHECK_AT(name, magnitude > previous_odd);
+                previous_odd = magnitude;
+            }
+            product *= element;
+        }
+        CHECK_EQUAL_AT(name, product, 0 - static_cast<std::int64_t>(discriminant));
+        if (discriminant % 8 == 0) {
+            ++with_eight;
+        }
+    }
+    // The table has 181 entries divisible by 8, which need 8 or -8.
+    CHECK_EQUAL(with_eight, std::size_t{181});
+}
+
 // ### The Table of Class Polynomials ###
 
 /// The coefficients of one table polynomial modulo the 64-bit p, lowest
@@ -1204,18 +1260,45 @@ BigInteger candidate_below_offset(std::size_t bits, std::uint64_t offset_count) 
     }
 }
 
+/// The prime 79 * 8 * (product of the odd primes below 1000) + 1, of 1,388
+/// bits. Every number from 2 to 1000 is a square modulo it; its least
+/// non-square is 1013.
+BigInteger prime_with_large_least_non_square() {
+    BigInteger product(8 * 79);
+    const std::vector<bool> is_prime = test_support::sieve_below(1000);
+    for (std::uint64_t prime = 3; prime < 1000; prime += 2) {
+        if (is_prime[static_cast<std::size_t>(prime)]) {
+            product = product.times(prime);
+        }
+    }
+    return product.plus(1);
+}
+
 void check_prover_long() {
     constexpr std::size_t sizes[] = {768, 1024};
     for (const std::size_t bits : sizes) {
         check_prover_on_prime(largest_candidate_below_power_of_two(bits), 1);
     }
+    // 2^2048 - 1557 is the largest prime below 2^2048. Its proof starts with
+    // D = -2280 = -3 * 5 * -19 * -8, which the genus test admits only when it
+    // uses the prime discriminant -8 for the power of 2.
+    check_prover_on_prime(BigInteger::power_of_two(2048).minus(1557), 4);
     // With the table of class numbers up to 16, the prover answers unknown
-    // for some primes of these sizes, such as 2^1536 - 3453 and
-    // 2^2048 - 1557, the largest primes below 2^1536 and 2^2048: no curve
-    // order of the table gives a usable q for them. The two numbers below are
-    // the first of the sequence of candidate_below_offset that it proves.
+    // for some primes of these sizes, such as 2^1536 - 3453, the largest
+    // prime below 2^1536, and candidate_below_offset(2048, 1): no curve order
+    // of the table gives a usable q for them. The two numbers below are the
+    // next numbers of the sequence of candidate_below_offset, which it
+    // proves.
     check_prover_on_prime(candidate_below_offset(1536, 1), 1);
     check_prover_on_prime(candidate_below_offset(2048, 2), 4);
+    // The curves of each step need a non-square; for this prime the least one
+    // is above 1000.
+    const BigInteger large_non_square = prime_with_large_least_non_square();
+    CHECK_EQUAL(large_non_square.bit_length(), std::size_t{1388});
+    for (std::uint64_t c = 2; c <= 1000; ++c) {
+        CHECK_AT(c, prime_capacitor::detail::jacobi_symbol_of_words(Words{c}, large_non_square.words()) != -1);
+    }
+    check_prover_on_prime(large_non_square, 4);
     check_prover_on_prime(mersenne_number(607), 1);
     check_prover_on_prime(mersenne_number(1279), 2);
     // Proth primes 3 * 2^m + 1 up to 1,024 bits.
@@ -1315,6 +1398,20 @@ void check_hooks() {
     CHECK_EQUAL(verify_steps(n, failed.steps), std::string());
     // The steps before the failed one stay as they were.
     CHECK(!failed.steps.empty() && failed.steps[0].q.words() == first_q);
+
+    // Every step for the number first_q fails, as steps for a composite
+    // number can. The prover gives that number up after its second failure
+    // and takes another q at step 0, so the failures for one number do not
+    // use up its backtracks.
+    detail::EcppStatistics stuck_statistics;
+    detail::EcppTestHooks stuck;
+    stuck.statistics = &stuck_statistics;
+    stuck.fail_up_run_step = [&first_q](std::size_t, const Words& number, const Words&) { return number == first_q; };
+    const detail::EcppRun given_up = detail::prove_ecpp_unchecked(n.words(), prime_capacitor::EcppOptions{}, 2, &stuck);
+    CHECK_EQUAL(static_cast<int>(given_up.result), static_cast<int>(ProofResult::prime));
+    CHECK_EQUAL(stuck_statistics.up_run_failures, std::uint64_t{2});
+    CHECK(given_up.steps.empty() || given_up.steps[0].q.words() != first_q);
+    CHECK_EQUAL(verify_steps(n, given_up.steps), std::string());
 
     // Every cofactor of step 1 rejected: each number of step 1 is given up,
     // and the prover goes back until its limit and answers unknown.
@@ -1433,8 +1530,14 @@ void check_composite_numbers() {
 
 // ### Extended Tier ###
 
-/// Runs the prover on a large prime and prints the time. The answer must be
-/// prime with steps that pass the verifier, or unknown; never composite.
+/// The time in which the prover must answer for any input up to 16,384
+/// bits on the reference machine: 30 minutes.
+constexpr double maximum_proof_seconds = 1800.0;
+
+/// Runs the prover on a large prime and prints the time at once, so that the
+/// times measured so far are kept when the output goes to a file and the run
+/// stops early. The answer must be prime with steps that pass the verifier,
+/// or unknown; never composite. It must come within maximum_proof_seconds.
 void check_large_prime(const std::string& name, const BigInteger& n) {
     prime_capacitor::detail::EcppStatistics statistics;
     prime_capacitor::detail::EcppTestHooks hooks;
@@ -1444,13 +1547,15 @@ void check_large_prime(const std::string& name, const BigInteger& n) {
         prime_capacitor::detail::prove_ecpp_unchecked(n.words(), prime_capacitor::EcppOptions{}, 1, &hooks);
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     CHECK_AT(name, run.result != ProofResult::composite);
+    CHECK_AT(name, seconds < maximum_proof_seconds);
     if (run.result == ProofResult::prime) {
         CHECK_EQUAL_AT(name, verify_steps(n, run.steps), std::string());
     }
     std::cout << "test-ecpp: " << name << ": "
               << (run.result == ProofResult::prime ? "prime" : "unknown") << " in " << seconds << " seconds, "
               << statistics.steps << " steps, " << statistics.backtracks << " backtracks, "
-              << statistics.square_roots << " square roots, " << statistics.strong_tests << " strong tests.\n";
+              << statistics.square_roots << " square roots, " << statistics.strong_tests << " strong tests."
+              << std::endl;
 }
 
 /// The first number from a random odd start of this many bits that has no
@@ -1492,9 +1597,15 @@ BigInteger base_2_candidate_with_bits(RandomGenerator& random, std::size_t bits)
     }
 }
 
+/// The large cases of the extended tier. Measured on one core in a Release
+/// build with GCC 13, every case answered unknown: 3,072 bits in 12.5 s,
+/// 4,096 bits in 3.9 s, 8,192 bits in 87 s, 16,384 bits in 240 s,
+/// 2^4253 - 1 in 3.7 s and 2^4423 - 1 in 13 s. The whole extended tier,
+/// with the search for each base-2 candidate and the long tier, took about
+/// 11 minutes.
 void check_extended() {
     RandomGenerator random(curve_seed + 2);
-    constexpr std::size_t sizes[] = {4096, 8192, 16384};
+    constexpr std::size_t sizes[] = {3072, 4096, 8192, 16384};
     for (const std::size_t bits : sizes) {
         check_large_prime(std::to_string(bits) + "-bit number", base_2_candidate_with_bits(random, bits));
     }
@@ -1509,6 +1620,7 @@ void run_tests() {
     check_curves_over_small_primes();
     check_curves_modulo_composite();
     check_large_symbols();
+    check_prime_discriminants();
     check_symbols_and_cornacchia(brute_force_limit, 1);
     check_class_polynomials();
     check_root_finding();

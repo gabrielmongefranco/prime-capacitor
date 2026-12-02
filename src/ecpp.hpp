@@ -45,8 +45,9 @@ struct EcppStatistics {
     /// The steps of the chain that the prover returned, the small step
     /// included.
     std::uint64_t steps = 0;
-    /// The times the down-run gave up on a number and went back to the
-    /// number before it.
+    /// The times the prover went back to the down-run: when it gave up on a
+    /// number and went back to the number before it, and when a step of the
+    /// up-run failed.
     std::uint64_t backtracks = 0;
     /// The discriminants for which a square root was looked for.
     std::uint64_t discriminants_tried = 0;

@@ -153,12 +153,14 @@ int kronecker_symbol(std::int64_t d, const Words& m) {
 
 std::vector<std::int64_t> prime_discriminants(std::uint64_t discriminant) {
     std::vector<std::int64_t> result;
+    // Every factor of 2 is removed, so that only odd primes are left. A
+    // fundamental discriminant has 1, 4 or 8 as its power of 2.
     std::uint64_t rest = discriminant;
-    while (rest % 4 == 0) {
-        rest /= 4;
+    while (rest % 2 == 0) {
+        rest /= 2;
     }
     // The product of the odd prime discriminants; the rest of -D is the
-    // discriminant of the prime 2.
+    // discriminant of the prime 2, which is -4, 8 or -8.
     std::int64_t odd_product = 1;
     for (std::uint64_t q = 3; q * q <= rest; q += 2) {
         if (rest % q == 0) {
@@ -202,10 +204,10 @@ bool DiscriminantRoots::prepare() {
         // prime. The search stops at a fixed limit; when it finds none the
         // roots fail, which is never taken as evidence about n.
         std::uint64_t candidate = 2;
-        while (candidate < maximum_non_square && jacobi_symbol_of_words(Words{candidate}, n_) != -1) {
+        while (candidate <= maximum_non_square_search && jacobi_symbol_of_words(Words{candidate}, n_) != -1) {
             ++candidate;
         }
-        if (candidate == maximum_non_square) {
+        if (candidate > maximum_non_square_search) {
             return false;
         }
         non_square_power_ = power_modulo(Words{candidate}, odd_part_, n_);
