@@ -63,7 +63,9 @@ struct AprClBranchCounts {
     std::uint64_t extra_search_exhausted = 0;      // No candidate q found: the answer is unknown.
     std::uint64_t composite_by_common_factor = 0;  // A prime of t or s divides n.
     std::uint64_t composite_by_pair = 0;           // A Jacobi sum test failed.
-    std::uint64_t composite_by_extra_check = 0;    // (h3) or (j) failed, or q divides n.
+    std::uint64_t composite_by_extra_check = 0;    // (h3): q^((n-1)/2) is not -1 modulo n.
+    std::uint64_t composite_by_extra_pair = 0;     // (j): the test of an extra prime failed or gave p | h.
+    std::uint64_t composite_by_extra_divisor = 0;  // (i): a candidate extra prime q divides n.
     std::uint64_t composite_by_final_division = 0; // Some r_i divides n.
     std::uint64_t prime_by_final_division = 0;     // Some r_i is 1 first.
 };
@@ -73,7 +75,9 @@ struct AprClBranchCounts {
 struct AprClTestHooks {
     /// When not zero, the test uses this even t instead of choosing one from
     /// the list, and then shrinks s and t from e(forced_t) as usual. n must
-    /// be larger than every prime that divides t * e(t).
+    /// be larger than every prime that divides t * e(t), and every prime
+    /// power that divides t exactly must be at most 64, as for the listed t.
+    /// Otherwise the test throws InternalError.
     std::uint64_t forced_t = 0;
     /// Adds 1 to the constant coefficient of the first Jacobi sum computed,
     /// before its norm is checked.
@@ -86,6 +90,11 @@ struct AprClTestHooks {
     /// proves nothing when it is prime; the tests use it to reach the
     /// composite branch of the final trial division.
     bool skip_to_final_division = false;
+    /// Uses q^2 in place of q in the check q^((n-1)/2) = -1 modulo n of step
+    /// (h3). For a prime n, (q^2)^((n-1)/2) = q^(n-1) = 1 modulo n, so the
+    /// check fails and the answer is composite. The tests use it to reach
+    /// that branch, which none of the composite numbers they try reaches.
+    bool square_extra_check_base = false;
     /// Makes the search for an extra prime q of condition L_p find none.
     bool exhaust_extra_search = false;
     /// Drops one more prime power from s after the shrinking, which breaks

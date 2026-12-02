@@ -93,6 +93,10 @@ constexpr std::uint64_t first_extra_prime_multiplier = 9;
 /// which costs about as much as a few hundred steps.
 constexpr std::uint64_t smallest_split_division = 4096;
 
+/// The largest p^k of a pair, which is the largest order that CyclotomicRing
+/// accepts. Every listed t has all of its prime powers at or below it.
+constexpr std::uint64_t largest_pair_order = 64;
+
 /// The index of a Jacobi sum that a pair does not use.
 constexpr std::size_t no_sum = std::numeric_limits<std::size_t>::max();
 
@@ -251,16 +255,20 @@ std::vector<JacobiSumRequest> requests_for(std::uint64_t p, unsigned k) {
     return requests;
 }
 
-/// n = u * p^k + v with 0 <= v < p^k, for the p^k up to 64 that prepare
-/// was called for. The threads only read it.
+/// n = u * p^k + v with 0 <= v < p^k, for the p^k up to largest_pair_order
+/// that prepare was called for. The threads only read it.
 struct Quotients {
     std::vector<Words> u;
     std::vector<std::uint64_t> v;
     std::vector<unsigned char> ready;
 
-    explicit Quotients(const Words& n) : u(65), v(65, 0), ready(65, 0), n_(n) {}
+    explicit Quotients(const Words& n)
+        : u(largest_pair_order + 1), v(largest_pair_order + 1, 0), ready(largest_pair_order + 1, 0), n_(n) {}
 
     void prepare(std::size_t order) {
+        if (order > largest_pair_order) {
+            throw InternalError(defect_message("a pair has a p^k above the largest ring order."));
+        }
         if (ready[order] == 0) {
             Words quotient = n_;
             v[order] = divide_by_word(quotient, order);
@@ -537,7 +545,7 @@ private:
     void count_test_values(const Pair& pair) const;
     ExtraSearch search_extra_prime(std::uint64_t p);
     std::optional<std::uint64_t> checked_pair_test(const Pair& pair, PairWorker& worker);
-    bool passes_extra_check(std::uint64_t q) const;
+    bool passes_extra_check(const Words& base) const;
     ProofResult final_trial_division() const;
 
     const Words& n_;
@@ -576,6 +584,13 @@ void AprClRun::choose_parameters_for_n() {
         if (compare(n_, Words{largest_prime}) <= 0) {
             throw InternalError(defect_message("the APR-CL test hooks forced a t with a prime factor of t * e(t) "
                                                "that is not below n."));
+        }
+        // The rings of the pairs and of the extra primes hold p^k up to
+        // largest_pair_order, as every listed t does.
+        for (const PrimeFactor& part : prime_capacitor::factor(listed_t)) {
+            if (cyclotomic_order(part.prime, part.exponent) > largest_pair_order) {
+                throw InternalError(defect_message("the APR-CL test hooks forced a t with a prime power above 64."));
+            }
         }
     }
 
@@ -751,11 +766,11 @@ void AprClRun::count_test_values(const Pair& pair) const {
     }
 }
 
-bool AprClRun::passes_extra_check(std::uint64_t q) const {
-    // q^((n - 1) / 2) = -1 modulo n.
+bool AprClRun::passes_extra_check(const Words& base) const {
+    // base^((n - 1) / 2) = -1 modulo n.
     const Words n_minus_one = subtract(n_, Words{1});
     const Words half = shift_right(n_minus_one, 1);
-    return compare(power_modulo(Words{q}, half, n_), n_minus_one) == 0;
+    return compare(power_modulo(base, half, n_), n_minus_one) == 0;
 }
 
 std::optional<ProofResult> AprClRun::apply_condition_steps(const Pair& pair, std::uint64_t h) {
@@ -775,7 +790,8 @@ std::optional<ProofResult> AprClRun::apply_condition_steps(const Pair& pair, std
     }
     // (h3): h is odd, p = 2, k >= 2, and L_2 is not met yet.
     if (h % 2 != 0 && pair.p == 2 && pair.k >= 2 && !condition_met_[p_index]) {
-        if (!passes_extra_check(pair.q)) {
+        const Words base = hook(&AprClTestHooks::square_extra_check_base) ? square(Words{pair.q}) : Words{pair.q};
+        if (!passes_extra_check(base)) {
             count(&AprClBranchCounts::composite_by_extra_check);
             return ProofResult::composite;
         }
@@ -821,7 +837,7 @@ ExtraSearch AprClRun::search_extra_prime(std::uint64_t p) {
         // n = 3 (mod 4).
         const std::uint64_t n_mod_q = remainder_small(n_, q);
         if (n_mod_q == 0) {
-            count(&AprClBranchCounts::composite_by_extra_check);
+            count(&AprClBranchCounts::composite_by_extra_divisor);
             return ExtraSearch::composite; // q is a prime below n that divides it.
         }
         if (power_modulo_small(n_mod_q, (q - 1) / p, q) == 1) {
@@ -847,7 +863,7 @@ ExtraSearch AprClRun::search_extra_prime(std::uint64_t p) {
         const std::optional<std::uint64_t> h = checked_pair_test(pair, *main_worker_);
         // [CL84] Remark 11.4(b): for a prime n, h is not 0 modulo p.
         if (!h.has_value() || h.value() % p == 0) {
-            count(&AprClBranchCounts::composite_by_extra_check);
+            count(&AprClBranchCounts::composite_by_extra_pair);
             return ExtraSearch::composite;
         }
         const std::optional<ProofResult> answer = apply_condition_steps(pair, h.value());

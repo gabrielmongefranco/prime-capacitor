@@ -76,9 +76,12 @@ constexpr TierValue<std::uint64_t> t12_sweep_limit{200000, 1000000};
 // largest prime of t * e(t), half of them odd.
 constexpr TierValue<std::uint64_t> small_t_window{40000, 400000};
 
-// Random primes and random numbers are compared with the bounded-base test up
-// to this many bits.
-constexpr TierValue<std::size_t> bounded_base_bits{512, 1024};
+// Random primes and random numbers are compared with the bounded-base test
+// from 65 bits up to this many bits. The quick tier stops at 320 bits so that
+// this test stays within its 4 s budget in a build without IFMA, where the
+// bounded-base test is about 5 times slower; the long tier covers the sizes
+// above 320 bits.
+constexpr TierValue<std::size_t> bounded_base_bits{320, 1024};
 
 // The Jacobi sums of every t up to this one are checked; the long tier
 // checks every listed t.
@@ -866,8 +869,45 @@ void check_branches() {
     CHECK(counts.extra_search_2_n_3_mod_8 > 0);
     CHECK(counts.extra_search_2_n_7_mod_8 > 0);
     CHECK(counts.composite_by_pair > 0);
+    CHECK(counts.composite_by_extra_pair > 0);
     CHECK(counts.prime_by_final_division > 0);
     CHECK_EQUAL(counts.extra_search_exhausted, std::uint64_t{0});
+
+    // ### A Candidate Extra Prime That Divides n ###
+    // These strong pseudoprimes to base 2 pass every Jacobi sum test of the
+    // forced t. Condition L_2 is still open, and the search for an extra
+    // prime meets a candidate q that divides n: 37 for 4,033, 29,341 and
+    // 5,310,721, and 61 for 314,821.
+    struct ForcedComposite {
+        std::uint64_t n;
+        std::uint64_t t;
+    };
+    for (const ForcedComposite& row : {ForcedComposite{4033, 48}, ForcedComposite{29341, 24},
+                                       ForcedComposite{314821, 48}, ForcedComposite{5310721, 60}}) {
+        detail::AprClTestHooks divisor;
+        divisor.forced_t = row.t;
+        const std::string label = "n = " + std::to_string(row.n) + ", t = " + std::to_string(row.t);
+        CHECK_EQUAL_AT(label, detail::prove_apr_cl(Words{row.n}, 1, &divisor), ProofResult::composite);
+        CHECK_EQUAL_AT(label, divisor.counts.composite_by_extra_divisor, std::uint64_t{1});
+        CHECK_EQUAL_AT(label, divisor.counts.composite_by_pair, std::uint64_t{0});
+    }
+
+    // ### A Failed Check Of (h3) ###
+    // At t = 12 the primes 1,019 (3 modulo 8) and 1,031 (7 modulo 8) settle
+    // condition L_2 by (h3). With the base of that check squared, it fails as
+    // it would for a composite number, and the answer must be composite.
+    for (const std::uint64_t n : {1019u, 1031u}) {
+        detail::AprClTestHooks plain;
+        plain.forced_t = 12;
+        CHECK_EQUAL_AT(n, detail::prove_apr_cl(Words{n}, 1, &plain), ProofResult::prime);
+        CHECK_EQUAL_AT(n, plain.counts.condition_met_by_extra_check, std::uint64_t{1});
+        detail::AprClTestHooks failed_check = plain;
+        failed_check.counts = detail::AprClBranchCounts{};
+        failed_check.square_extra_check_base = true;
+        CHECK_EQUAL_AT(n, detail::prove_apr_cl(Words{n}, 1, &failed_check), ProofResult::composite);
+        CHECK_EQUAL_AT(n, failed_check.counts.composite_by_extra_check, std::uint64_t{1});
+        CHECK_EQUAL_AT(n, failed_check.counts.condition_met_by_extra_check, std::uint64_t{0});
+    }
 
     // ### Unknown When The Search For An Extra Prime Runs Out ###
     // Find a prime whose condition L_p needs an extra prime, then force the
@@ -1115,6 +1155,14 @@ void check_faults() {
     forced.forced_t = 60;
     CHECK_EQUAL(exception_thrown_by([&] { detail::prove_apr_cl(Words{61}, 1, &forced); }),
                 std::string("InternalError"));
+    // So does a forced t with a prime power above 64, the largest ring order:
+    // 128 = 2^7, and 134 = 2 * 67.
+    for (const std::uint64_t t : {128u, 134u}) {
+        detail::AprClTestHooks large_power;
+        large_power.forced_t = t;
+        CHECK_EQUAL_AT(t, exception_thrown_by([&] { detail::prove_apr_cl(Words{1000003}, 1, &large_power); }),
+                       std::string("InternalError"));
+    }
     // Without hooks the number must be at least 2^64.
     CHECK_EQUAL(exception_thrown_by([] { detail::prove_apr_cl(Words{1000003}, 1, nullptr); }),
                 std::string("InternalError"));
