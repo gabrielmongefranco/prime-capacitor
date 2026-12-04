@@ -109,8 +109,10 @@ Line 13: The point arithmetic of a step needed an inverse that does not exist. T
 result=invalid problem=point_arithmetic_failed line=13
 ```
 
-The tool never prints bytes of the file or of the `--number` value, so it is
-safe to run on a file from someone you do not trust. The
+The tool never copies bytes of the file or of the `--number` value to its
+output. The only number it prints is the proven number of a valid
+certificate, which it writes again in plain decimal digits from the checked
+value. So it is safe to run on a file from someone you do not trust. The
 [certificate format page](../certificate-format.md#problem-names-and-messages)
 lists every problem name and the order in which the checks run.
 

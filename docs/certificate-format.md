@@ -63,8 +63,9 @@ There are three kinds of step:
 
 ### Grammar
 
-The grammar uses ABNF as defined in RFC 5234, with the case-sensitive strings
-of RFC 7405 (`%s"..."`). So `STEP ECPP` or `prime capacitor PRIMALITY
+The grammar uses Augmented Backus-Naur Form (ABNF), a standard way to write
+the rules of a text format, as defined in Request for Comments (RFC) 5234,
+with the case-sensitive strings of RFC 7405 (`%s"..."`). So `STEP ECPP` or `prime capacitor PRIMALITY
 certificate` do not match. The text is a sequence of bytes, and every line,
 the last one included, ends with one line feed (byte 0x0A).
 
@@ -246,7 +247,9 @@ it, which bounds the number of steps.
 Expensive check: P7, a^(n-1) = 1 modulo n and
 gcd((a^((n-1)/q) - 1) mod n, n) = 1, else `pocklington_failed` at line a.
 
-**Small step (n).**
+**Small step (n).** Cheap checks, in this order. A small step has no
+expensive checks, so stage 4 runs all three, the strong tests of S3
+included.
 
 | Check | Condition | Problem | Line |
 |---|---|---|---|
@@ -313,7 +316,7 @@ additions, and each addition is dominated by one modular inverse, whose cost
 grows with w^2. A Pocklington step is one modular power of the same order.
 
 The work limit was measured on a 4-core cloud computer with the AVX-512 IFMA
-instructions (GCC 13.3, optimized build), with one elliptic curve step whose
+(integer fused multiply-add) instructions (GCC 13.3, optimized build), with one elliptic curve step whose
 cheap checks pass and whose expensive checks run to the end:
 
 | Size of n | Digits | Work units | Time of the step | Time per unit | Time of 2^28 units |
@@ -324,13 +327,15 @@ cheap checks pass and whose expensive checks run to the end:
 
 The time per unit falls as the numbers grow, so steps of 2,048 bits and more
 can use the whole limit in at most about 16 minutes. Smaller steps cost more
-per unit, but the cheap checks C9 and C11 make every step at least one bit
-shorter than the one before, so a certificate has at most one step of each
-size. One step at every size below 2,048 bits needs only about 17.6 million
-units, and by the growth of time with size in the table, those steps would
-take about one and a half minutes more. The worst case is
-therefore about 17 minutes, which is below the 30 minutes that the design
-allowed, so the limit stays at 2^28 units. A typical valid certificate is far
+per unit, but there are few of them. The cheap checks C9 and C11 allow a q
+of up to n/2 + √n + 1/2, so a step's q can have as many bits as its n when n
+is within about 2√n of a power of two. That q is then just above half of
+that power of two, so the q of the next step is at least one bit shorter. A
+certificate therefore has at most two steps of each size. Two steps at
+every size below 2,048 bits need only about 35 million units, and by the
+growth of time with size in the table, those steps would take about three
+minutes more. The worst case is therefore about 19 minutes, which is below
+the 30 minutes that the design allowed, so the limit stays at 2^28 units. A typical valid certificate is far
 below the limit: the prover's 2,048-bit certificates took 3.2 to 3.8 seconds
 to check. The `test-primality-certificate` program repeats this measurement
 with `--extended`.

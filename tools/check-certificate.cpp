@@ -8,8 +8,10 @@ Summary: The command-line checker of primality certificates. It reads one
          certificate from a file or from standard input in binary mode,
          checks it with the library's certificate checker, and prints the
          verdict for people and as a line that starts with "result=" for
-         programs. It never prints bytes of the certificate or of the number
-         given on the command line.
+         programs. It never copies bytes of the certificate or of the number
+         given on the command line to its output: the only number it prints
+         is the proven number of a valid certificate, written again in
+         decimal from the checked value.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco

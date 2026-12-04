@@ -586,8 +586,10 @@ were changed.
 - **ECPP stops at about 3,000 bits.** With the table of class number up to 16,
   ECPP proved 10 of 10 random primes at 1,024 bits, 9 of 10 at 1,536 bits and
   7 of 10 at 2,048 bits, and usually answers unknown above about 3,000 bits.
-  Strict mode therefore throws `ProofNotFoundError` for most numbers between
-  4,097 and 16,384 bits that have no special form.
+  Strict mode therefore throws `ProofNotFoundError` for most primes between
+  4,097 and 16,384 bits that have no special form. Nearly every composite
+  number of that size fails trial division or the strong test to base 2
+  before ECPP runs, so strict mode answers for it.
 - **The proof test vectors** include composite numbers of 256, 512 and 768
   bits as well as the planned ones of 1,024 to 2,048 bits, so that the
   benchmark takes its composite inputs of every size from the file.
@@ -622,8 +624,8 @@ reason given:
 - The class polynomial table stops at class number 16, is computed offline,
   and is checked by tests; the proof does not depend on it.
 - The certificate checker has a work limit of 2^28 units, so that a valid
-  certificate cannot keep it busy for hours; the measured worst case is about
-  17 minutes on the computer used for the measurements, below the 30 minutes that the design allowed. `FactorOptions::maximum_proof_bits` stays 1,024.
+  certificate cannot keep it busy for hours; the worst case, estimated from
+  measured step times, is about 19 minutes on the computer used for the measurements, below the 30 minutes that the design allowed. `FactorOptions::maximum_proof_bits` stays 1,024.
 - The checker ships as the separate tool `prime-capacitor-check-certificate`.
 - Nobody contacts the PARI/GP developers; the findings are recorded on the
   research page.
