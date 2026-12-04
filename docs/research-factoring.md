@@ -208,6 +208,45 @@ paper's estimate that a random 512-bit modulus has the fingerprint with
 probability 2^-154 uses 2^62 in its calculation. With the explicit product the
 estimate is about 2^-155, which is still far too small to matter.
 
+### Primality proofs in other libraries
+
+The design of the APR-CL and ECPP proofs read the published papers and the
+source of PARI/GP 2.19.1, FLINT and mpz_aprcl to understand the methods. No
+code or table was copied from them. PARI/GP, built with GMP 6.3.0, was also
+used as an outside check while the proofs were built; it is not a dependency
+and does not run in continuous integration. Two findings about PARI/GP came
+out of this work.
+
+- **A certificate for a composite number was accepted.** A certificate in
+  PARI/GP's format was built for n = 234916529273020644337, which is
+  59617 × 3940428556838161. PARI/GP's `primecertisvalid` returned 1 (valid)
+  for it, while its own `isprime` returned 0 for the number. Exact affine
+  point addition rejects the certificate: one addition meets two points with
+  the same x whose y values are neither equal nor opposite, which can only
+  happen modulo a composite number. The same step, written in this project's
+  format, is `data/certificates/forged-composite.txt`, and the checker of this
+  library must reject it with `point_arithmetic_failed`. This is one reason
+  the library has its own [certificate format](certificate-format.md), with
+  exact point addition required.
+- **APR-CL does not check condition L_2.** In PARI/GP's `aprcl.c`, the flag
+  of condition L_p for p = 2 is never set by a test, and the final step starts
+  from the next prime. The 1984 paper of Cohen and Lenstra needs L_p for
+  every prime p that divides t, 2 included. FLINT and mpz_aprcl track L_2. No
+  composite number that PARI/GP calls prime was found, and none was looked
+  for, so this is an open question about PARI/GP, not a confirmed defect.
+  This library checks L_2 as the paper says.
+
+As the project owner decided, nobody contacted the PARI/GP developers about
+either finding; they are recorded here only.
+
+Two more facts shaped the design. mpz_aprcl returns a Baillie-PSW answer above
+7,000 digits and when its search for an extra prime runs out, which is not a
+proof, so this library answers unknown in those cases instead. And PARI/GP's
+own measured times, which the [benchmarks page](benchmarks.md#primality-proofs)
+lists next to this library's, showed that issue #11's estimate of APR-CL and
+ECPP being 30 to 70 times as fast as the bounded-base test came from an
+estimate of the bounded-base test that was about 20 times too slow.
+
 ### Results the library uses
 
 The proof makes some older results unconditional, and the library uses them.
@@ -239,7 +278,8 @@ The proof makes some older results unconditional, and the library uses them.
 | Recognizing combinatorial numbers, and the split of 4y^4 + 1 | Built in phase 3a. See the [usage page](usage.md#combinatorial-numbers). |
 | Exponents of primes in factorials, binomials, and their q-analogs | Built in phase 3a. See the [usage page](usage.md#prime-exponents-of-factorials-and-binomials). |
 | An audit of RSA public keys | Built in phase 3a. See the [how-to page](how-to/audit-rsa-keys.md). |
-| A faster second stage for ECM | Built in phase 3b, in review. See the [architecture page](architecture.md#factor-finding). |
+| A faster second stage for ECM | Built in phase 3b, merged in pull request 18. See the [architecture page](architecture.md#factor-finding). |
+| APR-CL and ECPP proofs, certificates and their checker | Built in phase 4, in review. See the [architecture page](architecture.md#proofs-for-large-numbers) and the [certificate format page](certificate-format.md). |
 
 The [implementation plan](implementation-plan.md) lists the phases and the ideas
 that were left out, with the reason for each.
@@ -270,6 +310,12 @@ linked below.
 - [The Return of Coppersmith's Attack: Practical Factorization of Widely Used RSA Moduli](https://crocs.fi.muni.cz/_media/public/papers/nemec_roca_ccs17_preprint.pdf):
   the ROCA paper by Nemec, Sys, Svenda, Klinec, and Matyas, ACM CCS 2017
 - [Auditing RSA public keys](how-to/audit-rsa-keys.md)
+- [Primality certificate format](certificate-format.md)
+- [Benchmarks](benchmarks.md#primality-proofs)
+- [PARI/GP](https://pari.math.u-bordeaux.fr/): the computer algebra system
+  whose APR-CL code and certificate check are described above
+- [FLINT](https://flintlib.org/): the Fast Library for Number Theory, whose
+  APR-CL code was read during the design
 - [The mathematics behind GIMPS](https://www.mersenne.org/various/math.php): the
   page of the Great Internet Mersenne Prime Search that describes its trial
   factoring

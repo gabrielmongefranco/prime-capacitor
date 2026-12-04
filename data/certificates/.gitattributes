@@ -1,0 +1,12 @@
+# This file is part of Prime Capacitor.
+# Copyright © 2026 Gabriel Mongefranco.
+# Licensed under the GNU General Public License v3.0 or later.
+# See https://www.gnu.org/licenses/gpl-3.0.html and README.md.
+
+# .gitattributes - tells Git how to store line endings of the certificates
+
+# The certificate format allows line feeds only, so a carriage return makes
+# the checker reject a certificate. The certificates keep their line feeds
+# on every operating system, and tools/generate-test-certificates.py --check
+# compares them byte for byte with freshly generated copies.
+*.txt text eol=lf

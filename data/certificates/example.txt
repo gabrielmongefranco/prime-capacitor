@@ -1,0 +1,18 @@
+Prime Capacitor primality certificate
+version 1
+n 77482862946038708833
+# This file is part of Prime Capacitor.
+# Copyright (C) 2026 Gabriel Mongefranco. Licensed under the GNU Free Documentation License v1.3 or later.
+# See <https://www.gnu.org/licenses/fdl-1.3.html> and the README file for full license information.
+# Synthetic example: one elliptic curve step, then one small step.
+step ecpp
+n 77482862946038708833
+a 68229687828960331792
+b 0
+m 77482862942051566610
+q 45847847894705069
+x 47796118116459351577
+y 63916104924829601451
+step small
+n 45847847894705069
+end

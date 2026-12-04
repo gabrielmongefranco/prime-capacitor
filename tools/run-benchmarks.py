@@ -10,7 +10,7 @@ run-benchmarks.py
 
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-02
 Notes: See README file for documentation and full license information.
 
 Usage:
@@ -18,9 +18,13 @@ Usage:
     python3 tools/run-benchmarks.py --quick
     python3 tools/run-benchmarks.py --storage-limit 1000000000 --output report.txt
     python3 tools/run-benchmarks.py --build-folder build-benchmarks --compiler clang++
+    python3 tools/run-benchmarks.py --maximum-proof-bits 1024
 
-The full benchmark takes about two minutes. --quick runs short batches whose
-times are too noisy to quote. --storage-limit adds the storage measurement for
+The full benchmark takes about 13 minutes on a processor with the AVX-512 IFMA
+instructions and about 35 minutes without them, most of it in the section on
+primality proofs up to 2,048 bits. --maximum-proof-bits limits that section,
+and 0 leaves it out, so the rest takes about a minute. --quick runs short
+batches whose times are too noisy to quote. --storage-limit adds the storage measurement for
 the primes below that limit, which takes about two minutes for 10^9.
 
 Exit codes:
@@ -70,7 +74,12 @@ def parse_arguments(arguments):
                         help=f"Folder for the optimized build (default: {DEFAULT_BUILD_FOLDER}).")
     parser.add_argument("--compiler", help="C++ compiler to build with, such as g++ or clang++.")
     parser.add_argument("--output", type=Path, help="Also write the report to this file.")
+    parser.add_argument("--maximum-proof-bits", type=int,
+                        help="Time the primality proofs only up to this many bits, from 0 to 4096. "
+                             "0 leaves them out. The benchmark's default is 2048.")
     options = parser.parse_args(arguments)
+    if options.maximum_proof_bits is not None and not 0 <= options.maximum_proof_bits <= 4096:
+        parser.error("the maximum proof size must be from 0 to 4,096 bits")
     if options.storage_limit is not None and not 30 <= options.storage_limit <= 100_000_000_000:
         parser.error("the storage limit must be from 30 to 100,000,000,000")
     return options
@@ -129,6 +138,8 @@ def main(arguments=None):
         benchmark = [str(program_path(options.build_folder, "prime-capacitor-benchmark"))]
         if options.quick:
             benchmark.append("--quick")
+        if options.maximum_proof_bits is not None:
+            benchmark += ["--maximum-proof-bits", str(options.maximum_proof_bits)]
         report.append(run(benchmark, "Running the benchmark program").rstrip())
 
         if options.storage_limit is not None:

@@ -3,9 +3,10 @@ This file is part of Prime Capacitor
 test-support.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-29
+Last Modified: 2026-12-02
 Summary: Shared helpers for the C++ test programs: check macros that count
-         failures, the choice between the quick and the long tier of checks, a
+         failures, the choice between the quick, the long, and the extended tier
+         of checks, a
          pseudo-random number generator that gives the same values on every
          platform, slow reference arithmetic on one or several 64-bit words,
          decimal conversions, and a reader for the CSV datasets.
@@ -174,10 +175,18 @@ int run(const char* test_name, Body&& body) {
 // every code path with small inputs. Some programs also have a long tier,
 // chosen with the command-line argument --long, which adds the large sweeps
 // and the slowest inputs. CMake passes --long when PRIME_CAPACITOR_LONG_TESTS
-// is ON; see tests/CMakeLists.txt.
+// is ON; see tests/CMakeLists.txt. The argument --extended selects the
+// extended tier: every check of the long tier plus the slowest proofs, which
+// take too long for continuous integration and are run by hand.
 
 /// The command-line argument that selects the long tier.
 inline constexpr const char* long_tier_argument = "--long";
+
+/// The command-line argument that selects the extended tier: the long tier
+/// plus the slowest proofs, which take too long for continuous integration
+/// and are run by hand. CTest never passes it; docs/verification.md lists
+/// the programs that have extended checks and their times.
+inline constexpr const char* extended_tier_argument = "--extended";
 
 /// True while the program runs its long tier.
 inline bool& long_tier_flag() noexcept {
@@ -187,6 +196,16 @@ inline bool& long_tier_flag() noexcept {
 
 inline bool long_tier() noexcept {
     return long_tier_flag();
+}
+
+/// True while the program runs its extended tier, which includes the long tier.
+inline bool& extended_tier_flag() noexcept {
+    static bool flag = false;
+    return flag;
+}
+
+inline bool extended_tier() noexcept {
+    return extended_tier_flag();
 }
 
 /// A setting with one value for the quick tier and one for the long tier.
@@ -201,21 +220,26 @@ struct TierValue {
 };
 
 /// Runs the body of a test program that has a long tier. With no argument it
-/// runs the quick tier, and with --long the long tier. Any other argument
+/// runs the quick tier, with --long the long tier, and with --extended the
+/// extended tier, which also counts as the long tier. Any other argument
 /// stops the program with exit code 2 before a check runs.
 template <typename Body>
 int run(const char* test_name, int argument_count, char** arguments, Body&& body) {
     for (int index = 1; index < argument_count; ++index) {
         const std::string argument = arguments[index];
-        if (argument != long_tier_argument) {
+        if (argument == extended_tier_argument) {
+            extended_tier_flag() = true;
+        } else if (argument != long_tier_argument) {
             std::cerr << test_name << ": The argument \"" << argument
                       << "\" is not known. Run the program with no argument for the quick checks, or with "
-                      << long_tier_argument << " for the full checks.\n";
+                      << long_tier_argument << " for the full checks, or with " << extended_tier_argument
+                      << " for the full checks and the slowest proofs.\n";
             return 2;
         }
         long_tier_flag() = true;
     }
-    std::cout << test_name << ": running the " << (long_tier() ? "long" : "quick") << " tier of checks.\n";
+    std::cout << test_name << ": running the "
+              << (extended_tier() ? "extended" : (long_tier() ? "long" : "quick")) << " tier of checks.\n";
     return run(test_name, std::forward<Body>(body));
 }
 

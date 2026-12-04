@@ -3,12 +3,14 @@ This file is part of Prime Capacitor
 test-c-interface.c
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: Tests the C interface from a program written in C99, which also
          proves that the public header is valid C: every function, every
          status value, the version text, the handling of null pointers, the
-         prime counts and the n-th prime, and the functions for large numbers
-         written in decimal, with one thread and with several.
+         prime counts and the n-th prime, the functions for large numbers
+         written in decimal, with one thread and with several, and the
+         primality proofs, their certificates and strict mode for large
+         numbers.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -31,6 +33,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "prime-capacitor/prime-capacitor.h"
@@ -157,10 +160,11 @@ static void test_status_values(void) {
     CHECK_EQUAL(PC_INVALID_NUMBER, 6);
     CHECK_EQUAL(PC_NUMBER_TOO_LARGE, 7);
     CHECK_EQUAL(PC_BUFFER_TOO_SMALL, 8);
+    CHECK_EQUAL(PC_NO_PROOF, 9);
 
     const pc_status statuses[] = {PC_OK,             PC_NO_RESULT,        PC_INVALID_ARGUMENT, PC_LIMIT_TOO_LARGE,
                                   PC_OUT_OF_MEMORY,  PC_INTERNAL_ERROR,   PC_INVALID_NUMBER,   PC_NUMBER_TOO_LARGE,
-                                  PC_BUFFER_TOO_SMALL, UNKNOWN_STATUS};
+                                  PC_BUFFER_TOO_SMALL, PC_NO_PROOF,       UNKNOWN_STATUS};
     const size_t status_count = sizeof(statuses) / sizeof(statuses[0]);
     for (size_t i = 0; i < status_count; ++i) {
         const char *message = pc_status_message(statuses[i]);
@@ -991,6 +995,335 @@ static void test_modular_helpers(void) {
     CHECK_EQUAL(pc_nth_prime_bounds_u64(PC_PRIMES_BELOW_2_TO_64 + 1, &lower, &upper), PC_NUMBER_TOO_LARGE);
 }
 
+/* ### Primality Proofs And Certificates ### */
+
+#define MERSENNE_89_TEXT "618970019642690137449562111"
+/* The product of the smallest primes above 2^100 and above 2^99: 200 bits. */
+#define COMPOSITE_200_BIT_TEXT "803469022129495137770981046669401812450909766380349129036779"
+/* A strong pseudoprime to every prime base up to 41, so only a proof rejects it. */
+#define STRONG_PSEUDOPRIME_TEXT "3317044064679887385961981"
+
+/* The synthetic example of data/certificates/example.txt, without its license lines. */
+static const char example_certificate[] = "Prime Capacitor primality certificate\n"
+                                          "version 1\n"
+                                          "n 77482862946038708833\n"
+                                          "# Synthetic example: one elliptic curve step, then one small step.\n"
+                                          "step ecpp\n"
+                                          "n 77482862946038708833\n"
+                                          "a 68229687828960331792\n"
+                                          "b 0\n"
+                                          "m 77482862942051566610\n"
+                                          "q 45847847894705069\n"
+                                          "x 47796118116459351577\n"
+                                          "y 63916104924829601451\n"
+                                          "step small\n"
+                                          "n 45847847894705069\n"
+                                          "end\n";
+#define EXAMPLE_NUMBER_TEXT "77482862946038708833"
+
+/* Holds a copy of the certificate that pc_prove_prime_ecpp_decimal passes to its visitor. */
+struct certificate_copy {
+    char text[16384];
+    size_t length;
+    int calls;
+};
+
+static void copy_certificate(const char *text, size_t text_length, void *user_data) {
+    struct certificate_copy *copy = (struct certificate_copy *)user_data;
+    ++copy->calls;
+    copy->length = 0;
+    if (text_length < sizeof(copy->text)) {
+        memcpy(copy->text, text, text_length);
+        copy->length = text_length;
+    }
+}
+
+static void expect_apr_cl(const char *text, pc_proof_result expected) {
+    pc_proof_result result = PC_PROOF_UNKNOWN;
+    CHECK_EQUAL_FOR(text, pc_prove_prime_apr_cl_decimal(text, strlen(text), PC_APR_CL_MAX_BITS, 1, &result), PC_OK);
+    CHECK_EQUAL_FOR(text, result, expected);
+}
+
+static void test_proof_values(void) {
+    /* Other languages call the library with these numbers, so they must not change. */
+    CHECK_EQUAL(PC_PROOF_COMPOSITE, 0);
+    CHECK_EQUAL(PC_PROOF_PRIME, 1);
+    CHECK_EQUAL(PC_PROOF_UNKNOWN, 2);
+    CHECK_EQUAL(PC_CERTIFICATE_VALID, 0);
+    CHECK_EQUAL(PC_CERTIFICATE_POINT_ORDER_WRONG, 27);
+    CHECK_EQUAL(PC_CERTIFICATE_PROBLEM_COUNT, 28);
+    CHECK_EQUAL(PC_APR_CL_MAX_BITS, 4096);
+    CHECK_EQUAL(PC_CERTIFICATE_MAX_BITS, 16384);
+    CHECK_EQUAL(PC_CERTIFICATE_MAX_BYTES, 33554432);
+
+    /* Every problem, and a value that is not one, has a name and a sentence. */
+    for (int value = 0; value <= PC_CERTIFICATE_PROBLEM_COUNT; ++value) {
+        const char *name = pc_certificate_problem_name((pc_certificate_problem)value);
+        const char *message = pc_certificate_problem_message((pc_certificate_problem)value);
+        CHECK(name != NULL && strlen(name) > 0);
+        CHECK(message != NULL && strlen(message) > 10 && message[strlen(message) - 1] == '.');
+    }
+    CHECK_TEXT(pc_certificate_problem_name(PC_CERTIFICATE_POINT_NOT_ON_CURVE), "point_not_on_curve");
+    CHECK_TEXT(pc_certificate_problem_name((pc_certificate_problem)PC_CERTIFICATE_PROBLEM_COUNT), "unknown_problem");
+}
+
+static void test_apr_cl(void) {
+    expect_apr_cl("2", PC_PROOF_PRIME);
+    expect_apr_cl("1", PC_PROOF_COMPOSITE);
+    expect_apr_cl(MERSENNE_127_TEXT, PC_PROOF_PRIME);
+    expect_apr_cl(PRIME_ABOVE_TWO_TO_128_TEXT, PC_PROOF_PRIME);
+    expect_apr_cl(STRONG_PSEUDOPRIME_TEXT, PC_PROOF_COMPOSITE);
+    expect_apr_cl(COMPOSITE_200_BIT_TEXT, PC_PROOF_COMPOSITE);
+
+    /* Each error leaves the result unchanged. */
+    pc_proof_result result = PC_PROOF_UNKNOWN;
+    const char *text = MERSENNE_127_TEXT;
+    CHECK_EQUAL(pc_prove_prime_apr_cl_decimal(text, strlen(text), PC_APR_CL_MAX_BITS, 1, NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prove_prime_apr_cl_decimal(NULL, 3, PC_APR_CL_MAX_BITS, 1, &result), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prove_prime_apr_cl_decimal(text, strlen(text), PC_APR_CL_MAX_BITS, PC_MAX_THREAD_COUNT + 1, &result),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prove_prime_apr_cl_decimal(text, strlen(text), 0, 1, &result), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prove_prime_apr_cl_decimal(text, strlen(text), PC_APR_CL_MAX_BITS + 1, 1, &result),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prove_prime_apr_cl_decimal("12a", 3, PC_APR_CL_MAX_BITS, 1, &result), PC_INVALID_NUMBER);
+    CHECK_EQUAL(pc_prove_prime_apr_cl_decimal(text, strlen(text), 126, 1, &result), PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(result, PC_PROOF_UNKNOWN);
+    CHECK_EQUAL(pc_prove_prime_apr_cl_decimal(text, strlen(text), 127, PC_ALL_PROCESSORS, &result), PC_OK);
+    CHECK_EQUAL(result, PC_PROOF_PRIME);
+}
+
+static void test_ecpp_and_certificates(void) {
+    /* The certificate of a prime reaches the visitor once and passes the checker. */
+    static struct certificate_copy copy;
+    copy.calls = 0;
+    pc_proof_result result = PC_PROOF_UNKNOWN;
+    const char *text = PRIME_ABOVE_TWO_TO_128_TEXT;
+    CHECK_EQUAL(pc_prove_prime_ecpp_decimal(text, strlen(text), PC_CERTIFICATE_MAX_BITS, 2, 1, copy_certificate, &copy,
+                                            &result),
+                PC_OK);
+    CHECK_EQUAL(result, PC_PROOF_PRIME);
+    CHECK_EQUAL(copy.calls, 1);
+    CHECK(copy.length > 0);
+    bool valid = false;
+    pc_certificate_problem problem = PC_CERTIFICATE_TOO_LARGE;
+    uint64_t line = 99;
+    CHECK_EQUAL(pc_check_certificate(copy.text, copy.length, text, strlen(text), PC_CERTIFICATE_MAX_BITS, &valid,
+                                     &problem, &line),
+                PC_OK);
+    CHECK(valid);
+    CHECK_EQUAL(problem, PC_CERTIFICATE_VALID);
+    CHECK_EQUAL(line, 0);
+
+    /* A composite number gets no certificate, and the visitor may be null. */
+    copy.calls = 0;
+    CHECK_EQUAL(pc_prove_prime_ecpp_decimal(STRONG_PSEUDOPRIME_TEXT, strlen(STRONG_PSEUDOPRIME_TEXT),
+                                            PC_CERTIFICATE_MAX_BITS, 1, 1, copy_certificate, &copy, &result),
+                PC_OK);
+    CHECK(result != PC_PROOF_PRIME);
+    CHECK_EQUAL(copy.calls, 0);
+    CHECK_EQUAL(pc_prove_prime_ecpp_decimal(text, strlen(text), PC_CERTIFICATE_MAX_BITS, 1, 7, NULL, NULL, &result),
+                PC_OK);
+    CHECK_EQUAL(result, PC_PROOF_PRIME);
+
+    /* Errors of the prover leave the result unchanged. */
+    result = PC_PROOF_UNKNOWN;
+    CHECK_EQUAL(pc_prove_prime_ecpp_decimal(text, strlen(text), PC_CERTIFICATE_MAX_BITS, 1, 1, NULL, NULL, NULL),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prove_prime_ecpp_decimal(text, strlen(text), PC_CERTIFICATE_MAX_BITS + 1, 1, 1, NULL, NULL,
+                                            &result),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prove_prime_ecpp_decimal(text, strlen(text), PC_CERTIFICATE_MAX_BITS, PC_MAX_THREAD_COUNT + 1, 1,
+                                            NULL, NULL, &result),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prove_prime_ecpp_decimal("-5", 2, PC_CERTIFICATE_MAX_BITS, 1, 1, NULL, NULL, &result),
+                PC_INVALID_NUMBER);
+    CHECK_EQUAL(pc_prove_prime_ecpp_decimal(text, strlen(text), 64, 1, 1, NULL, NULL, &result), PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(result, PC_PROOF_UNKNOWN);
+
+    /* The example certificate, for its own number and for another one. */
+    const size_t example_length = sizeof(example_certificate) - 1;
+    CHECK_EQUAL(pc_check_certificate(example_certificate, example_length, EXAMPLE_NUMBER_TEXT,
+                                     strlen(EXAMPLE_NUMBER_TEXT), PC_CERTIFICATE_MAX_BITS, &valid, &problem, &line),
+                PC_OK);
+    CHECK(valid);
+    CHECK_EQUAL(problem, PC_CERTIFICATE_VALID);
+    CHECK_EQUAL(pc_check_certificate(example_certificate, example_length, "77482862946038708835", 20,
+                                     PC_CERTIFICATE_MAX_BITS, &valid, &problem, &line),
+                PC_OK);
+    CHECK(!valid);
+    CHECK_EQUAL(problem, PC_CERTIFICATE_WRONG_NUMBER);
+    CHECK_EQUAL(line, 3);
+
+    /* A certificate above the size limit is a verdict, not a status, and no byte of it is read. */
+    char *oversized = malloc((size_t)PC_CERTIFICATE_MAX_BYTES + 1);
+    CHECK(oversized != NULL);
+    if (oversized != NULL) {
+        memset(oversized, 'x', (size_t)PC_CERTIFICATE_MAX_BYTES + 1);
+        valid = true;
+        CHECK_EQUAL(pc_check_certificate(oversized, (size_t)PC_CERTIFICATE_MAX_BYTES + 1, EXAMPLE_NUMBER_TEXT,
+                                         strlen(EXAMPLE_NUMBER_TEXT), PC_CERTIFICATE_MAX_BITS, &valid, &problem,
+                                         &line),
+                    PC_OK);
+        CHECK(!valid);
+        CHECK_EQUAL(problem, PC_CERTIFICATE_TOO_LARGE);
+        CHECK_EQUAL(line, 0);
+        free(oversized);
+    }
+
+    /* Errors of the checker leave the verdict unchanged. */
+    valid = true;
+    problem = PC_CERTIFICATE_BAD_NUMBER;
+    line = 42;
+    CHECK_EQUAL(pc_check_certificate(NULL, 5, EXAMPLE_NUMBER_TEXT, strlen(EXAMPLE_NUMBER_TEXT),
+                                     PC_CERTIFICATE_MAX_BITS, &valid, &problem, &line),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_check_certificate(example_certificate, example_length, EXAMPLE_NUMBER_TEXT,
+                                     strlen(EXAMPLE_NUMBER_TEXT), PC_CERTIFICATE_MAX_BITS, NULL, &problem, &line),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_check_certificate(example_certificate, example_length, EXAMPLE_NUMBER_TEXT,
+                                     strlen(EXAMPLE_NUMBER_TEXT), 0, &valid, &problem, &line),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_check_certificate(example_certificate, example_length, "7748x", 5, PC_CERTIFICATE_MAX_BITS, &valid,
+                                     &problem, &line),
+                PC_INVALID_NUMBER);
+    CHECK_EQUAL(pc_check_certificate(example_certificate, example_length, EXAMPLE_NUMBER_TEXT,
+                                     strlen(EXAMPLE_NUMBER_TEXT), 64, &valid, &problem, &line),
+                PC_NUMBER_TOO_LARGE);
+    CHECK(valid);
+    CHECK_EQUAL(problem, PC_CERTIFICATE_BAD_NUMBER);
+    CHECK_EQUAL(line, 42);
+}
+
+/*
+ * Writes the Wagstaff number (2^exponent + 1) / 3 in decimal into text and
+ * returns the number of digits, or 0 when they do not fit. For a prime
+ * exponent above 3 it passes the strong test to base 2 whether or not it is
+ * prime, and it is neither a Mersenne nor a Proth number, so strict mode
+ * needs a proof for it.
+ */
+static size_t write_wagstaff_number(unsigned exponent, char *text, size_t capacity) {
+    size_t length = write_power_of_two(exponent, text, capacity);
+    if (length == 0) {
+        return 0;
+    }
+    /* 2^exponent ends in 2, 4, 6 or 8, so adding 1 carries nothing. */
+    text[length - 1] = (char)(text[length - 1] + 1);
+    /* Long division by 3, from the most significant digit. */
+    unsigned remainder = 0;
+    size_t written = 0;
+    for (size_t i = 0; i < length; ++i) {
+        const unsigned value = remainder * 10 + (unsigned)(text[i] - '0');
+        const char digit = (char)('0' + value / 3);
+        remainder = value % 3;
+        if (written > 0 || digit != '0') {
+            text[written++] = digit;
+        }
+    }
+    text[written] = '\0';
+    return remainder == 0 ? written : 0;
+}
+
+/* Adds delta, -1 or 1, to the decimal number in text, which must not end up with fewer digits. */
+static void add_one_or_minus_one(char *text, size_t length, int delta) {
+    for (size_t i = length; i-- > 0;) {
+        if (delta > 0) {
+            if (text[i] != '9') {
+                ++text[i];
+                return;
+            }
+            text[i] = '0';
+        } else {
+            if (text[i] != '0') {
+                --text[i];
+                return;
+            }
+            text[i] = '9';
+        }
+    }
+}
+
+static void test_strict_decimal(void) {
+    /* Strict answers for large numbers come from proofs. */
+    bool result = false;
+    CHECK_EQUAL(pc_is_prime_strict_decimal(MERSENNE_89_TEXT, strlen(MERSENNE_89_TEXT), PC_BIG_INTEGER_MAX_BITS, 1,
+                                           &result),
+                PC_OK);
+    CHECK(result);
+    const char *const composites[] = {COMPOSITE_200_BIT_TEXT, STRONG_PSEUDOPRIME_TEXT, TWO_TO_128_TEXT};
+    for (size_t i = 0; i < sizeof(composites) / sizeof(composites[0]); ++i) {
+        result = true;
+        CHECK_EQUAL_FOR(composites[i],
+                        pc_is_prime_strict_decimal(composites[i], strlen(composites[i]), PC_BIG_INTEGER_MAX_BITS,
+                                                   PC_ALL_PROCESSORS, &result),
+                        PC_OK);
+        CHECK_EQUAL_FOR(composites[i], result, false);
+    }
+    result = false;
+    CHECK_EQUAL(pc_is_prime_strict_decimal(PRIME_ABOVE_TWO_TO_128_TEXT, strlen(PRIME_ABOVE_TWO_TO_128_TEXT),
+                                           PC_BIG_INTEGER_MAX_BITS, 2, &result),
+                PC_OK);
+    CHECK(result);
+
+    char buffer[PC_DECIMAL_BUFFER_SIZE];
+    CHECK_EQUAL(pc_next_prime_strict_decimal(MERSENNE_127_TEXT, strlen(MERSENNE_127_TEXT), PC_BIG_INTEGER_MAX_BITS, 1,
+                                             buffer, sizeof(buffer)),
+                PC_OK);
+    CHECK_TEXT(buffer, PRIME_ABOVE_MERSENNE_127_TEXT);
+    CHECK_EQUAL(pc_prev_prime_strict_decimal(MERSENNE_127_TEXT, strlen(MERSENNE_127_TEXT), PC_BIG_INTEGER_MAX_BITS, 1,
+                                             buffer, sizeof(buffer)),
+                PC_OK);
+    CHECK_TEXT(buffer, PRIME_BELOW_MERSENNE_127_TEXT);
+    CHECK_EQUAL(pc_prev_prime_strict_decimal("3", 1, PC_BIG_INTEGER_MAX_BITS, 1, buffer, sizeof(buffer)), PC_OK);
+    CHECK_TEXT(buffer, "2");
+    CHECK_EQUAL(pc_prev_prime_strict_decimal("2", 1, PC_BIG_INTEGER_MAX_BITS, 1, buffer, sizeof(buffer)),
+                PC_NO_RESULT);
+
+    /* The usual errors. */
+    CHECK_EQUAL(pc_is_prime_strict_decimal(MERSENNE_89_TEXT, strlen(MERSENNE_89_TEXT), PC_BIG_INTEGER_MAX_BITS, 1, NULL),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_is_prime_strict_decimal(MERSENNE_89_TEXT, strlen(MERSENNE_89_TEXT), PC_BIG_INTEGER_MAX_BITS,
+                                           PC_MAX_THREAD_COUNT + 1, &result),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_next_prime_strict_decimal(MERSENNE_89_TEXT, strlen(MERSENNE_89_TEXT), PC_BIG_INTEGER_MAX_BITS,
+                                             PC_MAX_THREAD_COUNT + 1, buffer, sizeof(buffer)),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_prev_prime_strict_decimal(MERSENNE_89_TEXT, strlen(MERSENNE_89_TEXT), PC_BIG_INTEGER_MAX_BITS,
+                                             PC_MAX_THREAD_COUNT + 1, buffer, sizeof(buffer)),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_is_prime_strict_decimal("x", 1, PC_BIG_INTEGER_MAX_BITS, 1, &result), PC_INVALID_NUMBER);
+    CHECK_EQUAL(pc_next_prime_strict_decimal(MERSENNE_89_TEXT, strlen(MERSENNE_89_TEXT), 88, 1, buffer, sizeof(buffer)),
+                PC_NUMBER_TOO_LARGE);
+    CHECK_EQUAL(pc_next_prime_strict_decimal(MERSENNE_89_TEXT, strlen(MERSENNE_89_TEXT), PC_BIG_INTEGER_MAX_BITS, 1,
+                                             buffer, 5),
+                PC_BUFFER_TOO_SMALL);
+
+    /*
+     * (2^16411 + 1) / 3 has 16,410 bits, more than ECPP accepts, so strict
+     * mode has no proof for it and says so after the strong test to base 2.
+     * The searches start at it, so they stop there too.
+     */
+    static char wagstaff[PC_DECIMAL_BUFFER_SIZE];
+    const size_t length = write_wagstaff_number(16411, wagstaff, sizeof(wagstaff));
+    CHECK(length > 4900);
+    if (length == 0) {
+        return;
+    }
+    result = true;
+    CHECK_EQUAL(pc_is_prime_strict_decimal(wagstaff, length, PC_BIG_INTEGER_MAX_BITS, 1, &result), PC_NO_PROOF);
+    CHECK(result);
+    add_one_or_minus_one(wagstaff, length, -1);
+    fill_buffer(buffer, sizeof(buffer));
+    CHECK_EQUAL(pc_next_prime_strict_decimal(wagstaff, length, PC_BIG_INTEGER_MAX_BITS, 1, buffer, sizeof(buffer)),
+                PC_NO_PROOF);
+    CHECK(buffer_is_untouched(buffer, sizeof(buffer)));
+    add_one_or_minus_one(wagstaff, length, 1);
+    add_one_or_minus_one(wagstaff, length, 1);
+    fill_buffer(buffer, sizeof(buffer));
+    CHECK_EQUAL(pc_prev_prime_strict_decimal(wagstaff, length, PC_BIG_INTEGER_MAX_BITS, 1, buffer, sizeof(buffer)),
+                PC_NO_PROOF);
+    CHECK(buffer_is_untouched(buffer, sizeof(buffer)));
+}
+
 int main(void) {
     test_version();
     test_status_values();
@@ -1010,6 +1343,10 @@ int main(void) {
     test_factoring();
     test_large_factoring();
     test_modular_helpers();
+    test_proof_values();
+    test_apr_cl();
+    test_ecpp_and_certificates();
+    test_strict_decimal();
 
     if (failure_count != 0) {
         fprintf(stderr, "test-c-interface: %lu of %lu checks failed. Read the messages above to find the first one.\n",

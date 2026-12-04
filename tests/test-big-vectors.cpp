@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-big-vectors.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-02
 Summary: Tests is prime, next prime, and previous prime for large numbers
          against the big-integer test vectors, through the BigInteger
          interface, the 64-bit functions where the value fits, and the C
@@ -86,10 +86,10 @@ constexpr std::size_t minimum_row_count = 100;
 // - Rows of up to full_check_maximum_bits bits get every check: is_prime in
 //   both modes, is_prime_bounded_base, and both searches in standard mode.
 // - Larger rows all get is_prime in standard mode, except that the quick
-//   tier leaves out the primes above largest_prime_bits bits. Above
-//   2^64 both modes run the same bounded-base test, so strict mode and
-//   is_prime_bounded_base run only on the larger composite rows, which they
-//   reject quickly.
+//   tier leaves out the primes above largest_prime_bits bits. Above 2^64
+//   strict mode proves primes with APR-CL, which test-primality-proof checks
+//   on these rows, so strict mode and is_prime_bounded_base run only on the
+//   larger composite rows, which they reject quickly.
 // - Of the larger rows, the first one in each category that has at most
 //   large_search_maximum_bits bits also gets both searches in standard mode.
 //
@@ -102,9 +102,9 @@ constexpr TierValue<std::size_t> large_search_maximum_bits{256, 512};
 // the quick tier keeps them at every size.
 constexpr TierValue<std::size_t> largest_prime_bits{400, maximum_big_integer_bits};
 
-// Strict mode differs from standard mode only below 2^64. The strict searches
-// run for every row of up to 65 bits, whose results can lie below 2^64, and
-// for every strict_sample_interval-th other row that gets every check.
+// The strict searches run for every row of up to 65 bits, whose results can
+// lie below 2^64, and for every strict_sample_interval-th other row that gets
+// every check. test-primality-proof runs them on more rows.
 constexpr std::size_t strict_all_maximum_bits = 65;
 constexpr std::size_t strict_sample_interval = 16;
 
@@ -355,10 +355,10 @@ void check_vectors(const std::vector<BigTestVector>& vectors) {
             continue;
         }
         check_vector(vectors[index], plans[index]);
-        rows_with_every_check += plans[index].all_checks ? 1 : 0;
-        rows_with_large_searches += plans[index].large_searches ? 1 : 0;
-        rows_with_strict_searches += plans[index].strict_searches ? 1 : 0;
-        rows_with_c_functions += plans[index].c_functions ? 1 : 0;
+        rows_with_every_check += plans[index].all_checks ? 1u : 0u;
+        rows_with_large_searches += plans[index].large_searches ? 1u : 0u;
+        rows_with_strict_searches += plans[index].strict_searches ? 1u : 0u;
+        rows_with_c_functions += plans[index].c_functions ? 1u : 0u;
     }
     // A choice of checks that leaves out a whole kind of check proves less
     // than it seems to, so each kind must run on some rows.

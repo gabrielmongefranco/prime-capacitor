@@ -1,0 +1,18 @@
+Prime Capacitor primality certificate
+version 1
+n 1225244638799144700865809210814902749798533458401
+# This file is part of Prime Capacitor.
+# Copyright (C) 2026 Gabriel Mongefranco. Licensed under the GNU Free Documentation License v1.3 or later.
+# See <https://www.gnu.org/licenses/fdl-1.3.html> and the README file for full license information.
+# Generated test certificate for a number of 160 bits: 2 pocklington steps, 1 small step.
+step pocklington
+n 1225244638799144700865809210814902749798533458401
+q 213014806869794668321535311
+a 857862451777493688061738881878606093002802734575
+step pocklington
+n 213014806869794668321535311
+q 3790238155207169
+a 186625047787218841087202707
+step small
+n 3790238155207169
+end

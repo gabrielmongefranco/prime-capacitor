@@ -3,12 +3,13 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
          131,072 bits, the optional larger prime table, prime counts,
-         factoring and helpers modulo a prime for 64-bit integers, and
-         factoring of decimal numbers of up to 2,097,152 bits.
+         factoring and helpers modulo a prime for 64-bit integers,
+         factoring of decimal numbers of up to 2,097,152 bits, and the
+         primality proofs for large numbers with their certificates.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -147,7 +148,8 @@ typedef enum pc_status {
     PC_INTERNAL_ERROR = 5,   /* The library detected a defect in itself. Please report it. */
     PC_INVALID_NUMBER = 6,   /* The text is not a decimal integer. */
     PC_NUMBER_TOO_LARGE = 7, /* The number has more bits than the caller's maximum allows. */
-    PC_BUFFER_TOO_SMALL = 8  /* The result does not fit in the buffer the caller gave. */
+    PC_BUFFER_TOO_SMALL = 8, /* The result does not fit in the buffer the caller gave. */
+    PC_NO_PROOF = 9          /* No method that strict mode allows could decide the number. */
 } pc_status;
 
 /*
@@ -195,9 +197,9 @@ PRIME_CAPACITOR_API pc_status pc_next_prime_u64(uint64_t n, uint64_t *result);
 PRIME_CAPACITOR_API pc_status pc_prev_prime_u64(uint64_t n, uint64_t *result);
 
 /*
- * Strict mode. These three functions give the same answers as the functions
- * above, but above the built-in prime table they prove primality with the
- * bounded-base test instead of the fixed-base test. The bounded-base test tries
+ * Strict mode for 64-bit integers. These three functions give the same
+ * answers as the functions above, but above the built-in prime table they
+ * prove primality with the bounded-base test instead of the fixed-base test. The bounded-base test tries
  * every prime base up to ln(n)^2 (up to 2 * ln(n)^2 below 3,000), which is up
  * to 297 bases for a 64-bit input, so it is much slower for prime inputs.
  * Use strict mode when the answer must not depend on the computed list of
@@ -265,13 +267,14 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
 
 /*
  * Large numbers. These functions take and return decimal text, so they work
- * for numbers of any size up to PC_BIG_INTEGER_MAX_BITS bits. Inputs below
- * 2^64 are answered as by the 64-bit functions. Inputs of 2^64 and above are
- * proven prime with the bounded-base test, which takes much longer for a
- * prime than for a composite number, and longer for a larger number. On one
- * core, a 1,024-bit prime takes about 2 seconds on a processor with the
- * AVX-512 IFMA instructions and about 10 seconds without them. Above about
- * 4,096 bits a prime takes from many minutes to many hours.
+ * for numbers of any size up to PC_BIG_INTEGER_MAX_BITS bits. They use
+ * standard mode. Inputs below 2^64 are answered as by the 64-bit functions.
+ * Inputs of 2^64 and above are proven prime with APR-CL from 768 to
+ * PC_APR_CL_MAX_BITS bits and with the bounded-base test at every other
+ * size. A prime takes much longer than a composite number, and longer for a
+ * larger number. On one core of a processor with the AVX-512 IFMA
+ * instructions, a 1,024-bit prime takes about 1.3 seconds. Above 4,096 bits a
+ * prime takes from many minutes to many hours.
  *
  * pc_is_prime_decimal and pc_is_prime_decimal_threads also have fast exact
  * tests for two special forms, which cost about as much as one base of the
@@ -279,7 +282,9 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
  * Proth numbers k * 2^m + 1 with k odd and k < 2^m, which include the Fermat
  * numbers. These are the practical way to prove a prime of more than about
  * 4,096 bits; for example, 2^44497 - 1 takes about 5 seconds and 2^86243 - 1
- * about 35 seconds on one core. The searches use the bounded-base test only.
+ * about 35 seconds on one core. The searches do not use them. These
+ * functions never return PC_NO_PROOF; the strict decimal functions further
+ * below can.
  *
  * text and text_length give the digits 0 to 9, with no sign, spaces, or
  * separators, and no closing null character is needed. Leading zeros are
@@ -313,14 +318,15 @@ PRIME_CAPACITOR_API pc_status pc_prev_prime_decimal(const char *text, size_t tex
 /*
  * Large numbers with a thread count. These three functions give exactly the
  * same answers as the three above, which use one thread. They spread the
- * bounded-base test over thread_count threads, counting the calling thread,
- * so a prime of 2^64 or above is proven sooner on a computer with several
- * processors. Inputs below 2^64 always run on the calling thread.
+ * bounded-base test or APR-CL over thread_count threads, counting the calling
+ * thread, so a prime of 2^64 or above is proven sooner on a computer with
+ * several processors. Inputs below 2^64 always run on the calling thread.
  *
  * thread_count is from 0 to PC_MAX_THREAD_COUNT. 1 uses only the calling
  * thread, and PC_ALL_PROCESSORS (0) uses one thread for each processor. The
- * extra threads start only after base 2 and the first group of other bases
- * pass, so a composite number almost never starts a thread. The threads are
+ * extra threads start only after base 2, and in the bounded-base test only
+ * after the first group of other bases, pass, so a composite number almost
+ * never starts a thread. The threads are
  * joined before the function returns. If the system cannot start a thread,
  * the call uses the threads that did start. A library built without thread
  * support runs every count on the calling thread; see pc_threads_supported.
@@ -502,6 +508,128 @@ PRIME_CAPACITOR_API pc_status pc_next_prime_in_progression_u64(uint64_t n, uint6
  */
 PRIME_CAPACITOR_API pc_status pc_prime_count_bounds_u64(uint64_t x, uint64_t *lower, uint64_t *upper);
 PRIME_CAPACITOR_API pc_status pc_nth_prime_bounds_u64(uint64_t n, uint64_t *lower, uint64_t *upper);
+
+/*
+ * Primality proofs for large numbers, and their certificates. See
+ * prime-capacitor/primality-proof.hpp for the C++ interface, which these
+ * functions call.
+ *
+ * pc_prove_prime_apr_cl_decimal proves the decimal number in text prime or
+ * composite with the APR-CL test, whose answers do not depend on the
+ * generalized Riemann hypothesis. maximum_bits is from 1 to
+ * PC_APR_CL_MAX_BITS.
+ *
+ * pc_prove_prime_ecpp_decimal proves the number prime with elliptic curve
+ * primality proving. When *result is PC_PROOF_PRIME and write_certificate is
+ * not null, it calls write_certificate once, with the whole certificate,
+ * before it returns; the text is valid only during that call. maximum_bits
+ * is from 1 to PC_CERTIFICATE_MAX_BITS. seed chooses the curve points; the
+ * same number, seed and library version give the same certificate.
+ *
+ * pc_check_certificate checks that the certificate proves the decimal number
+ * in text prime. It returns PC_OK whenever the check ran, whatever its
+ * verdict, and stores the verdict in *valid, *problem and *line. A
+ * certificate larger than PC_CERTIFICATE_MAX_BYTES is a verdict, not a
+ * status: *valid is false and *problem is PC_CERTIFICATE_TOO_LARGE.
+ * maximum_bits is from 1 to PC_CERTIFICATE_MAX_BITS.
+ *
+ * Each function returns PC_INVALID_ARGUMENT for a null pointer, a
+ * thread_count above PC_MAX_THREAD_COUNT or a maximum_bits outside its range;
+ * PC_INVALID_NUMBER when text is not a decimal integer; PC_NUMBER_TOO_LARGE
+ * when the number has more than maximum_bits bits; PC_OUT_OF_MEMORY when
+ * memory runs out; and PC_INTERNAL_ERROR if the library detects a defect in
+ * itself. The outputs are changed only when the function returns PC_OK.
+ */
+#define PC_APR_CL_MAX_BITS 4096
+#define PC_CERTIFICATE_MAX_BITS 16384
+#define PC_CERTIFICATE_MAX_LINE_LENGTH 5000
+#define PC_CERTIFICATE_MAX_DIGITS 4933
+#define PC_CERTIFICATE_MAX_BYTES 33554432
+#define PC_CERTIFICATE_MAX_WORK UINT64_C(268435456)
+
+typedef enum pc_proof_result {
+    PC_PROOF_COMPOSITE = 0, /* Proven not prime. */
+    PC_PROOF_PRIME = 1,     /* Proven prime. */
+    PC_PROOF_UNKNOWN = 2    /* Neither proven within the method's limits. */
+} pc_proof_result;
+
+typedef enum pc_certificate_problem {
+    PC_CERTIFICATE_VALID = 0,
+    PC_CERTIFICATE_TOO_LARGE = 1,
+    PC_CERTIFICATE_LINE_TOO_LONG = 2,
+    PC_CERTIFICATE_BAD_CHARACTER = 3,
+    PC_CERTIFICATE_MISSING_LINE_FEED = 4,
+    PC_CERTIFICATE_WRONG_HEADER = 5,
+    PC_CERTIFICATE_UNSUPPORTED_VERSION = 6,
+    PC_CERTIFICATE_UNEXPECTED_LINE = 7,
+    PC_CERTIFICATE_BAD_NUMBER = 8,
+    PC_CERTIFICATE_NUMBER_TOO_LARGE = 9,
+    PC_CERTIFICATE_MISSING_SMALL_STEP = 10,
+    PC_CERTIFICATE_MISSING_END = 11,
+    PC_CERTIFICATE_TEXT_AFTER_END = 12,
+    PC_CERTIFICATE_TOO_MUCH_WORK = 13,
+    PC_CERTIFICATE_WRONG_NUMBER = 14,
+    PC_CERTIFICATE_TOO_MANY_STEPS = 15,
+    PC_CERTIFICATE_VALUE_OUT_OF_RANGE = 16,
+    PC_CERTIFICATE_NOT_COPRIME_TO_6 = 17,
+    PC_CERTIFICATE_SINGULAR_CURVE = 18,
+    PC_CERTIFICATE_POINT_NOT_ON_CURVE = 19,
+    PC_CERTIFICATE_ORDER_OUT_OF_RANGE = 20,
+    PC_CERTIFICATE_Q_DOES_NOT_DIVIDE_M = 21,
+    PC_CERTIFICATE_Q_TOO_LARGE = 22,
+    PC_CERTIFICATE_Q_TOO_SMALL = 23,
+    PC_CERTIFICATE_SMALL_STEP_NOT_PRIME = 24,
+    PC_CERTIFICATE_POCKLINGTON_FAILED = 25,
+    PC_CERTIFICATE_POINT_ARITHMETIC_FAILED = 26,
+    PC_CERTIFICATE_POINT_ORDER_WRONG = 27
+} pc_certificate_problem;
+
+/* The number of pc_certificate_problem values. */
+#define PC_CERTIFICATE_PROBLEM_COUNT 28
+
+/* Receives text that the library owns for the duration of the call. */
+typedef void (*pc_text_visitor)(const char *text, size_t text_length, void *user_data);
+
+PRIME_CAPACITOR_API pc_status pc_prove_prime_apr_cl_decimal(const char *text, size_t text_length,
+                                                            size_t maximum_bits, unsigned thread_count,
+                                                            pc_proof_result *result);
+PRIME_CAPACITOR_API pc_status pc_prove_prime_ecpp_decimal(const char *text, size_t text_length, size_t maximum_bits,
+                                                          unsigned thread_count, uint64_t seed,
+                                                          pc_text_visitor write_certificate, void *user_data,
+                                                          pc_proof_result *result);
+PRIME_CAPACITOR_API pc_status pc_check_certificate(const char *certificate, size_t certificate_length,
+                                                   const char *text, size_t text_length, size_t maximum_bits,
+                                                   bool *valid, pc_certificate_problem *problem, uint64_t *line);
+
+/* The sentence and the name of certificate_problem_message and
+   certificate_problem_name in the C++ interface. Never null. */
+PRIME_CAPACITOR_API const char *pc_certificate_problem_message(pc_certificate_problem problem);
+PRIME_CAPACITOR_API const char *pc_certificate_problem_name(pc_certificate_problem problem);
+
+/*
+ * Strict mode for large numbers. These give the answers of
+ * pc_is_prime_decimal_threads, pc_next_prime_decimal_threads and
+ * pc_prev_prime_decimal_threads with strict mode, as pc_is_prime_strict_u64
+ * does for 64-bit numbers. Every answer for 2^64 and above comes from the
+ * tests for Mersenne and Proth numbers, the strong test to base 2, APR-CL up
+ * to PC_APR_CL_MAX_BITS bits, or ECPP with a checked certificate up to
+ * PC_CERTIFICATE_MAX_BITS bits, none of which depends on the generalized
+ * Riemann hypothesis. When none of them decides a number, the functions
+ * return PC_NO_PROOF and change no output. Up to 4,096 bits APR-CL decides;
+ * above that ECPP usually ends without an answer after seconds to a few
+ * minutes, and above 16,384 bits no proof is tried; usage.md lists the
+ * measured times. A search returns PC_NO_PROOF as soon as one candidate
+ * cannot be decided. The other parameters and status values are those of
+ * the functions with the same name without _strict.
+ */
+PRIME_CAPACITOR_API pc_status pc_is_prime_strict_decimal(const char *text, size_t text_length, size_t maximum_bits,
+                                                         unsigned thread_count, bool *result);
+PRIME_CAPACITOR_API pc_status pc_next_prime_strict_decimal(const char *text, size_t text_length,
+                                                           size_t maximum_bits, unsigned thread_count, char *buffer,
+                                                           size_t buffer_size);
+PRIME_CAPACITOR_API pc_status pc_prev_prime_strict_decimal(const char *text, size_t text_length,
+                                                           size_t maximum_bits, unsigned thread_count, char *buffer,
+                                                           size_t buffer_size);
 
 #ifdef __cplusplus
 } /* extern "C" */

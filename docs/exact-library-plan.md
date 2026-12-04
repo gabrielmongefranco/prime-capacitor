@@ -158,9 +158,12 @@ the [implementation plan](implementation-plan.md) adds.
 - Numbers below 2^64 that arrive as large numbers use the 64-bit code.
 - "Is prime" runs trial division, then the exact tests for Mersenne numbers
   (the Lucas-Lehmer test) and Proth numbers (Proth's theorem), and then the
-  bounded-base test. Almost every composite number fails at the first base, so
+  bounded-base test, or APR-CL from 768 to 4,096 bits in standard mode, where
+  it is faster. Almost every composite number fails at the first base, so
   composites are rejected quickly. The tests for special forms are the
-  practical way to prove a prime above about 4,096 bits.
+  practical way to prove a prime above about 4,096 bits. In strict mode the
+  library uses APR-CL and ECPP instead of the bounded-base test, as the
+  [architecture page](architecture.md#proofs-for-large-numbers) explains.
 - The bounded-base test makes its list of bases in chunks with 64-bit values,
   so it stays exact at every size up to 131,072 bits. Callers can spread it
   over several threads, and the answer is the same for every thread count. On
@@ -169,7 +172,7 @@ the [implementation plan](implementation-plan.md) adds.
   test computer.
 - "Next prime" sieves a range of candidates with the odd primes below 4,096 and
   tests the survivors with base 2. The first survivor that passes then goes
-  through the full bounded-base test. A candidate that fails a later base is
+  through the full proof of its mode and size. A candidate that fails a later base is
   composite, and the search continues. Every number skipped on the way is proven
   composite, either by the sieve or by a failed test.
 - The search always ends because primes are unbounded. For n of at least 3,
@@ -183,9 +186,11 @@ the [implementation plan](implementation-plan.md) adds.
   each base grow. The [usage page](usage.md) has the measured times.
 - Callers choose a maximum input size, with a default of 1,024 bits, so that one
   huge input cannot keep a service busy for hours.
-- The plan still includes a benchmark against an existing implementation of
-  elliptic curve primality proving (ECPP), so the documentation can say when
-  another tool is the better choice. That benchmark has not been run.
+- The plan included a benchmark of elliptic curve primality proving (ECPP), so
+  the documentation can say when another method is the better choice. It has
+  run: the library now has its own APR-CL and ECPP proofs, and the
+  [benchmarks page](benchmarks.md#primality-proofs) compares them with the
+  bounded-base test by input size.
 
 #### Languages
 
@@ -287,8 +292,8 @@ The first release was the C++ core for inputs below 2^64. Later releases added
 large numbers of up to 4,096 bits and then prime counts. The library now also
 uses the sharper `ln(n)^2` bound, has the tests for Mersenne and Proth numbers
 and the optional use of several threads, accepts large numbers of up to
-131,072 bits, and uses the AVX-512 IFMA instructions on processors that have
-them.
+131,072 bits, uses the AVX-512 IFMA instructions on processors that have
+them, and proves large numbers with APR-CL and ECPP.
 
 | Milestone | Status |
 |---|---|
@@ -297,14 +302,14 @@ them.
 | 3. Prime table and benchmarks | Done in the first release. |
 | 4. Full verification | Done in the first release. The [verification page](verification.md) lists the runs. |
 | 5. JavaScript and Rust versions | Not started. |
-| 6. Big integers | Done for C++, up to 4,096 bits at first and now up to 131,072 bits. Not started for the other versions. The ECPP benchmark has not been run. |
+| 6. Big integers | Done for C++, up to 4,096 bits at first and now up to 131,072 bits, with measured costs by input size on the [usage page](usage.md#time-by-size). The ECPP benchmark has run in phase 4 of the [implementation plan](implementation-plan.md), which is in review; the [benchmarks page](benchmarks.md#primality-proofs) has the results. Not started for the other versions. |
 | 7. Packages and wrappers | Not started. |
 
 The other language versions will be separate repositories that reuse
 [the test vectors](datasets.md).
 
 The [implementation plan](implementation-plan.md) tracks the milestones that are
-not finished. Its phase 4 includes the ECPP benchmark from milestone 6, and it lists
+not finished. Its phase 4 ran the ECPP benchmark from milestone 6, and it lists
 milestones 1, 5, and 7 as work outside this repository.
 
 The C++ library follows the recommendation for open decisions 1, 2, 3, and 6, and

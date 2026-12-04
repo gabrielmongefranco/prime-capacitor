@@ -2,7 +2,7 @@
 # tests/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-01
+# Last Modified: 2026-12-02
 # Summary: Builds the test programs and registers each one with CTest, with
 #          the quick tier of checks by default and the long tier when
 #          PRIME_CAPACITOR_LONG_TESTS is ON.
@@ -34,9 +34,13 @@ set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 # numbers, values near 2^64, the edges of each table and chunk of bases, every
 # thread count, and the special forms. It uses fewer or smaller inputs. On a
 # computer with four processors and AVX-512 IFMA, with GCC 13, the whole suite
-# took about 37 seconds one test at a time in an optimized build, or about 10
-# seconds with ctest -j4, and about 3 minutes one test at a time with the
-# address and undefined-behavior sanitizers.
+# took about 51 seconds one test at a time in an optimized build, or about
+# 14 seconds with ctest -j4, and about 4.5 minutes one test at a
+# time with the address and undefined-behavior sanitizers. The tests of the
+# primality proofs took about 11 of those 51 seconds: test-ecpp 3.7,
+# test-apr-cl 3.2, test-primality-proof 2.8 and test-primality-certificate
+# 1.4. The checks of strict mode, APR-CL, ECPP and the certificate checker in
+# test-c-interface took 2.2 seconds more.
 #
 # PRIME_CAPACITOR_LONG_TESTS (default OFF, set in the top-level CMakeLists.txt)
 # makes the tests marked HAS_LONG_TIER below run with --long, which adds the
@@ -46,16 +50,26 @@ set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 # kernels, 1,000 primes through the polynomial second stage, and divisions,
 # powers, and perfect powers near the capacity of 2,097,152 bits. Those
 # tests carry the CTest label "long", and tools/CMakeLists.txt adds a long run
-# of the verification tool. With the long tier, the whole suite took about 10
-# minutes one test at a time in the same optimized build, or about 4.4 minutes
-# with ctest -j4, where test-factor-finding alone took about 4 minutes. Run it
-# with:
+# of the verification tool. The tests of the primality proofs add primes of
+# up to 2,048 bits through APR-CL and ECPP, every row of
+# data/test-vectors-proofs.csv, and changes to the prover's certificates.
+# With the long tier, the whole suite took about 13.5 minutes one test at a
+# time in the same optimized build, where test-factor-finding alone took about
+# 4 minutes, test-ecpp 64 seconds, test-primality-proof 58 seconds,
+# test-apr-cl 55 seconds and test-primality-certificate 21 seconds. With the
+# sanitizers it took about 63 minutes one test at a time. Run it with:
 #
 #   cmake -S . -B build -DPRIME_CAPACITOR_LONG_TESTS=ON
 #   cmake --build build
 #   ctest --test-dir build --output-on-failure
 #
 # ctest -L long runs only the tests with the label "long".
+#
+# test-apr-cl, test-ecpp, test-primality-certificate and test-primality-proof
+# also have an extended tier with the slowest proofs, such as APR-CL at 4,096
+# bits and ECPP at 16,384 bits. CTest never runs it. Run a program by hand
+# with --extended; docs/verification.md lists what each one adds and how long
+# it took.
 
 # A test that runs longer than this many seconds counts as failed. The limits
 # leave room for sanitizer builds, which run 5 to 10 times slower, on slow
@@ -151,3 +165,15 @@ prime_capacitor_add_test(test-structured-numbers test-structured-numbers.cpp HAS
 prime_capacitor_add_test(test-valuations test-valuations.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-power-forms test-power-forms.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-key-audit test-key-audit.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-apr-cl test-apr-cl.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-ecpp test-ecpp.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-primality-certificate test-primality-certificate.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-primality-proof test-primality-proof.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+
+# The certificate checker may include only the headers that the script
+# allows, and may not call the prover, so that it stays independent of it.
+add_test(NAME test-certificate-check-includes
+    COMMAND ${CMAKE_COMMAND}
+        "-DSOURCE_DIRECTORY=${PROJECT_SOURCE_DIR}/src"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check-certificate-includes.cmake")
+set_tests_properties(test-certificate-check-includes PROPERTIES TIMEOUT 60)

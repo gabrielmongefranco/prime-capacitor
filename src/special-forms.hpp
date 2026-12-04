@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 special-forms.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-02
 Summary: Internal interface of the exact tests for large numbers of two
          special forms: Mersenne numbers 2^p - 1 (the Lucas-Lehmer test) and
          Proth numbers k * 2^m + 1 (Proth's theorem, which includes Pepin's
@@ -83,7 +83,7 @@ std::optional<bool> decide_mersenne_number(const Word* words, std::size_t count)
 /// k < 2^m, given as count words with a nonzero top word. Returns no value
 /// when n is below 2^64 or not of that form, and also in the rare case that
 /// no base a with Jacobi symbol (a/n) = -1 is found below the search limit;
-/// the caller then uses the bounded-base test.
+/// the caller then uses another test.
 ///
 /// The test costs one modular exponentiation, about as much as one base of
 /// the bounded-base test. Fermat numbers 2^(2^j) + 1 are Proth numbers with

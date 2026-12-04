@@ -4,14 +4,17 @@ Summary: Builds the big-integer test vectors for the exact library: a CSV file
 of integers from just below 2^64 up to 607 bits, with the expected answers for
 "is prime", "previous prime", and "next prime". Every prime is proven with the
 bounded-base test and confirmed by a strong Lucas test, and the primes of the
-structured categories also carry a proof of a different kind.
+structured categories also carry a proof of a different kind. With
+--proof-vectors it builds the smaller file of proof test vectors instead:
+primes of 1,024 to 2,048 bits, each with a Pocklington certificate, and
+composite numbers of 256 to 2,048 bits that are composite by construction.
 
 This file is part of Prime Capacitor
 generate-big-test-vectors.py
 
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-02
 Notes: See README file for documentation and full license information.
 
 Usage:
@@ -19,6 +22,8 @@ Usage:
     python3 tools/generate-big-test-vectors.py --output PATH
     python3 tools/generate-big-test-vectors.py --check PATH
     python3 tools/generate-big-test-vectors.py --skip-dataset-check
+    python3 tools/generate-big-test-vectors.py --proof-vectors
+    python3 tools/generate-big-test-vectors.py --proof-vectors --check PATH
 
 Output file:
     Grain: one row per integer value. Values are unique.
@@ -31,6 +36,18 @@ Output file:
     Rows are ordered by category, in the order of CATEGORY_ORDER, and then by
     value. The file is ASCII text with LF line endings and no comments.
 
+Output file with --proof-vectors (default data/test-vectors-proofs.csv):
+    Grain: one row per integer value. Values are unique.
+    Columns:
+        value     Decimal integer of 256 to 2,048 bits.
+        isprime   1 when value is prime, 0 otherwise.
+        category  constructed-prime-large, strong-pseudoprime-large or
+                  composite-large.
+    The file has no previous-prime or next-prime columns, so no row needs a
+    proof of a neighboring prime. Rows are ordered by category, in the order
+    of PROOF_CATEGORY_ORDER, and then by value. ASCII text with LF line
+    endings and no comments.
+
 Exit codes:
     0  The file was written, or --check found no difference.
     1  A file could not be read or written, or --check found a difference.
@@ -40,7 +57,9 @@ Exit codes:
 This script needs only the Python 3 standard library and shares no code with
 the C++ library. It uses about 50 MB of memory and takes about five minutes on
 one processor core. Almost all of that time goes to the bounded-base test of
-the largest primes.
+the largest primes. The proof test vectors take about two minutes on one
+core; they never run the bounded-base test of this script, because a
+2,048-bit prime would take hours.
 """
 
 # Copyright © 2026 Gabriel Mongefranco
@@ -212,6 +231,35 @@ CERTIFICATE_BASE_LIMIT = 1_000
 CERTIFICATE_SEARCH_LIMIT = 1_000_000
 RHO_BATCH_SIZE = 128
 RHO_INCREMENT_LIMIT = 50
+
+### Proof Test Vectors ###
+
+DEFAULT_PROOF_OUTPUT_PATH = REPOSITORY_ROOT / "data" / "test-vectors-proofs.csv"
+PROOF_CSV_HEADER = ("value", "isprime", "category")
+
+# Seed for the proof test vectors. Changing it changes the output file.
+PROOF_RANDOM_SEED = 20261202
+
+# Bit lengths of the primes built with a Pocklington certificate.
+PROOF_PRIME_BITS = (1024, 1280, 1536, 1792, 2048)
+
+# Bit lengths of the composite numbers p * (2p - 1) that pass the strong test
+# to base 2. The rows of 256, 512 and 768 bits are the composite inputs of the
+# benchmark for those sizes; the others are the large test cases.
+PROOF_PSEUDOPRIME_BITS = (256, 512, 768, 1024, 1280, 1536, 1792, 2048)
+
+# Each composite-large row is the product of two constructed primes with these
+# bit lengths.
+PROOF_PRODUCT_FACTOR_BITS = ((512, 512), (1024, 1024))
+
+# The most values of p that the search for one p * (2p - 1) tries.
+PROOF_PSEUDOPRIME_SEARCH_LIMIT = 10_000_000
+
+PROOF_CATEGORY_ORDER = (
+    "constructed-prime-large",
+    "strong-pseudoprime-large",
+    "composite-large",
+)
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -1376,6 +1424,134 @@ def format_csv(rows):
     return ("\n".join(lines) + "\n").encode("ascii")
 
 
+### Building the Proof Test Vectors ###
+
+
+def construct_two_factor_pseudoprime(rng, bits, prover):
+    """Build n = p * (2p - 1) with exactly this many bits that passes the strong test to base 2.
+
+    Returns (n, p). n is composite by construction, because 1 < p < 2p - 1.
+    p is drawn with p = 5 modulo 8, so 2p - 1 = 9 modulo 16. When both
+    factors are prime, 2 is then a non-residue modulo p and a residue modulo
+    2p - 1, and n passes the strong test to base 2 exactly when 2 is not a
+    fourth power modulo 2p - 1, which holds for about half of the pairs.
+    Neither factor needs to be proven prime: the row is composite either way,
+    and the base-2 property is tested directly.
+    """
+    # n = 2p^2 - p has exactly `bits` bits when p lies in [low, high].
+    low = math.isqrt(1 << (bits - 2)) + 1
+    high = math.isqrt((1 << (bits - 1)) - 1)
+    while 2 * low * low - low < (1 << (bits - 1)):
+        low += 1
+    while 2 * high * high - high >= (1 << bits):
+        high -= 1
+    for _ in range(PROOF_PSEUDOPRIME_SEARCH_LIMIT):
+        p = low + random_below(rng, high - low + 1)
+        p += (5 - p) % 8
+        if p > high:
+            continue
+        q = 2 * p - 1
+        if prover.is_composite_quickly(p) or prover.is_composite_quickly(q):
+            continue
+        n = p * q
+        if n.bit_length() == bits and is_strong_probable_prime(n, 2):
+            return n, p
+    raise DisagreementError(f"Could not build a {bits}-bit number p * (2p - 1) that passes base 2.")
+
+
+def build_proof_vectors():
+    """Compute and confirm every row of the proof test vectors.
+
+    Returns (file content as bytes, list of summary lines). Raises
+    DisagreementError when a constructed value does not have the property it
+    was built for. No value is tested with the bounded-base test of this
+    script: primes are proven by their Pocklington certificates, and
+    composite numbers are composite by construction.
+    """
+    started = time.monotonic()
+
+    def progress(message):
+        report_progress(f"[{time.monotonic() - started:6.1f} s] {message}")
+
+    ### Build the Sieve ###
+    progress(f"Building the sieve of primes below {SIEVE_LIMIT:,}.")
+    sieve = build_sieve(SIEVE_LIMIT)
+    prover = Prover(sieve)
+    rng = random.Random(PROOF_RANDOM_SEED)
+    certificates = {}
+    verified = set()
+
+    ### Build the Primes ###
+    primes = []
+    for bits in PROOF_PRIME_BITS:
+        progress(f"Building a {bits}-bit prime with a Pocklington certificate.")
+        primes.append(construct_pocklington_prime(rng, bits, prover, certificates))
+
+    ### Build the Composite Numbers ###
+    pseudoprimes = {}
+    for bits in PROOF_PSEUDOPRIME_BITS:
+        progress(f"Building a {bits}-bit number p * (2p - 1) that passes the strong test to base 2.")
+        n, p = construct_two_factor_pseudoprime(rng, bits, prover)
+        pseudoprimes[n] = (p, 2 * p - 1)
+    products = {}
+    for first_bits, second_bits in PROOF_PRODUCT_FACTOR_BITS:
+        progress(f"Building the product of a {first_bits}-bit prime and a {second_bits}-bit prime.")
+        while True:
+            p = construct_pocklington_prime(rng, first_bits, prover, certificates)
+            q = construct_pocklington_prime(rng, second_bits, prover, certificates)
+            if p != q:
+                break
+        products[p * q] = (p, q)
+
+    ### Confirm the Rows ###
+    progress("Confirming the certificates and the constructions.")
+    for bits, prime in zip(PROOF_PRIME_BITS, primes):
+        if prime.bit_length() != bits or not verify_pocklington(prime, certificates, sieve, verified):
+            raise DisagreementError(f"The Pocklington certificate of the {bits}-bit prime does not verify.")
+    for n, (p, q) in pseudoprimes.items():
+        if p * q != n or not 1 < p < q or not is_strong_probable_prime(n, 2):
+            raise DisagreementError(f"The constructed number {n} is not a product that passes base 2.")
+    for n, (p, q) in products.items():
+        if p * q != n or min(p, q) < 2:
+            raise DisagreementError(f"The factors listed for {n} do not multiply back to it.")
+        for factor in (p, q):
+            if not verify_pocklington(factor, certificates, sieve, verified):
+                raise DisagreementError(f"The Pocklington certificate of the factor {factor} does not verify.")
+
+    ### Assemble the Rows ###
+    rows = []
+    seen = set()
+    for category, values, flag in (
+        ("constructed-prime-large", primes, 1),
+        ("strong-pseudoprime-large", list(pseudoprimes), 0),
+        ("composite-large", list(products), 0),
+    ):
+        for value in sorted(values):
+            if value in seen:
+                raise DisagreementError(f"The value {value} was built twice.")
+            seen.add(value)
+            rows.append((value, flag, category))
+    lines = [",".join(PROOF_CSV_HEADER)] + [f"{value},{flag},{category}" for value, flag, category in rows]
+    content = ("\n".join(lines) + "\n").encode("ascii")
+    progress("All checks passed.")
+
+    counts = {category: sum(1 for row in rows if row[2] == category) for category in PROOF_CATEGORY_ORDER}
+    width = max(len(category) for category in PROOF_CATEGORY_ORDER)
+    summary = ["Rows in each category:"]
+    summary += [f"  {category:<{width}}  {counts[category]:>6,}" for category in PROOF_CATEGORY_ORDER]
+    summary += [
+        f"  {'total':<{width}}  {len(rows):>6,}",
+        "",
+        "Checks that passed:",
+        f"  Pocklington certificates verified for {plural(len(primes), 'prime')} of "
+        f"{PROOF_PRIME_BITS[0]:,} to {PROOF_PRIME_BITS[-1]:,} bits and for "
+        f"{plural(2 * len(products), 'factor')} of the products.",
+        f"  {plural(len(pseudoprimes), 'number')} p * (2p - 1) pass the strong test to base 2 and are "
+        "composite by construction.",
+    ]
+    return content, summary
+
+
 ### Main Program ###
 
 
@@ -1564,6 +1740,15 @@ def parse_arguments(arguments):
         action="store_true",
         help="Do not compare results with data/test-vectors.csv.",
     )
+    parser.add_argument(
+        "--proof-vectors",
+        action="store_true",
+        help=(
+            "Build the proof test vectors instead: primes of 1,024 to 2,048 bits with Pocklington "
+            f"certificates and composite numbers built to pass base 2. The default output is "
+            f"{DEFAULT_PROOF_OUTPUT_PATH}."
+        ),
+    )
     return parser.parse_args(arguments)
 
 
@@ -1581,7 +1766,10 @@ def main(arguments=None):
     """Run the program and return its exit code."""
     ### Load Configuration ###
     options = parse_arguments(arguments)
-    output_path = options.output if options.output is not None else DEFAULT_OUTPUT_PATH
+    default_path = DEFAULT_PROOF_OUTPUT_PATH if options.proof_vectors else DEFAULT_OUTPUT_PATH
+    output_path = options.output if options.output is not None else default_path
+    # The proof test vectors do not read data/test-vectors.csv.
+    skip_dataset_check = options.skip_dataset_check or options.proof_vectors
 
     try:
         ### Validate Inputs ###
@@ -1602,14 +1790,17 @@ def main(arguments=None):
                     f"Cannot write to {output_path} because the folder {output_path.parent} does not exist. "
                     "Create the folder and run again."
                 )
-        if not options.skip_dataset_check and not SMALL_VECTORS_PATH.is_file():
+        if not skip_dataset_check and not SMALL_VECTORS_PATH.is_file():
             raise InputError(
                 f"Cannot find {SMALL_VECTORS_PATH}. Restore the file from the repository, "
                 "or run again with --skip-dataset-check."
             )
 
         ### Build and Confirm the Test Vectors ###
-        content, summary = build_test_vectors(options.skip_dataset_check)
+        if options.proof_vectors:
+            content, summary = build_proof_vectors()
+        else:
+            content, summary = build_test_vectors(skip_dataset_check)
 
         ### Compare or Save Results ###
         if options.check is not None:
@@ -1622,7 +1813,7 @@ def main(arguments=None):
                 raise InputError(
                     f"{options.check} does not match the test vectors this script builds. "
                     f"The first difference is on line {line_number:,}. "
-                    "Run this script without --check to rebuild the file."
+                    "Run this script with the same options but without --check to rebuild the file."
                 )
             print(f"{options.check} matches the test vectors this script builds.")
         else:
