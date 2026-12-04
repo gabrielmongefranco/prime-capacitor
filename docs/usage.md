@@ -212,9 +212,9 @@ AVX-512 IFMA instructions:
   number usually fails the strong test to base 2 at once.
 - **From 4,097 to 16,384 bits** only ECPP can prove a prime, and with its
   current table of class polynomials it usually answers unknown above about
-  3,000 bits. Strict mode then throws after the time of that attempt: 3.9
-  seconds for a 4,096-bit number, 87 seconds for an 8,192-bit number, and 240
-  seconds for a 16,384-bit number in the tests of ECPP.
+  3,000 bits. Strict mode then throws after the time of that attempt: 87
+  seconds for an 8,192-bit number and 240 seconds for a 16,384-bit number in
+  the tests of ECPP.
 - **Above 16,384 bits** strict mode throws right after the strong test to
   base 2, which took 0.7 seconds at 16,410 bits.
 - **Mersenne and Proth numbers** are decided at every size, as in standard
@@ -342,7 +342,9 @@ time with and without them.
 The rows up to 512 bits were measured on 2026-11-29, and the rows from 768
 bits, which use APR-CL, on 2026-12-02. A search costs about one proof plus one
 strong test to base 2 for each candidate that survives the sieve. Doubling the
-size of a prime makes APR-CL take about 10 to 13 times as long. Above 4,096
+size of a prime makes APR-CL take about 10 to 20 times as long: about 10
+times from 512 to 1,024 bits, 13 times from 1,024 to 2,048 bits, and 20
+times from 2,048 to 4,096 bits. Above 4,096
 bits standard mode uses the bounded-base test again, which stays exact at
 every size up to 131,072 bits, because it makes its list of bases in chunks
 with 64-bit values. A prime that large takes from many minutes to many hours,

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 README.md
 Author(s): Gabriel Mongefranco
 Created: 2026-01-01
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: Provides an overview of the project, in Markdown format.
 Notes: See README file for documentation and full license information.
        Based on https://github.com/DepressionCenter/EFDC-Repo-Template (GPLv3/FDL).
@@ -77,17 +77,21 @@ auto next_large = prime_capacitor::next_prime(large);  // 2^128 + 51
 
 ```mermaid
 xychart-beta
-    title "Seconds to prove that a number is prime"
+    title "Seconds to prove that a number is prime in standard mode"
     x-axis "Size of the number in bits" [256, 384, 512, 768, 1024]
-    y-axis "Seconds" 0 --> 2.5
-    bar [0.0058, 0.035, 0.098, 0.58, 2.0]
+    y-axis "Seconds" 0 --> 1.5
+    bar [0.0058, 0.035, 0.098, 0.42, 1.3]
 ```
 
 Proving that a number is prime takes 0.0058 seconds at 256 bits, 0.035 at 384, 0.098
-at 512, 0.58 at 768, and 2.0 at 1,024, on one core of a cloud computer whose
-processor has the AVX-512 IFMA instructions. Without them it takes 5 to 6 times
-as long. Rejecting a composite number takes under a tenth of a millisecond at
-every size in the chart, and a 64-bit number takes about a microsecond. See the
+at 512, 0.42 at 768, and 1.3 at 1,024, on one core of a cloud computer whose
+processor has the AVX-512 IFMA (integer fused multiply-add) instructions. Up to
+512 bits the library uses the bounded-base test, the strong test to every
+prime base up to a bound that grows with the size of the number, which takes 5
+to 6 times as long without those instructions. From 768 bits it uses APR-CL,
+the test of Adleman, Pomerance and Rumely in the form of Cohen and Lenstra,
+which takes the same time with or without them. Rejecting a composite
+number takes under a tenth of a millisecond at every size in the chart, and a 64-bit number takes about a microsecond. See the
 [benchmarks page](./docs/benchmarks.md) for every table, including factoring.
 
 ## Documentation

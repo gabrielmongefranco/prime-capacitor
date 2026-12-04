@@ -160,10 +160,10 @@ primes, on one core, measured on 2026-12-02.
 | 512 | 89 ms | 507 ms | 124 ms | 189 ms | 4 of 4 | 69 ms | 9.5 KB, 20 steps |
 | 768 | 0.50 s | 2.85 s | 0.42 s | 0.62 s | 4 of 4 | 0.19 s | 21 KB, 30 steps |
 | 1,024 | 1.74 s | 9.62 s | 1.32 s | 1.70 s | 4 of 4 | 0.47 s | 40 KB, 43 steps |
-| 1,536 | 10.7 s | 58.0 s | 5.05 s | 5.62 s | 3 of 4 ⁵ | 1.39 s | 78 KB, 56 steps |
+| 1,536 | 10.7 s | 58.0 s | 5.05 s | 5.62 s | 3 of 4 ⁴ | 1.39 s | 78 KB, 56 steps |
 | 2,048 | 40.2 s | 216 s | 16.8 s | 19.0 s | 4 of 4 | 3.57 s | 154 KB, 84 steps |
 
-⁵ ECPP answered unknown for the largest prime below 2^1536, after 0.23
+⁴ ECPP answered unknown for the largest prime below 2^1536, after 0.23
 seconds; the ECPP mean and the size count the three primes it proved. APR-CL
 and the bounded-base test proved all four. Certificate sizes are means, in
 kilobytes of 1,024 bytes, with the number of steps rounded.
@@ -244,11 +244,11 @@ row times one call of `is_prime` on one core.
 | 2^4423 - 1 | 4,423 bits | 5.1 ms |
 | 2^9941 - 1 | 9,941 bits | 53 ms |
 | 2^19937 - 1 | 19,937 bits | 0.42 s |
-| 2^44497 - 1 | 44,497 bits | 4.7 s ⁴ |
-| 2^86243 - 1 | 86,243 bits | 34 s ⁴ |
+| 2^44497 - 1 | 44,497 bits | 4.7 s ⁵ |
+| 2^86243 - 1 | 86,243 bits | 34 s ⁵ |
 | 3 * 2^3189 + 1 | 3,191 bits | 5.0 ms |
 
-⁴ Measured with a separate timing program, because the benchmark leaves out
+⁵ Measured with a separate timing program, because the benchmark leaves out
 Mersenne primes above 19,937 bits.
 
 ### Prime counts
@@ -263,17 +263,17 @@ values.
 | `count_primes(10^11)` | 0.10 s | 4,118,054,813 |
 | `count_primes(10^12)` | 0.59 s | 37,607,912,018 |
 | `count_primes(10^13)` | 2.8 s | 346,065,536,839 |
-| `count_primes(10^14)` | 22 s ⁵ | 3,204,941,750,802 |
+| `count_primes(10^14)` | 22 s ⁶ | 3,204,941,750,802 |
 | `nth_prime(10^9)` | 36 ms | 22,801,763,489 |
 | `nth_prime(10^10)` | 0.21 s | 252,097,800,623 |
 | `nth_prime(10^11)` | 1.2 s | 2,760,727,302,517 |
-| `nth_prime(10^12)` | 7.1 s ⁵ | 29,996,224,275,833 |
+| `nth_prime(10^12)` | 7.1 s ⁶ | 29,996,224,275,833 |
 | `count_primes_between`, 10^6 numbers from 10^12 | 2.8 ms | 36,249 |
 | `count_primes_between`, 10^9 numbers from 10^12 | 1.7 s | 36,190,991 |
 | `count_primes_between`, last 10^6 numbers below 2^64 | 3.9 s | 22,475 |
-| `count_primes_between`, last 10^9 numbers below 2^64 | 15 s ⁵ | 22,537,866 |
+| `count_primes_between`, last 10^9 numbers below 2^64 | 15 s ⁶ | 22,537,866 |
 
-⁵ Measured with a separate timing program, because the benchmark leaves it out.
+⁶ Measured with a separate timing program, because the benchmark leaves it out.
 
 The time of `count_primes` grows about 5 to 8 times for each tenfold increase
 in x. Near 2^64, `count_primes_between` spends about 4 seconds collecting every
@@ -301,20 +301,23 @@ keys has 155 digits or more, so it cannot factor a key of any of these sizes.
 | RSA key size | Size of each prime | Prove one prime | Find the next prime | Factor the key |
 |---|---:|---:|---:|---|
 | 1,024 bits | 512 bits | 98 ms | 100 ms | Not possible |
-| 2,048 bits | 1,024 bits | 2.0 s | 1.8 s | Not possible |
-| 3,072 bits | 1,536 bits | 12 s ⁶ | 11 s ⁶ | Not possible |
-| 4,096 bits | 2,048 bits | 44 s ⁷ | 42 s ⁷ | Not possible |
+| 2,048 bits | 1,024 bits | 1.3 s ⁷ | 1.6 s ⁷ | Not possible |
+| 3,072 bits | 1,536 bits | 4.9 s ⁷ | 5.1 s ⁷ | Not possible |
+| 4,096 bits | 2,048 bits | 17 s ⁸ | 19 s ⁸ | Not possible |
 
-⁶ Measured on one core with a separate timing program: the proof of
-2^1536 - 3453, the largest prime below 2^1536, as the best of 3 calls, and one
-search for the next prime from 2^1536. With 4 threads, the proof took 3.1
-seconds. "Is prime" accepts numbers of up to 131,072 bits, but `from_decimal`
-stops at 1,024 bits unless the caller raises the limit.
+⁷ Standard mode proves primes of these sizes with APR-CL. Measured on one
+core on 2026-12-04 with a separate timing program: the proofs of
+2^1024 - 105 and of 2^1536 - 3453, the largest primes below 2^1024 and
+2^1536, as the best of 3 calls, and one search for the next prime from 2^1024
+and from 2^1536. With 4 threads, the proofs took 0.35 and 1.3 seconds. "Is
+prime" accepts numbers of up to 131,072 bits, but `from_decimal` stops at
+1,024 bits unless the caller raises the limit.
 
-⁷ Measured on one core with a separate timing program: the proof of
-2^2048 - 1557, as the best of 3 calls, and one search for the next prime from
-2^2048. With 4 threads, the proof took 11 seconds. Without IFMA, the proof took
-3.7 minutes on one core and 57 seconds with 4 threads.
+⁸ Measured the same way: one proof of 2^2048 - 1557 and one search for the
+next prime from 2^2048. With 4 threads, the proof took 4.7 seconds. APR-CL
+uses no IFMA code, so a build without IFMA takes about the same time. Before
+standard mode used APR-CL, the bounded-base test took 44 seconds for this
+proof, and 3.7 minutes without IFMA.
 
 - The search in `factor` for large numbers is set up for factors of about 20
   digits by default, and of at most 65 digits. A key whose two primes have
