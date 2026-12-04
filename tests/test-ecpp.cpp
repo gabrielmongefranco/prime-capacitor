@@ -75,11 +75,15 @@ using test_support::RandomGenerator;
 // ### Configuration ###
 
 /// Odd numbers below this get the brute-force checks of the Kronecker symbol
-/// and Cornacchia's method, for every discriminant of the table.
-constexpr std::uint64_t brute_force_limit = 10000;
-/// In the long tier, odd numbers below this get the same checks for every
-/// tenth discriminant of the table.
-constexpr std::uint64_t long_brute_force_limit = 1000000;
+/// and Cornacchia's method, for every discriminant of the table, in the
+/// quick tier. The long tier raises it to long_brute_force_limit, so that
+/// the quick tier stays within its time budget.
+constexpr std::uint64_t quick_brute_force_limit = 5000;
+constexpr std::uint64_t long_brute_force_limit = 10000;
+/// In the long tier, odd numbers below this get the Kronecker symbol checks,
+/// and the primes among them Cornacchia's method, for every tenth
+/// discriminant of the table.
+constexpr std::uint64_t long_symbol_limit = 1000000;
 
 /// Seeds of the pseudo-random choices of these tests.
 constexpr std::uint64_t curve_seed = 20261202;
@@ -638,8 +642,9 @@ std::uint64_t small_square_root(std::uint64_t value, std::uint64_t p) {
 /// Kronecker symbols for every odd n below limit, and Cornacchia's method
 /// for every odd n below brute_force_limit and every prime n below limit,
 /// against references written for these tests, for every discriminant_step-th
-/// discriminant of the table.
-void check_symbols_and_cornacchia(std::uint64_t limit, std::size_t discriminant_step) {
+/// discriminant of the table. brute_force_limit is at most limit.
+void check_symbols_and_cornacchia(std::uint64_t limit, std::uint64_t brute_force_limit,
+                                  std::size_t discriminant_step) {
     const std::vector<std::uint64_t> discriminants = table_discriminants(discriminant_step);
     const std::size_t discriminant_count = discriminants.size();
 
@@ -1621,14 +1626,15 @@ void run_tests() {
     check_curves_modulo_composite();
     check_large_symbols();
     check_prime_discriminants();
-    check_symbols_and_cornacchia(brute_force_limit, 1);
+    check_symbols_and_cornacchia(quick_brute_force_limit, quick_brute_force_limit, 1);
     check_class_polynomials();
     check_root_finding();
     check_prover();
     check_composites();
     check_hooks();
     if (test_support::long_tier()) {
-        check_symbols_and_cornacchia(long_brute_force_limit, 10);
+        check_symbols_and_cornacchia(long_brute_force_limit, long_brute_force_limit, 1);
+        check_symbols_and_cornacchia(long_symbol_limit, long_brute_force_limit, 10);
         check_prover_long();
     }
     if (test_support::extended_tier()) {

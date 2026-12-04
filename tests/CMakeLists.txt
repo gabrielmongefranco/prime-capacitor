@@ -37,9 +37,10 @@ set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 # took about 51 seconds one test at a time in an optimized build, or about
 # 14 seconds with ctest -j4, and about 4.5 minutes one test at a
 # time with the address and undefined-behavior sanitizers. The tests of the
-# primality proofs took about 11 of those 51 seconds: test-ecpp 4.2,
-# test-apr-cl 3.3, test-primality-proof 2.1 and test-primality-certificate
-# 1.4.
+# primality proofs took about 11 of those 51 seconds: test-ecpp 3.7,
+# test-apr-cl 3.2, test-primality-proof 2.8 and test-primality-certificate
+# 1.4. The checks of strict mode, APR-CL, ECPP and the certificate checker in
+# test-c-interface took 2.2 seconds more.
 #
 # PRIME_CAPACITOR_LONG_TESTS (default OFF, set in the top-level CMakeLists.txt)
 # makes the tests marked HAS_LONG_TIER below run with --long, which adds the
@@ -54,7 +55,7 @@ set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 # data/test-vectors-proofs.csv, and changes to the prover's certificates.
 # With the long tier, the whole suite took about 13.5 minutes one test at a
 # time in the same optimized build, where test-factor-finding alone took about
-# 4 minutes, test-ecpp 62 seconds, test-primality-proof 57 seconds,
+# 4 minutes, test-ecpp 64 seconds, test-primality-proof 58 seconds,
 # test-apr-cl 55 seconds and test-primality-certificate 21 seconds. With the
 # sanitizers it took about 63 minutes one test at a time. Run it with:
 #

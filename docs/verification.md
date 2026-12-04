@@ -27,11 +27,12 @@ rests on.
 The tests run with `ctest`. By default each test runs its quick tier. With GCC
 13.3, in an optimized build on a 4-core cloud computer with the AVX-512 IFMA
 instructions, the quick tier took about 51 seconds one test at a time, or
-about 14 seconds with `ctest -j4`, measured on 2026-12-02. The slowest
+about 14 seconds with `ctest -j4`, measured on 2026-12-04. The slowest
 tests were `test-prime-count` at 5.6 seconds, `test-factor-finding` at 5.0
-seconds, `test-ecpp` at 4.2 seconds, `test-key-audit` at 3.6 seconds,
-`test-apr-cl` at 3.3 seconds, `test-big-factor` at 3.0 seconds, and
-`test-polynomial-arithmetic` at 2.5 seconds. A GCC build with the address and
+seconds, `test-ecpp` at 3.7 seconds, `test-key-audit` at 3.6 seconds,
+`test-apr-cl` at 3.2 seconds, `test-big-factor` at 3.0 seconds,
+`test-primality-proof` at 2.8 seconds, and `test-polynomial-arithmetic` at
+2.5 seconds. A GCC build with the address and
 undefined-behavior sanitizers ran the quick tier in about 4.5 minutes,
 one test at a time. The
 [usage page](usage.md) has the build commands.
@@ -64,9 +65,9 @@ one test at a time. The
 | `test-modular` | Each helper modulo a prime checked by its definition with arithmetic written for the test: the smallest non-residue for every prime up to 10^5, every square root modulo every prime below 2,000, every k-th root modulo every prime below 60 by brute force, primitive roots for every prime up to 5,000, and 64-bit primes with many small factors in p - 1. Sums of two and four squares against a brute-force search up to 20,000, primes in a progression for every modulus up to 300, and the proven bounds against published prime counts up to 10^19 and published n-th primes up to the 10^17-th. It also checks both limits of Lamzouri, Li, and Soundararajan on every case it tries. | Primes up to 10^6 for the non-residue, k-th roots modulo every prime below 200, primitive roots up to 50,000, sums of squares up to 200,000, and progressions for every modulus up to 1,500 |
 | `test-c-interface` | Every C function and status, compiled as C, including the functions for large numbers, factoring, the helpers modulo a prime, `pc_factor_decimal` with its options, its statuses, and a visit function that stops early, the APR-CL and ECPP functions, `pc_check_certificate` with the example certificate and a buffer of one byte more than 32 MiB, every problem name and message, and the strict decimal functions, which return `PC_NO_PROOF` for (2^16411 + 1) / 3 | No long tier |
 | `test-apr-cl` | APR-CL: every listed t and its primes q recomputed from the definitions, with the shrinking of s; the norm of every Jacobi sum up to t = 166,320 and a direct sum for q below 1,000; the ring products against BigInteger arithmetic for p^k up to 32 and moduli of 1 to 8 words; every odd n from 13 to 200,000 with a forced t of 12, and windows above the largest prime for t = 60 and 180, against a sieve and the 64-bit test; every branch of condition L_p and of the final trial division, through test settings where needed; agreement with the bounded-base test on random primes and composite numbers of 65 to 512 bits and the large test vectors up to 320 bits; Mersenne and Proth numbers; hard composite numbers; the 247-digit factor of 2^892 + 1 from the 1987 paper; injected faults; and 1 to 8 threads | Every Jacobi sum of every t, the sweep with t = 12 up to 1,000,000 and the other windows up to 200,000, agreement up to 1,024 bits, two 2,048-bit primes, 2^1279 - 1, and the 180-digit prime of the 1987 paper |
-| `test-ecpp` | ECPP: curve arithmetic over primes below 1,000 against counting every point, the arithmetic modulo a composite number, the Kronecker symbol and Cornacchia's method against brute force for every odd N below 10,000, a tenth of the class polynomial table, root finding, the prover on primes of 65 to 512 bits, 2^127 - 1 and 2^521 - 1 with every step checked by a verifier written only for the test, the same certificate for 1, 2 and 4 threads, composite inputs, backtracking through test settings, and the size limit | The whole class polynomial table, Cornacchia's method up to 10^6, primes of 768 to 2,048 bits including 2^2048 - 1557, 2^607 - 1, 2^1279 - 1, and Proth primes up to 1,024 bits |
-| `test-primality-certificate` | The checker: every committed certificate, which it must accept; the forged one, which it must reject; one hand-built certificate for every problem, with its line; every single change to every number and every structural change of the committed test certificates, with the interchangeable values accepted; malformed text, a 10 MB line and a 33 MiB text; the work limit; and the small steps | The same changes to the prover's certificates of 256 and 512 bits, and 200,000 changed copies of the example |
-| `test-primality-proof` | The public proofs and strict mode: thread counts, the answers below 2^64, ECPP certificates of 128 and 256 bits through both checks, the committed `prover-256.txt` written again byte for byte, strict mode against APR-CL and the large test vectors up to 320 bits, the strict searches against the expected neighbors up to 256 bits, the route through the special forms, and `ProofNotFoundError` through the test settings and for a 16,410-bit number | APR-CL, ECPP and the bounded-base test on the prime below 2^1024 and its neighbors, the committed certificates of 512 and 1,024 bits written again, and every row of `data/test-vectors-proofs.csv`, up to 2,048 bits |
+| `test-ecpp` | ECPP: curve arithmetic over primes below 1,000 against counting every point, the arithmetic modulo a composite number, the Kronecker symbol and Cornacchia's method against brute force for every odd N below 5,000, a tenth of the class polynomial table, root finding, the prover on primes of 65 to 512 bits, 2^127 - 1 and 2^521 - 1 with every step checked by a verifier written only for the test, the same certificate for 1, 2 and 4 threads, composite inputs, backtracking through test settings, and the size limit | The whole class polynomial table, the brute-force checks for every odd N below 10,000, Cornacchia's method up to 10^6, primes of 768 to 2,048 bits including 2^2048 - 1557, 2^607 - 1, 2^1279 - 1, and Proth primes up to 1,024 bits |
+| `test-primality-certificate` | The checker: every committed certificate, which it must accept; the forged one, which it must reject; one hand-built certificate for every problem, with its line, and for each condition of a Pocklington step and each edge of Hasse's bound and of the lower bound on q; every single change to every number and every structural change of the committed test certificates, with the interchangeable values accepted; malformed text, a 10 MB line and a 33 MiB text; the work limit; and the small steps | The same changes to the prover's certificates of 256 and 512 bits, and 200,000 changed copies of the example |
+| `test-primality-proof` | The public proofs and strict mode: thread counts, the answers below 2^64, ECPP certificates of 128 and 256 bits through both checks, the committed `prover-256.txt` written again byte for byte, strict mode against APR-CL and the large test vectors up to 320 bits, the strict searches against the expected neighbors up to 256 bits, the route through the special forms, APR-CL at exactly 4,096 bits and ECPP at exactly 16,384 bits, a composite answer of ECPP in strict mode, and `ProofNotFoundError` through the test settings and for a 16,410-bit number; and the checks inside `prove_prime_ecpp`, given rejected certificates and false composite evidence directly | APR-CL, ECPP and the bounded-base test on the prime below 2^1024 and its neighbors, the committed certificates of 512 and 1,024 bits written again, and every row of `data/test-vectors-proofs.csv`, up to 2,048 bits |
 | `test-certificate-check-includes` | A CMake script that fails when `src/certificate-check.cpp` includes a header outside its allowed list or names a prover function | No long tier |
 | Certificate tool runs | Three runs of `prime-capacitor-check-certificate`: the example must give `result=valid`, the forged certificate `result=invalid problem=point_arithmetic_failed line=13`, and the example with a different `--number` `result=invalid problem=wrong_number line=3` | No long tier |
 | `test-structured-numbers` | The recognizer and the factoring of combinatorial numbers, against members built by exact recurrences that do not use the library's Legendre code: the first members of each family, every member with an index up to 128 and its neighbors v - 1, v + 1, 2v, and 3v + 1, 3,000 random numbers of up to 4,000 bits, the figures of issue #12 for the ternary Fuss-Catalan numbers with index 4,096 and 65,536, values that are not members such as 10,403, powers of two and other boundary values, the largest index of each family, and values for which several candidates pass the screen. It also splits 4y^4 + 1 for every y from 2 to 4,096 and for larger y, and checks the statuses of the parts and the errors. | Every index up to 1,024, the ternary Fuss-Catalan number with index 400,000 (1,101,926 bits) from issue #12, the central binomial and Catalan numbers with index 2^19, and the split of a value of 2,097,151 bits |
@@ -84,9 +85,10 @@ the edges of each table and chunk of bases, every thread count, and the special
 forms. It uses fewer or smaller inputs than the long tier. The long tier does
 every quick check and adds the large sweeps. In the same optimized build, the
 whole suite with the long tier took about 13.5 minutes one test at a time,
-measured on 2026-12-02. The slowest tests were `test-factor-finding` at 4.0
-minutes, `test-key-audit` at 91 seconds, `test-ecpp` at 62 seconds,
-`test-primality-proof` at 57 seconds, `test-apr-cl` at 55 seconds,
+measured on 2026-12-02, with the times of `test-ecpp` and
+`test-primality-proof` measured again on 2026-12-04. The slowest tests were `test-factor-finding` at 4.0
+minutes, `test-key-audit` at 91 seconds, `test-ecpp` at 64 seconds,
+`test-primality-proof` at 58 seconds, `test-apr-cl` at 55 seconds,
 `test-power-forms` at 54 seconds, `test-large-numbers` at 47 seconds, and the
 long run of the verification tool at 23 seconds. With the address and
 undefined-behavior sanitizers the long tier took about 63 minutes one
@@ -370,7 +372,10 @@ With a larger prime table whose limit is 2^32, measured with GCC 13.3 on
   [roadmap](roadmap.md).
 - No test of a table at the maximum limit of 2^40, which needs about 36.7 GB of
   memory.
-- No test that forces the out-of-memory and internal-error paths.
+- No test that forces the out-of-memory paths. Some internal-error paths are
+  forced: those of APR-CL in `test-apr-cl`, of the checks inside
+  `prove_prime_ecpp` in `test-primality-proof`, and of the factor check in
+  `test-big-factor`. The others are not.
 - No build for a big-endian computer. Continuous integration builds and
   tests a 32-bit x86 program with GCC only. Clang compiled every source file
   for 32-bit x86 with warnings treated as errors, but no 32-bit Clang program

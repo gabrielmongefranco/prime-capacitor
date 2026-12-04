@@ -49,7 +49,7 @@ namespace {
 static_assert(maximum_apr_cl_bits == 4096, "update the bit count in the APR-CL size message");
 static_assert(maximum_certificate_bits == 16384, "update the bit count in the ECPP size message");
 
-// ### Checks Of The Answers ###
+// ### Arithmetic Of The Checks ###
 
 /// True when n is even. Zero counts as even.
 bool is_even(const BigInteger& n) noexcept {
@@ -103,14 +103,15 @@ bool is_proper_divisor(const std::vector<detail::Word>& factor, const BigInteger
     return n.modulo(divisor).bit_length() == 0;
 }
 
-/// Writes the certificate for n with these steps and checks it with the
-/// independent checker. A certificate that passes gives prime. A check that
-/// cannot finish within its work limit gives unknown, because the proof
-/// could not be confirmed. Any other rejection means that the prover and the
-/// checker disagree, which is a defect, so it throws InternalError.
-EcppProof checked_certificate(const BigInteger& n, const std::vector<detail::CertificateStep>& steps) {
+} // namespace
+
+// ### Checks Of The ECPP Answers ###
+
+namespace detail {
+
+EcppProof checked_ecpp_certificate(const BigInteger& n, const std::vector<CertificateStep>& steps) {
     EcppProof proof;
-    std::string text = detail::write_certificate(n, steps);
+    std::string text = write_certificate(n, steps);
     const CertificateCheck check = check_primality_certificate(text, n);
     if (check.valid) {
         proof.result = ProofResult::prime;
@@ -124,10 +125,7 @@ EcppProof checked_certificate(const BigInteger& n, const std::vector<detail::Cer
                         certificate_problem_message(check.problem));
 }
 
-/// Confirms a composite answer of the prover with arithmetic of its own: a
-/// proper divisor of n, or a base to which n fails the strong test. Throws
-/// InternalError when the evidence does not hold, which is a defect.
-EcppProof confirmed_composite(const BigInteger& n, const detail::EcppRun& run) {
+EcppProof confirmed_ecpp_composite(const BigInteger& n, const EcppRun& run) {
     EcppProof proof;
     proof.result = ProofResult::composite;
     if (!run.factor.empty()) {
@@ -143,7 +141,7 @@ EcppProof confirmed_composite(const BigInteger& n, const detail::EcppRun& run) {
     return proof;
 }
 
-} // namespace
+} // namespace detail
 
 // ### APR-CL ###
 
@@ -198,7 +196,7 @@ EcppProof prove_prime_ecpp(const BigInteger& n, const EcppOptions& options) {
         detail::CertificateStep step;
         step.kind = detail::CertificateStepKind::small;
         step.n = n;
-        return checked_certificate(n, std::vector<detail::CertificateStep>{step});
+        return detail::checked_ecpp_certificate(n, std::vector<detail::CertificateStep>{step});
     }
 
     // ### Quick Composite Checks ###
@@ -212,9 +210,9 @@ EcppProof prove_prime_ecpp(const BigInteger& n, const EcppOptions& options) {
     const detail::EcppRun run = detail::prove_ecpp_unchecked(n.words(), options, threads, nullptr);
     switch (run.result) {
     case ProofResult::prime:
-        return checked_certificate(n, run.steps);
+        return detail::checked_ecpp_certificate(n, run.steps);
     case ProofResult::composite:
-        return confirmed_composite(n, run);
+        return detail::confirmed_ecpp_composite(n, run);
     case ProofResult::unknown:
         break;
     }

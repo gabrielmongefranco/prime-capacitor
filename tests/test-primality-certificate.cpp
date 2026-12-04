@@ -626,12 +626,32 @@ void check_one_case_per_problem(const std::string& example) {
                    CertificateProblem::point_not_on_curve, example_x_line);
     expect_problem("m = 2n", with_line(example, example_m_line, "m 154965725892077417666"),
                    CertificateProblem::order_out_of_range, example_m_line);
+    // The edges of Hasse's bound: with d = floor(2 sqrt(n)) = 17604870115,
+    // m = n + 1 + d and m = n + 1 - d pass C9 and fail the next check,
+    // because q does not divide them, and one step further out fails C9.
+    expect_problem("m = n + 1 + d + 1", with_line(example, example_m_line, "m 77482862963643578950"),
+                   CertificateProblem::order_out_of_range, example_m_line);
+    expect_problem("m = n + 1 - d - 1", with_line(example, example_m_line, "m 77482862928433838718"),
+                   CertificateProblem::order_out_of_range, example_m_line);
+    expect_problem("m = n + 1 + d", with_line(example, example_m_line, "m 77482862963643578949"),
+                   CertificateProblem::q_does_not_divide_m, example_q_line);
+    expect_problem("m = n + 1 - d", with_line(example, example_m_line, "m 77482862928433838719"),
+                   CertificateProblem::q_does_not_divide_m, example_q_line);
     expect_problem("m + 1", with_line(example, example_m_line, "m 77482862942051566611"),
                    CertificateProblem::q_does_not_divide_m, example_q_line);
     expect_problem("q = m", with_line(example, example_q_line, "q 77482862942051566610"),
                    CertificateProblem::q_too_large, example_q_line);
     expect_problem("q = 2", with_line(example, example_q_line, "q 2"), CertificateProblem::q_too_small,
                    example_q_line);
+    // q = 8802435059 divides m = 77482862950307463363, which is inside
+    // Hasse's bound, and (q - 1)^2 > n, but q is below
+    // (n^(1/4) + 1)^2 = 8802622701.3, so only the second half of C12
+    // rejects it.
+    expect_problem("q just below (n^(1/4) + 1)^2",
+                   with_line(with_line(with_line(example, example_m_line, "m 77482862950307463363"),
+                                       example_q_line, "q 8802435059"),
+                             example_small_n_line, "n 8802435059"),
+                   CertificateProblem::q_too_small, example_q_line);
 
     // The format asks for m >= 2q, so a step with m = 2q is valid. A curve
     // y^2 = x^3 + ax always has a point of order 2, so this shape is common.
@@ -701,6 +721,23 @@ void check_one_case_per_problem(const std::string& example) {
         expect_problem("a base whose power is 1", with_line(chain, a_line, "a " + power_base.to_decimal()),
                        CertificateProblem::pocklington_failed, a_line);
     }
+
+    // Each of these passes every other check of its Pocklington step, so
+    // only the named condition rejects it. n = 36893488147419103115 is 2q + 1
+    // for the prime q below and is divisible by 5, and 2^(n-1) mod n is not 1.
+    expect_problem("a Pocklington step that fails a^(n-1) = 1",
+                   certificate_of("36893488147419103115",
+                                  {"step pocklington", "n 36893488147419103115", "q 18446744073709551557", "a 2",
+                                   "step small", "n 18446744073709551557"}),
+                   CertificateProblem::pocklington_failed, 7);
+    // 18457883288813385649 = 1454377 * 2908753 * 4363129 is a Carmichael
+    // number, so 2^(n-1) mod n is 1, and the prime q = 4296263879 meets the
+    // size conditions but does not divide n - 1.
+    expect_problem("a Pocklington step whose q does not divide n - 1",
+                   certificate_of("18457883288813385649",
+                                  {"step pocklington", "n 18457883288813385649", "q 4296263879", "a 2", "step small",
+                                   "n 4296263879"}),
+                   CertificateProblem::pocklington_failed, 6);
 }
 
 // ### Order Of The Checks Between Steps ###
@@ -709,6 +746,26 @@ void check_one_case_per_problem(const std::string& example) {
 /// check, and the expensive checks from the first step to the last, so two
 /// checkers that follow the format report the same problem and line.
 void check_order_between_steps() {
+    // The checks of a small step are cheap checks, so a composite small step
+    // is reported before an expensive failure of the elliptic curve step
+    // above it. Here q * ((m/q) P) is not O, which fails X4 on the q line.
+    const std::string small_step_and_point_order =
+        certificate_of("36893488147419103363",
+                       {"step ecpp", "n 36893488147419103363", "a 691672907343361484", "b 24042809497439969360",
+                        "m 36893488147419103364", "q 9223372036854775841", "x 17485029721327973432",
+                        "y 12007621696699967246", "step small", "n 9223372036854775841"});
+    expect_problem("a composite small step after an elliptic curve step with a wrong point",
+                   small_step_and_point_order, CertificateProblem::small_step_not_prime, 13);
+    // With a prime q, and again m = 4q, the small step passes and the
+    // expensive failure of the same curve and point is reported.
+    expect_problem("the same elliptic curve step with a prime q",
+                   certificate_of("36893488147419103363",
+                                  {"step ecpp", "n 36893488147419103363", "a 691672907343361484",
+                                   "b 24042809497439969360", "m 36893488147419103628", "q 9223372036854775907",
+                                   "x 17485029721327973432", "y 12007621696699967246", "step small",
+                                   "n 9223372036854775907"}),
+                   CertificateProblem::point_order_wrong, 9);
+
     const std::string chain = read_certificate("generated-mixed-01.txt");
     if (chain.empty()) {
         return;

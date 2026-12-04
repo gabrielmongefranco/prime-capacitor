@@ -6,7 +6,8 @@ Created: 2026-12-02
 Last Modified: 2026-12-02
 Summary: Internal interface of elliptic curve primality proving (ECPP): the
          prover that finds the chain of curves, before its certificate is
-         written and checked.
+         written and checked, and the checks of the prover's answers that
+         the public prove_prime_ecpp applies.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -111,6 +112,24 @@ struct EcppRun {
 /// out.
 EcppRun prove_ecpp_unchecked(const std::vector<Word>& n, const EcppOptions& options, unsigned thread_count,
                              const EcppTestHooks* hooks);
+
+/// Writes the certificate for n with these steps and checks it with the
+/// independent checker. A certificate that passes gives prime, with the
+/// certificate text. A check that cannot finish within its work limit gives
+/// unknown, because the proof could not be confirmed. Any other rejection
+/// means that the prover and the checker disagree, which is a defect, so it
+/// throws InternalError. Defined in primality-proof.cpp, which uses it for
+/// every prime answer of prove_prime_ecpp.
+EcppProof checked_ecpp_certificate(const BigInteger& n, const std::vector<CertificateStep>& steps);
+
+/// Confirms a composite answer of the prover with arithmetic of its own: a
+/// proper divisor of n in run.factor, or else a base run.witness_base from 2
+/// to n - 2 to which n fails the strong test. n is odd and at least 5.
+/// Returns a composite answer when the evidence holds, and throws
+/// InternalError when it does not, which is a defect. Defined in
+/// primality-proof.cpp, which uses it for every composite answer of the
+/// prover.
+EcppProof confirmed_ecpp_composite(const BigInteger& n, const EcppRun& run);
 
 } // namespace prime_capacitor::detail
 

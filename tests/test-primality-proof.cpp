@@ -10,8 +10,10 @@ Summary: Tests of the public primality proofs for large numbers and of
          independent checker must accept, and the committed prover
          certificates, which the prover must write again byte for byte; the
          routing of strict mode through the special forms, APR-CL and ECPP,
-         and the ProofNotFoundError that it throws when no proof decides;
-         and the strict searches. The long tier compares APR-CL, ECPP and
+         at and beyond their size limits, and the ProofNotFoundError that it
+         throws when no proof decides; the strict searches; and the checks
+         that let ECPP give prime only with an accepted certificate and
+         composite only with evidence that holds. The long tier compares APR-CL, ECPP and
          the bounded-base test on large primes and checks every row of
          data/test-vectors-proofs.csv; the extended tier runs all three
          methods on every row and on two primes of 1,536 and 2,048 bits.
@@ -49,6 +51,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <vector>
 
 #include "big-primality.hpp"
+#include "ecpp.hpp"
 #include "prime-capacitor/prime-capacitor.hpp"
 #include "test-support.hpp"
 
@@ -109,6 +112,17 @@ BigInteger wagstaff_number(std::size_t p) {
 /// 3 * 2^m + 1.
 BigInteger proth_number(std::size_t m) {
     return BigInteger::power_of_two(m).times(3).plus(1);
+}
+
+/// (2^(kp) + 1) / (2^k + 1) for a power of two k and an odd prime p that
+/// does not divide 2^k + 1. It has exactly k(p - 1) bits, so with p = 17 or
+/// 257 it can have exactly 4,096 or 16,384 bits. Like a Wagstaff number,
+/// which is the case k = 1, it passes the strong test to base 2 whether or
+/// not it is prime: n - 1 = 2^k * d with p dividing the odd number d, so
+/// 2^(k * d) = -1 modulo n. Its prime factors are 1 modulo 2kp, so it has no
+/// factor below 1,024, and it is neither a Mersenne nor a Proth number.
+BigInteger cyclotomic_number(std::size_t k, std::size_t p) {
+    return BigInteger::power_of_two(k * p).plus(1).divided_by(BigInteger::power_of_two(k).plus(1));
 }
 
 /// True when n fails the strong test to base, which proves n composite. n is
@@ -445,6 +459,43 @@ void check_strict_routing() {
     CHECK_EQUAL(both_unknown.apr_cl_calls, std::uint64_t{1});
     CHECK_EQUAL(both_unknown.ecpp_calls, std::uint64_t{1});
 
+    // Both limits are inclusive: a number of exactly maximum_apr_cl_bits
+    // still reaches APR-CL, and one of exactly maximum_certificate_bits
+    // still reaches ECPP.
+    const BigInteger at_apr_cl_limit = cyclotomic_number(16, 257);
+    CHECK_EQUAL(at_apr_cl_limit.bit_length(), std::size_t{prime_capacitor::maximum_apr_cl_bits});
+    StrictRoutingHooks at_apr_cl_hooks = forced;
+    at_apr_cl_hooks.apr_cl_calls = 0;
+    at_apr_cl_hooks.ecpp_calls = 0;
+    const std::string at_apr_cl_message = proof_not_found_message("(2^4112 + 1) / (2^16 + 1)", [&] {
+        prime_capacitor::detail::is_prime_strict(at_apr_cl_limit.words(), 1, &at_apr_cl_hooks);
+    });
+    CHECK(contains(at_apr_cl_message, "4096 bits"));
+    CHECK(contains(at_apr_cl_message, "APR-CL and ECPP"));
+    CHECK_EQUAL(at_apr_cl_hooks.apr_cl_calls, std::uint64_t{1});
+    CHECK_EQUAL(at_apr_cl_hooks.ecpp_calls, std::uint64_t{1});
+
+    const BigInteger at_certificate_limit = cyclotomic_number(1024, 17);
+    CHECK_EQUAL(at_certificate_limit.bit_length(), std::size_t{prime_capacitor::maximum_certificate_bits});
+    StrictRoutingHooks at_certificate_hooks = forced;
+    at_certificate_hooks.apr_cl_calls = 0;
+    at_certificate_hooks.ecpp_calls = 0;
+    const std::string at_certificate_message = proof_not_found_message("(2^17408 + 1) / (2^1024 + 1)", [&] {
+        prime_capacitor::detail::is_prime_strict(at_certificate_limit.words(), 1, &at_certificate_hooks);
+    });
+    CHECK(contains(at_certificate_message, "16384 bits"));
+    CHECK(contains(at_certificate_message, "APR-CL accepts at most 4,096 bits"));
+    CHECK_EQUAL(at_certificate_hooks.apr_cl_calls, std::uint64_t{0});
+    CHECK_EQUAL(at_certificate_hooks.ecpp_calls, std::uint64_t{1});
+
+    // ECPP's composite answer is final. The composite (2^71 + 1) / 3 passes
+    // base 2, and with APR-CL forced to unknown ECPP decides it.
+    StrictRoutingHooks ecpp_only;
+    ecpp_only.force_apr_cl_unknown = true;
+    CHECK_EQUAL(strict_answer(wagstaff_number(71), ecpp_only), false);
+    CHECK_EQUAL(ecpp_only.apr_cl_calls, std::uint64_t{1});
+    CHECK_EQUAL(ecpp_only.ecpp_calls, std::uint64_t{1});
+
     // Above maximum_apr_cl_bits only ECPP is tried.
     const BigInteger wagstaff_4111 = wagstaff_number(4111);
     CHECK(wagstaff_4111.bit_length() > prime_capacitor::maximum_apr_cl_bits);
@@ -457,6 +508,13 @@ void check_strict_routing() {
     CHECK(contains(middle_message, "APR-CL accepts at most 4,096 bits"));
     CHECK_EQUAL(without_ecpp.apr_cl_calls, std::uint64_t{0});
     CHECK_EQUAL(without_ecpp.ecpp_calls, std::uint64_t{1});
+
+    // Without the hooks forcing it, ECPP finds the composite (2^4111 + 1) / 3,
+    // which passes base 2, so strict mode answers instead of throwing.
+    StrictRoutingHooks natural_ecpp;
+    CHECK_EQUAL(strict_answer(wagstaff_4111, natural_ecpp), false);
+    CHECK_EQUAL(natural_ecpp.apr_cl_calls, std::uint64_t{0});
+    CHECK_EQUAL(natural_ecpp.ecpp_calls, std::uint64_t{1});
 
     // Above maximum_certificate_bits no proof is tried, so a natural input
     // reaches ProofNotFoundError after the strong test to base 2 alone.
@@ -502,6 +560,115 @@ void check_strict_routing() {
     CHECK_EQUAL(*prime_capacitor::detail::previous_prime_routed(start, Mode::standard, 1, &standard_hooks),
                 *prime_capacitor::previous_prime(start, Mode::strict));
     CHECK_EQUAL(standard_hooks.apr_cl_calls, std::uint64_t{0});
+}
+
+// ### Checks Of The ECPP Answers ###
+
+/// True when operation throws InternalError. Any other outcome fails a check
+/// and gives false.
+template <typename Operation>
+bool throws_internal_error(const std::string& label, Operation&& operation) {
+    try {
+        operation();
+        test_support::report_failure(__FILE__, __LINE__, label, "No InternalError was thrown.");
+    } catch (const prime_capacitor::InternalError&) {
+        ++test_support::counters().checks;
+        return true;
+    } catch (const std::exception& error) {
+        test_support::report_failure(__FILE__, __LINE__, label,
+                                     std::string("Another exception was thrown: ") + error.what());
+    }
+    return false;
+}
+
+/// A certificate step of the given kind with the given n, q and a.
+prime_capacitor::detail::CertificateStep step_of(prime_capacitor::detail::CertificateStepKind kind,
+                                                  const BigInteger& n, const BigInteger& q = BigInteger(),
+                                                  const BigInteger& a = BigInteger()) {
+    prime_capacitor::detail::CertificateStep step;
+    step.kind = kind;
+    step.n = n;
+    step.q = q;
+    step.a = a;
+    return step;
+}
+
+/// prove_prime_ecpp gives prime only for a certificate that the checker
+/// accepts, and composite only with evidence that holds. The prover never
+/// gives these functions bad input, so the tests give it to them directly.
+void check_ecpp_answer_checks() {
+    using prime_capacitor::detail::CertificateStep;
+    using prime_capacitor::detail::CertificateStepKind;
+    using prime_capacitor::detail::checked_ecpp_certificate;
+    using prime_capacitor::detail::confirmed_ecpp_composite;
+    using prime_capacitor::detail::EcppRun;
+
+    // ### Certificates ###
+    // A valid certificate gives prime, with the certificate text.
+    const BigInteger small_prime = BigInteger::from_decimal("18446744073709551557");
+    const prime_capacitor::EcppProof accepted =
+        checked_ecpp_certificate(small_prime, {step_of(CertificateStepKind::small, small_prime)});
+    CHECK_EQUAL(accepted.result, ProofResult::prime);
+    CHECK(prime_capacitor::check_primality_certificate(accepted.certificate, small_prime).valid);
+
+    // A certificate whose check would need more than the work limit gives
+    // unknown and no text: 16 Pocklington steps of 4,933 digits.
+    const BigInteger largest = BigInteger::from_decimal("1" + std::string(4932, '0'),
+                                                        prime_capacitor::maximum_certificate_bits);
+    std::vector<CertificateStep> heavy(16, step_of(CertificateStepKind::pocklington, largest, BigInteger(2),
+                                                   BigInteger(2)));
+    heavy.push_back(step_of(CertificateStepKind::small, BigInteger(2)));
+    const prime_capacitor::EcppProof too_much_work = checked_ecpp_certificate(largest, heavy);
+    CHECK_EQUAL(too_much_work.result, ProofResult::unknown);
+    CHECK(too_much_work.certificate.empty());
+
+    // Any other rejection is a defect: a small step for the composite
+    // 2047, and a Pocklington step for 36893488147419103115, which is
+    // divisible by 5.
+    throws_internal_error("a certificate for 2047", [] {
+        checked_ecpp_certificate(BigInteger(2047), {step_of(CertificateStepKind::small, BigInteger(2047))});
+    });
+    const BigInteger forged = BigInteger::from_decimal("36893488147419103115");
+    throws_internal_error("a Pocklington certificate for a multiple of 5", [&] {
+        checked_ecpp_certificate(forged, {step_of(CertificateStepKind::pocklington, forged, small_prime, BigInteger(2)),
+                                          step_of(CertificateStepKind::small, small_prime)});
+    });
+
+    // ### Composite Answers ###
+    // 234916529273020644337 = 59617 * 3940428556838161, and it fails the
+    // strong test to base 2.
+    const BigInteger composite = BigInteger::from_decimal("234916529273020644337");
+    EcppRun with_factor;
+    with_factor.result = ProofResult::composite;
+    with_factor.factor = BigInteger(59617).words();
+    CHECK_EQUAL(confirmed_ecpp_composite(composite, with_factor).result, ProofResult::composite);
+    EcppRun with_base;
+    with_base.result = ProofResult::composite;
+    with_base.witness_base = 2;
+    CHECK_EQUAL(confirmed_ecpp_composite(composite, with_base).result, ProofResult::composite);
+
+    // A factor that does not divide n, 1, n itself, or a value with more
+    // words than n is not evidence.
+    for (const BigInteger& factor : {BigInteger(59618), BigInteger(1), composite, composite.times(composite)}) {
+        EcppRun bad_factor = with_factor;
+        bad_factor.factor = factor.words();
+        throws_internal_error("the factor " + factor.to_decimal(),
+                              [&] { confirmed_ecpp_composite(composite, bad_factor); });
+    }
+
+    // A base outside 2 to n - 2, or one to which n passes the strong test, is
+    // not evidence. 2047 passes base 2, and 2^127 - 1 is prime.
+    for (const std::uint64_t base : {std::uint64_t{0}, std::uint64_t{1}, std::uint64_t{2046}, std::uint64_t{2}}) {
+        EcppRun bad_base = with_base;
+        bad_base.witness_base = base;
+        throws_internal_error("2047 with base " + std::to_string(base),
+                              [&] { confirmed_ecpp_composite(BigInteger(2047), bad_base); });
+    }
+    EcppRun base_3 = with_base;
+    base_3.witness_base = 3;
+    CHECK_EQUAL(confirmed_ecpp_composite(BigInteger(2047), base_3).result, ProofResult::composite);
+    throws_internal_error("2^127 - 1 with base 2",
+                          [&] { confirmed_ecpp_composite(BigInteger::power_of_two(127).minus(1), with_base); });
 }
 
 // ### Long Tier ###
@@ -669,6 +836,7 @@ void run_tests() {
     check_end_to_end();
     check_strict_on_vectors();
     check_strict_routing();
+    check_ecpp_answer_checks();
     if (test_support::long_tier()) {
         check_large_agreement();
         check_proof_vectors();
