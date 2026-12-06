@@ -11,10 +11,11 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../README.md)
 
-These original starter recipes help maintainers write small, useful skills for
-common project types. They are documentation examples only: none is installed or
-listed as an available skill. The linked primary sources support the technical
-choices; they do not certify these recipes or replace testing in your project.
+These starter recipes help maintainers write small, useful skills for common
+project types. They are documentation examples only, so none is installed or
+listed as an available skill. The linked primary sources back up the technical
+choices, but they do not certify these recipes or replace testing in your own
+project.
 
 ### Turn a recipe into a skill
 

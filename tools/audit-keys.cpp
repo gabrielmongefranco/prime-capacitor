@@ -3,9 +3,9 @@ This file is part of Prime Capacitor
 audit-keys.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: The command-line tool prime-capacitor-audit-keys. It reads public
-         RSA moduli, one per line, runs the RSA key audit of the library on
+         moduli, one per line, runs the public key audit of the library on
          them, and writes one machine-readable line for each modulus and
          each finding, with a short summary for people.
 Notes: See README file for documentation and full license information.
@@ -137,7 +137,7 @@ int report_usage_error(const std::string& message) {
 
 void print_help() {
     std::cout
-        << "prime-capacitor-audit-keys looks for known weaknesses in public RSA moduli.\n"
+        << "prime-capacitor-audit-keys looks for known weaknesses in public moduli.\n"
            "\n"
            "Usage:\n"
            "  prime-capacitor-audit-keys [options] [FILE]\n"

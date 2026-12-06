@@ -2,8 +2,8 @@
 # audit-keys-example.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-30
-# Last Modified: 2026-11-30
-# Summary: Synthetic public RSA moduli for the example run of
+# Last Modified: 2026-12-06
+# Summary: Synthetic public moduli for the example run of
 #          prime-capacitor-audit-keys: one group for each weakness that the
 #          tool finds with its default options, and three ordinary moduli.
 # Notes: See README file for documentation and full license information.

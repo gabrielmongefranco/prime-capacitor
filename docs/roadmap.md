@@ -25,7 +25,7 @@ the project is going.
 
 | Work area | Goal | Status |
 |---|---|---|
-| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. It also factors 64-bit numbers, and does arithmetic on and finds factors of numbers of up to 2,097,152 bits. It also handles combinatorial numbers, prime exponents, numbers of the form b^n + c, and an audit of public RSA keys, and has a fast second stage for the elliptic curve method (ECM). Phase 4 of the [implementation plan](implementation-plan.md), in review, adds the APR-CL and ECPP proofs, primality certificates with an independent checker, and strict mode without the bounded-base test for large numbers. See the [usage page](usage.md). The other languages are planned in the [plan for the exact library](exact-library-plan.md), and the next C++ work in the [implementation plan](implementation-plan.md). |
+| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. It also factors 64-bit numbers, and does arithmetic on and finds factors of numbers of up to 2,097,152 bits. It handles combinatorial numbers, prime exponents, numbers of the form b^n + c, and an audit of public keys, and has a fast second stage for the elliptic curve method (ECM). It proves large numbers prime with APR-CL and ECPP, writes primality certificates that an independent checker verifies, and offers a strict mode that never uses the bounded-base test for large numbers. See the [usage page](usage.md). The other language versions are described in the [exact library design](exact-library.md). |
 | 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
 | 3. Prime database | Exact prime counts, "the n-th prime" queries, and compact storage of primes | Started. The C++ library counts primes up to 10^14, counts primes in any 64-bit range, and finds the n-th prime. Stored counts and storage formats are not built yet. |
 | 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
@@ -80,8 +80,8 @@ The proof leaves other things as they were.
 The first work area is a library that answers three questions exactly: whether an
 integer is prime, what the previous prime is, and what the next prime is. It uses a
 prime table for small inputs and deterministic primality tests for larger ones. The
-[plan for the exact library](exact-library-plan.md) has the design, the milestones,
-and the open decisions.
+[exact library design](exact-library.md) explains how each answer is reached and
+what it rests on.
 
 The library is written in C++17, with a C interface, for inputs below 2^64 and for
 large numbers of up to 131,072 bits. The
@@ -90,7 +90,7 @@ large numbers of up to 131,072 bits. The
 [verification and benchmarks page](verification.md) lists the checks and the
 measured speed.
 
-#### Finished
+#### Built so far
 
 - The bounded-base test uses the `ln(n)^2` limit of Lamzouri, Li, and
   Soundararajan for n of at least 3,000, and Bach's `2 * ln(n)^2` below that.
@@ -115,34 +115,21 @@ measured speed.
 - Factoring of 64-bit numbers, one at a time and over a range, and exact helpers
   modulo a prime: the smallest non-residue, square and k-th roots, primitive
   roots, sums of two and four squares, primes in a progression, and proven bounds
-  on prime counts and the n-th prime. This is phase 1 of the
-  [implementation plan](implementation-plan.md), from issues
-  [#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) and
-  [#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11). The
-  [research page](research-factoring.md) summarizes what those issues found.
+  on prime counts and the n-th prime. The
+  [research page](research-factoring.md) summarizes the work behind them.
 - Arithmetic on large numbers of up to 2,097,152 bits, factoring up to a bound,
   the p - 1, p + 1, and elliptic curve methods, a factoring driver that gives
-  each part a status, and helpers modulo a large prime. This is phase 2 of the
-  [implementation plan](implementation-plan.md), merged in pull request 16.
+  each part a status, and helpers modulo a large prime.
 - Recognizing central binomial coefficients, Catalan numbers, and ternary
   Fuss-Catalan numbers, splitting 4y^4 + 1, finding the exponent of a prime in
   factorials, binomials, and their q-analogs, and working on numbers of the
-  form b^n + c without building them. It also adds an audit of public RSA
-  moduli, with the command-line tool that the
-  [how-to page on auditing RSA keys](how-to/audit-rsa-keys.md) describes. This
-  is phase 3a of the [implementation plan](implementation-plan.md), merged in
-  pull request 17.
+  form b^n + c without building them. There is also an audit of public moduli,
+  with the command-line tool that the
+  [how-to page on auditing public keys](how-to/audit-public-keys.md) describes.
 - A second stage based on polynomial arithmetic for the p - 1, p + 1, and
   elliptic curve methods, so `factor` runs the full bounds of the GMP-ECM
   table up to 65 digits, and fast paths for arithmetic near the capacity of
-  2,097,152 bits. This is phase 3b of the
-  [implementation plan](implementation-plan.md), merged in pull request 18.
-
-#### Built and in review
-
-Phase 4 of the [implementation plan](implementation-plan.md) is built and in
-review.
-
+  2,097,152 bits.
 - **APR-CL.** The Adleman-Pomerance-Rumely test, as improved by Cohen and
   Lenstra, proves numbers of up to 4,096 bits prime or composite without
   depending on GRH. Standard mode also uses it from 768 to 4,096 bits, where
@@ -154,9 +141,9 @@ review.
   usually answers unknown above about 3,000 bits.
 - **Strict mode for large numbers** uses only these proofs and the tests for
   special forms, and throws `ProofNotFoundError` when none decides.
-- **The benchmark** of the proofs has run. The
-  [benchmarks page](benchmarks.md#primality-proofs) has the measured times,
-  which replace the estimate of issue #11.
+- **Measured proof times.** The
+  [benchmarks page](benchmarks.md) gives the measured times of each proof by
+  input size, with and without the IFMA instructions.
 
 #### Open items
 
@@ -264,7 +251,7 @@ one block of each length, which is the main input for choosing their spacing.
   whole range the database covers.
 - [primesieve](https://github.com/kimwalisch/primesieve) and
   [primecount](https://github.com/kimwalisch/primecount) already do this work well.
-  Whether to build on them or write new code is an open decision. Check their
+  Whether to build on them or write new code is not settled yet. Check their
   licenses before reusing any code.
 
 #### Storage formats measured so far
@@ -369,15 +356,15 @@ reading and analysis. It may not produce a result.
 ### Conclusion
 
 You now know the four work areas and their status. For the design and milestones
-of the current work, read the [plan for the exact library](exact-library-plan.md).
+of the current work, read the [exact library design](exact-library.md).
 
 ### Additional resources
 
-- [Plan for the exact library](exact-library-plan.md)
-- [Implementation plan for factoring, modular helpers, and exact proofs](implementation-plan.md)
+- [Design of the exact library](exact-library.md)
+- [Factoring, modular tools, and proofs](factoring-and-proofs.md)
 - [Research on factoring](research-factoring.md)
 - [Usage of the C++ library](usage.md)
-- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
+- [Auditing public keys](how-to/audit-public-keys.md)
 - [Architecture of the C++ library](architecture.md)
 - [Verification and benchmarks](verification.md)
 - [Documentation index](README.md)
@@ -390,8 +377,6 @@ of the current work, read the [plan for the exact library](exact-library-plan.md
   Bach's 1990 paper.
 - [Conditional bounds for the least quadratic non-residue and related problems](https://arxiv.org/abs/1309.3595):
   the paper by Lamzouri, Li, and Soundararajan with the `ln(n)^2` limit.
-- [Issue #11: factoring experiments and what the Riemann hypothesis proof changes for RSA](https://github.com/gabrielmongefranco/prime-capacitor/issues/11)
-- [Issue #8: factoring](https://github.com/gabrielmongefranco/prime-capacitor/issues/8)
 - [Fourier optimization and prime gaps](https://arxiv.org/pdf/1708.04122): the
   paper by Carneiro, Milinovich, and Soundararajan with the distance limit.
 - Lowell Schoenfeld, "Sharper bounds for the Chebyshev functions theta(x) and

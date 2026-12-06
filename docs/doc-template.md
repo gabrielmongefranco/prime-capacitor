@@ -1,69 +1,45 @@
 <!--
 This file is part of Prime Capacitor
-docs/YOUR_FILE_NAME.md
-Author(s): Gabriel Mongefranco
-Created: 2026-01-01
-Last Modified: 2026-11-28
-Summary: < SUMMARY OF WHAT THIS FILE OR MODULE DOES >
-Notes: See README file for documentation and full license information.
-
-Copyright © 2026 Gabriel Mongefranco
-
+Copyright © YYYY Gabriel Mongefranco
 Licensed under the GNU Free Documentation License v1.3 or later.
 See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license information.
-
 -->
 
-# Prime Capacitor: < YOUR_PAGE_TITLE (e.g., Installation Guide, Usage Examples, etc.) >
-[← Back to README](../README.md)
+# Prime Capacitor
 
+## < Page subtitle as a noun phrase, such as "Installation guide" or "Usage examples". Do not start it with What, How, Why, When, Where, or Who. >
 
-## Summary
-< 2-4 plain-language sentences on what the page covers. >
+[Back to project README](../README.md)
 
+< Write two to four plain-language sentences. Say what the page covers and who
+it is for, so someone who stops reading here knows whether they are in the right
+place. From a page under `how-to/`, change both README links to
+`../../README.md`. >
 
-## Overview
-YOUR_OVERVIEW_TEXT
+### < First section heading as a noun phrase >
 
+< Write short sentences in the active voice, one idea per paragraph. Define each
+acronym and project term the first time you use it. >
 
-## Sub-heading
-### Sub-sub-heading
-Article content.
+### < Second section heading >
 
-### Sub-sub-heading
-Article content.
+< Use a code block for anything the reader types, a table for parameters or
+comparisons, and a bulleted list only for items that are genuinely parallel. >
 
+### Steps
 
-## Sub-heading
-### Sub-sub-heading
-Article content.
+1. < First step, written as an instruction. >
+2. < Second step. >
+3. < Third step. >
 
-### Sub-sub-heading
-Article content.
+### Conclusion
 
+< Close with one short paragraph that says what the reader can now do and where
+to go next. >
 
-## Steps
-### Step 1
-1. Sub step
-2. Sub step
+### Additional resources
 
-### Step 2
-1. Sub step
-2. Sub step
+- [< Descriptive link text >](< url or relative path >)
+- [< Descriptive link text >](< url or relative path >)
 
-
-## Conclusion
-Article content.
-
-
-## Additional Resources
-* [YOUR_REFERENCE_LINK_TEXT](YOUR_REFERENCE_URL)
-* [YOUR_REFERENCE_LINK_TEXT](YOUR_REFERENCE_URL)
-
-
-
-[← Back to README](../README.md)
-
-----
-
-Copyright © 2026 Gabriel Mongefranco
+[Back to project README](../README.md)

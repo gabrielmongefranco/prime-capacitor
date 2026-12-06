@@ -3,8 +3,8 @@ This file is part of Prime Capacitor
 key-audit.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
-Summary: The RSA key audit: reading public moduli from text, batch greatest
+Last Modified: 2026-12-06
+Summary: The public key audit: reading public moduli from text, batch greatest
          common divisors, the ROCA fingerprint, Fermat's method and the
          exponent window for primes that are too close together, and the
          audit that runs every check on a list of moduli.
@@ -116,7 +116,7 @@ std::string with_commas(std::uint64_t count) {
 }
 
 [[noreturn]] void report_defect(const std::string& what) {
-    throw InternalError("The RSA key audit found a defect in the library: " + what + " Please report this as a bug.");
+    throw InternalError("The key audit found a defect in the library: " + what + " Please report this as a bug.");
 }
 
 const std::string& number_format_advice() {
@@ -1028,7 +1028,7 @@ BigInteger parse_modulus(std::string_view text) {
     // ### Build The Value ###
     BigInteger value = hexadecimal ? value_of_hex_digits(body.substr(2)) : value_of_decimal_digits(body);
     if (value < big_three) {
-        throw InvalidNumberError("The value is below 3, so it cannot be an RSA modulus.");
+        throw InvalidNumberError("The value is below 3, so it cannot be a public modulus.");
     }
     return value;
 }

@@ -10,7 +10,7 @@ check-valuation-values.py
 
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Notes: See README file for documentation and full license information.
 
 Usage:
@@ -25,9 +25,9 @@ Methods:
                     number of carries when k and n - k are added in base p.
     walk            The order of a modulo p is found by multiplying by a until
                     the product is 1. Used only where the order is small.
-    issue-8         The q-factorial formulas of GitHub issue #8, comment
-                    7250565839, section 2, as written there:
-                    https://github.com/gabrielmongefranco/prime-capacitor/issues/8#issuecomment-7250565839
+    closed-form     The closed-form q-factorial formulas, which give the
+                    exponent directly from n, q, and p without building the
+                    number or walking the orders.
     count           The exponent of p in [n]_q! is the sum over i >= 1 of the
                     number of j <= n for which p^i divides R_j(q) =
                     (q^j - 1) / (q - 1). That happens exactly when q^j = 1
@@ -174,8 +174,8 @@ def repunit(q, j):
 
 ### Methods For q-Factorials and q-Binomial Coefficients ###
 
-def q_factorial_issue_8(q, n, p):
-    """Exponent of p in [n]_q! by the formulas of issue #8, section 2."""
+def q_factorial_closed_form(q, n, p):
+    """Exponent of p in [n]_q! by the closed-form formulas."""
     if q % p == 0 or n < 2:
         return 0
     if p == 2:
@@ -189,9 +189,9 @@ def q_factorial_issue_8(q, n, p):
     return blocks * exponent_by_division(q**order - 1, p) + legendre(blocks, p)
 
 
-def q_binomial_issue_8(q, n, k, p):
-    """Exponent of p in [n choose k]_q as a difference of issue #8 q-factorial exponents."""
-    return q_factorial_issue_8(q, n, p) - q_factorial_issue_8(q, k, p) - q_factorial_issue_8(q, n - k, p)
+def q_binomial_closed_form(q, n, k, p):
+    """Exponent of p in [n choose k]_q as a difference of closed-form q-factorial exponents."""
+    return q_factorial_closed_form(q, n, p) - q_factorial_closed_form(q, k, p) - q_factorial_closed_form(q, n - k, p)
 
 
 def repunit_orders(q, n, p):
@@ -284,7 +284,7 @@ def build_cases():
     # check_wieferich
     full_product = math.prod(2**j - 1 for j in range(1, 1093))
     add("q_factorial_exponent(2, 1092, 1093)", 6, {
-        "issue-8": lambda: q_factorial_issue_8(2, 1092, 1093),
+        "closed-form": lambda: q_factorial_closed_form(2, 1092, 1093),
         "count": lambda: q_factorial_count(2, 1092, 1093),
         "divide": lambda: exponent_by_division(full_product, 1093),
     })
@@ -293,50 +293,50 @@ def build_cases():
         "bounds": lambda: q2_factorial_bit_length_by_bounds(1092),
     })
 
-    # check_issue_8_table
+    # Large q-factorial and q-binomial exponents at n = 10^12.
     for q, p, expected in ((3, 2, 1499999999987), (3, 5, 312499999997), (20, 3, 749999999986),
                            (20, 7, 583333333326)):
         add(f"q_factorial_exponent({q}, 10^12, {p})", expected, {
-            "issue-8": lambda q=q, p=p: q_factorial_issue_8(q, TRILLION, p),
+            "closed-form": lambda q=q, p=p: q_factorial_closed_form(q, TRILLION, p),
             "count": lambda q=q, p=p: q_factorial_count(q, TRILLION, p),
         })
     for q, p, expected in ((3, 2, 13), (3, 5, 1)):
         add(f"q_binomial_exponent({q}, 10^12, 5 * 10^11, {p})", expected, {
-            "issue-8": lambda q=q, p=p: q_binomial_issue_8(q, TRILLION, TRILLION // 2, p),
+            "closed-form": lambda q=q, p=p: q_binomial_closed_form(q, TRILLION, TRILLION // 2, p),
             "count": lambda q=q, p=p: q_binomial_count(q, TRILLION, TRILLION // 2, p),
         })
 
     # check_large_values
     add("q_factorial_exponent(2, 2^64 - 1, 2^61 - 1)", 302405640552615600, {
-        "issue-8": lambda: q_factorial_issue_8(2, ALL_ONES, MERSENNE_61),
+        "closed-form": lambda: q_factorial_closed_form(2, ALL_ONES, MERSENNE_61),
         "count": lambda: q_factorial_count(2, ALL_ONES, MERSENNE_61),
     })
     for q, n, k, p, expected in ((2, ALL_ONES, 2**63, MERSENNE_61, 0), (2, ALL_ONES, 60, MERSENNE_61, 1),
                                  (3, 2**63, 2**62, 2, 1)):
         add(f"q_binomial_exponent({q}, {n}, {k}, {p})", expected, {
-            "issue-8": lambda q=q, n=n, k=k, p=p: q_binomial_issue_8(q, n, k, p),
+            "closed-form": lambda q=q, n=n, k=k, p=p: q_binomial_closed_form(q, n, k, p),
             "count": lambda q=q, n=n, k=k, p=p: q_binomial_count(q, n, k, p),
         })
     for q, n, p, expected in ((ALL_ONES - 1, 1000, 3, 747), (ALL_ONES, 1000, 2, 32494)):
         add(f"q_factorial_exponent({q}, {n}, {p})", expected, {
-            "issue-8": lambda q=q, n=n, p=p: q_factorial_issue_8(q, n, p),
+            "closed-form": lambda q=q, n=n, p=p: q_factorial_closed_form(q, n, p),
             "count": lambda q=q, n=n, p=p: q_factorial_count(q, n, p),
             "divide": lambda q=q, n=n, p=p: q_factorial_divide(q, n, p),
         })
     add("q_factorial_exponent(5, 2^64 - 1, 2)", 18446744073709551551, {
-        "issue-8": lambda: q_factorial_issue_8(5, ALL_ONES, 2),
+        "closed-form": lambda: q_factorial_closed_form(5, ALL_ONES, 2),
         "count": lambda: q_factorial_count(5, ALL_ONES, 2),
     })
     for n, expected in ((1001, 0), (1000, 66)):
         add(f"q_binomial_exponent(2^64 - 1, {n}, 1, 2)", expected, {
-            "issue-8": lambda n=n: q_binomial_issue_8(ALL_ONES, n, 1, 2),
+            "closed-form": lambda n=n: q_binomial_closed_form(ALL_ONES, n, 1, 2),
             "count": lambda n=n: q_binomial_count(ALL_ONES, n, 1, 2),
             "divide": lambda n=n: exponent_by_division(repunit(ALL_ONES, n), 2),
         })
 
     # check_q_errors: the exact answer that does not fit in 64 bits.
     add("q_factorial_exponent(3, 2^64 - 1, 2)", 27670116110564327358, {
-        "issue-8": lambda: q_factorial_issue_8(3, ALL_ONES, 2),
+        "closed-form": lambda: q_factorial_closed_form(3, ALL_ONES, 2),
         "count": lambda: q_factorial_count(3, ALL_ONES, 2),
     })
     return cases

@@ -3,13 +3,12 @@ This file is part of Prime Capacitor
 test-valuations.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: Tests of the prime exponents in n!, C(n, k), q-factorials, and
          q-binomial coefficients, and of the multiplicative order modulo a
          prime. Small inputs are compared with brute force and with the
          numbers built in full as BigInteger values; large inputs are
-         compared with values from tools/check-valuation-values.py and with
-         the figures of GitHub issue #8.
+         compared with values from tools/check-valuation-values.py.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -43,13 +42,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "test-support.hpp"
 
 // Where expected values come from:
-// - "issue #8" means GitHub issue #8 of this project, comment 7250565839.
-//   Its section 1 gives the (2, 64, 32) example, and its section 2 gives the
-//   trillion-term table and the counts of 6,897 and 117,249 direct checks:
-//   https://github.com/gabrielmongefranco/prime-capacitor/issues/8#issuecomment-7250565839
 // - "check script" means tools/check-valuation-values.py. It uses only
 //   Python's own integers and finds each value in at least two separate ways.
-//   q-factorial and q-binomial values come from the formulas of issue #8,
+//   q-factorial and q-binomial values come from the closed-form formulas,
 //   from counting the j <= n for which p^i divides R_j(q), and, for numbers
 //   small enough to build, from dividing the full number by p. Exponents in
 //   n! and C(n, k) come from Legendre's formula, from division when the
@@ -365,9 +360,9 @@ void check_order_errors() {
 
 // ### q-Factorials And q-Binomials Built In Full ###
 
-/// The check of issue #8: every q from 2 to 20, every n, every k, and every
-/// prime, compared with the numbers built in full. With n up to 32 and the
-/// primes up to 31 it makes the 6,897 and 117,249 checks that issue #8 reports.
+/// Every q from 2 to 20, every n, every k, and every prime, compared with the
+/// numbers built in full. With n up to 32 and the primes up to 31 this makes
+/// 6,897 q-factorial checks and 117,249 q-binomial checks.
 void check_q_exponents_built_in_full() {
     const std::size_t n_limit = q_built_n_limit.value();
     const std::vector<std::uint64_t> primes = primes_through(q_built_prime_limit.value());
@@ -422,8 +417,8 @@ void check_wieferich() {
 
 // ### Large Inputs ###
 
-void check_issue_8_table() {
-    // Issue #8, also confirmed by the check script.
+void check_large_q_exponents() {
+    // Confirmed by the check script.
     const std::uint64_t trillion = 1000000000000u;
     CHECK_EQUAL(q_factorial_exponent(3, trillion, 2), 1499999999987u);
     CHECK_EQUAL(q_factorial_exponent(3, trillion, 5), 312499999997u);
@@ -433,8 +428,8 @@ void check_issue_8_table() {
     CHECK_EQUAL(q_factorial_exponent(20, trillion, 7), 583333333326u);
 }
 
-/// The q-binomial coefficient with q = 2, n = 64, and k = 32 from issue #8: a
-/// 1,026-bit number with 3 and 7 twice each and 2^61 - 1 once.
+/// The q-binomial coefficient with q = 2, n = 64, and k = 32: a 1,026-bit
+/// number with 3 and 7 twice each and 2^61 - 1 once.
 void check_gaussian_example() {
     CHECK_EQUAL(q_binomial_exponent(2, 64, 32, 3), 2u);
     CHECK_EQUAL(q_binomial_exponent(2, 64, 32, 7), 2u);
@@ -546,7 +541,7 @@ void run_tests() {
     check_order_errors();
     check_q_exponents_built_in_full();
     check_wieferich();
-    check_issue_8_table();
+    check_large_q_exponents();
     check_gaussian_example();
     check_large_values();
     check_q_errors();

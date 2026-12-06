@@ -2,7 +2,7 @@
 # tools/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-02
+# Last Modified: 2026-12-06
 # Summary: Builds the full verification tool, which runs the long checks of the
 #          library, and registers a short run of it as a test, and a longer
 #          run when PRIME_CAPACITOR_LONG_TESTS is ON. Also builds the key
@@ -52,7 +52,7 @@ set_target_properties(prime-capacitor-storage PROPERTIES CXX_EXTENSIONS OFF)
 
 ### Key Audit Tool ###
 
-# The command-line tool for the RSA key audit. It uses only the public
+# The command-line tool for the public key audit. It uses only the public
 # interface of the library. The example run reads synthetic moduli that have
 # weak keys, so the tool exits with code 1; PASS_REGULAR_EXPRESSION makes
 # CTest check the summary line instead of the exit code. The run on invalid

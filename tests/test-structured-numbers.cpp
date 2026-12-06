@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-structured-numbers.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: Tests the recognizer for central binomial, Catalan, and ternary
          Fuss-Catalan numbers, the factoring with twice the bit length as
          the bound, and the split of 4y^4 + 1, against values built by
@@ -216,7 +216,7 @@ void check_recognition(const BigInteger& value, const MemberList& expected) {
 // C(2n, n) is the carries of n + n, in the Catalan number C(2n, n) / (n + 1)
 // it is that minus the exponent of p in n + 1, and in the ternary number
 // C(3n, n) / (2n + 1) it is the carries of n + 2n minus the exponent of p in
-// 2n + 1. GitHub issue #12 checked its prototype the same way.
+// 2n + 1.
 
 std::uint64_t carries_in_base(std::uint64_t a, std::uint64_t b, std::uint64_t p) {
     std::uint64_t carries = 0;
@@ -440,8 +440,8 @@ void test_bound_on_members(const Reference& reference) {
             CHECK_AT(value, result.factorization.cofactor_kind == CofactorKind::one);
             CHECK_AT(value, reference_product(result.factorization.factors) == value);
 
-            // The bound of GitHub issue #12 itself, without the recognizer:
-            // every prime factor is at most twice the bit length.
+            // The bound without the recognizer: every prime factor is at most
+            // twice the bit length.
             const std::uint64_t bound = 2 * static_cast<std::uint64_t>(value.bit_length());
             CHECK_EQUAL_AT(value, prime_capacitor::combinatorial_factor_bound(value), bound);
             const BoundedFactorization bounded = prime_capacitor::factor_with_bound(value, bound);
@@ -454,18 +454,17 @@ void test_bound_on_members(const Reference& reference) {
 }
 
 void test_published_figures() {
-    // GitHub issue #12, comment 7251686843, table "Ternary index used by the
-    // test generator", recomputed with a Python script that counts carries
-    // in base p: F(4096) has 11,264 bits, 926 distinct primes, 937 primes
-    // counted with multiplicity, and largest prime 12,281; F(65536) has
-    // 180,519 bits, 11,109, 11,152, and 196,597.
+    // Figures recomputed with a Python script that counts carries in base p:
+    // F(4096) has 11,264 bits, 926 distinct primes, 937 primes counted with
+    // multiplicity, and largest prime 12,281; F(65536) has 180,519 bits,
+    // 11,109, 11,152, and 196,597.
     check_large_member({CombinatorialFamily::ternary_fuss_catalan, 4096, 11264, 926, 937, 12281});
     check_large_member({CombinatorialFamily::ternary_fuss_catalan, 65536, 180519, 11109, 11152, 196597});
 }
 
 void test_not_a_member() {
-    // 10,403 = 101 * 103 has 14 bits, so the bound is 28 (GitHub issue #12,
-    // comment 7251682398). Values below 2^64 are factored completely.
+    // 10,403 = 101 * 103 has 14 bits, so the bound is 28. Values below 2^64
+    // are factored completely.
     const BigInteger value(10403);
     CHECK_EQUAL(prime_capacitor::combinatorial_factor_bound(value), std::uint64_t{28});
     const CombinatorialFactorization result = prime_capacitor::factor_combinatorial_number(value);
@@ -569,11 +568,10 @@ void test_sophie_germain() {
         }
     }
 
-    // GitHub issue #12, comment 7251686843: y = 2^1024 + 1 gives a value of
-    // 4,099 bits and two parts of 2,050 bits, the smaller divisible by 5.
-    // A Python script confirmed that the larger leaves the remainder 3 when
-    // divided by 5 and that both fail the strong probable-prime test to
-    // base 2, so both are proven composite.
+    // y = 2^1024 + 1 gives a value of 4,099 bits and two parts of 2,050 bits,
+    // the smaller divisible by 5. A Python script confirmed that the larger
+    // leaves the remainder 3 when divided by 5 and that both fail the strong
+    // probable-prime test to base 2, so both are proven composite.
     {
         const BigInteger y = BigInteger::power_of_two(1024).plus(1);
         const BigInteger value = sophie_germain_value(y);
@@ -709,10 +707,9 @@ void test_shared_screen_exponents() {
 // ### Long Tier ###
 
 void test_million_bit_example() {
-    // GitHub issue #12, comment 7251686843 and its table: F(400000) has
-    // 1,101,926 bits, 58,360 distinct primes, 58,428 primes counted with
-    // multiplicity, and largest prime 1,199,999. A Python script that counts
-    // carries in base p gave the same figures and the SHA-256 of the issue.
+    // F(400000) has 1,101,926 bits, 58,360 distinct primes, 58,428 primes
+    // counted with multiplicity, and largest prime 1,199,999. A Python script
+    // that counts carries in base p gave the same figures.
     const BigInteger value = check_large_member(
         {CombinatorialFamily::ternary_fuss_catalan, 400000, 1101926, 58360, 58428, 1199999});
     const CombinatorialFactorization member = prime_capacitor::factor_combinatorial_number(value);

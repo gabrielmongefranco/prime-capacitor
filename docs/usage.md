@@ -12,13 +12,11 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 [Back to project README](../README.md)
 
 This page shows how to build the library and call it from C++ and from C. It
-covers the three operations, strict mode, large numbers, the primality proofs
-for large numbers with their certificates, the use of several
-threads for large numbers, prime counts, the factoring of 64-bit numbers,
-arithmetic on large numbers, the factoring of large numbers, combinatorial
-numbers, prime exponents of factorials and binomials, numbers of the form
-b^n + c, the RSA key audit, the larger prime table, and the errors you can get. It is for developers who want to use the
-library in their own program.
+covers the three operations, strict mode, large numbers with their primality
+proofs and certificates, threads, prime counts, factoring, arithmetic,
+combinatorial numbers, prime exponents, numbers of the form b^n + c, the public
+key audit, the larger prime table, and the errors you can get. It is for
+developers who want to use the library in their own program.
 
 ### Requirements
 
@@ -153,8 +151,8 @@ int main() {
 | `next_prime(n)` | The smallest prime greater than n | When n is 18,446,744,073,709,551,557 or more. That is the largest 64-bit prime, and the next prime does not fit in 64 bits. |
 | `previous_prime(n)` | The largest prime less than n | When n is 2 or less. |
 
-Every answer is exact. These operations never return "probably prime". The
-factoring of large numbers labels a part it could not prove either way as
+Every answer is exact. These operations prove each result rather than guess it.
+The factoring of large numbers labels a part it could not prove either way as
 unknown, as the section on
 [factoring large numbers](#full-factoring-with-statuses) explains, and so do
 the [primality proofs](#primality-proofs-and-certificates).
@@ -222,9 +220,8 @@ AVX-512 IFMA instructions:
 
 Use strict mode when an answer must not depend on the generalized Riemann
 hypothesis, and be ready to catch `ProofNotFoundError` above 4,096 bits. Below
-2^64 strict mode works as before: it uses the bounded-base test, whose proof
-uses the hypothesis, as the [architecture page](architecture.md#decisions-for-the-proofs)
-explains.
+2^64, strict mode uses the bounded-base test, whose proof uses the hypothesis,
+as the [architecture page](architecture.md#decisions-for-the-proofs) explains.
 
 ### Large numbers
 
@@ -549,8 +546,9 @@ Schoenfeld's limit on the error of li(x), which the 2026 proof made unconditiona
 Near 10^18 the two bounds are about 3.3 * 10^9 apart. Use `count_primes` or
 `nth_prime` when you need the exact answer and the input is within their limits.
 
-The [implementation plan](implementation-plan.md) describes the design, and the
-[research page](research-factoring.md) explains where these functions came from.
+The page on [factoring, modular tools, and proofs](factoring-and-proofs.md)
+describes the design, and the [research page](research-factoring.md) explains
+where these functions came from.
 
 ### Arithmetic on large numbers
 
@@ -805,7 +803,7 @@ d = prime_capacitor::find_factor_ecm(m67, 11000, 1900000, 74, 6);  // 193707721
 
 `factor_from_lambda_multiple(n, m)` factors n completely when m is a multiple
 of lambda(n), the smallest e with a^e = 1 (mod n) for every a that shares no
-factor with n. For an RSA key with public exponent e and private exponent d,
+factor with n. For a public key with public exponent e and private exponent d,
 e * d - 1 is such a multiple, so a leaked private exponent reveals the primes.
 This is Miller's method.
 
@@ -933,9 +931,8 @@ int main() {
   the central binomial coefficient with index 1 and the Catalan number with
   index 2. Among the indices up to 400, these are the only values with two
   matches.
-- Every prime factor of a member above 1 is at most twice its bit length, as
-  [issue #12](https://github.com/gabrielmongefranco/prime-capacitor/issues/12)
-  proves. So when `factor_combinatorial_number` returns a prime above
+- Every prime factor of a member above 1 is at most twice its bit length. So
+  when `factor_combinatorial_number` returns a prime above
   `combinatorial_factor_bound(value)`, or a cofactor above 1, the value is
   proven not to be a member. The opposite does not hold: 10 = 2 * 5 has only
   small primes and is not a member.
@@ -1135,11 +1132,11 @@ the limit comes from a user of your program, check it against a maximum of your
 own first. The [research page](research-factoring.md#divisibility-of-bn--c-without-expanding-it)
 explains where these methods come from.
 
-### RSA key audit
+### Public key audit
 
 The header `prime-capacitor/key-audit.hpp` looks for known weaknesses in public
-RSA moduli. The command-line tool `prime-capacitor-audit-keys` runs the same
-audit on a file. The [how-to page on auditing RSA keys](how-to/audit-rsa-keys.md)
+moduli. The command-line tool `prime-capacitor-audit-keys` runs the same audit
+on a file. The how-to page on [auditing public keys](how-to/audit-public-keys.md)
 shows how to use the tool, and describes each check and what it costs.
 
 > **Warning:** give these functions public values only. They do not run in
@@ -1255,8 +1252,8 @@ The bounds of the three searches follow the rules of
 With the default options, a 2,048-bit modulus took about 0.03 seconds, plus its
 share of the batch greatest common divisors, which took about 1 second for 1,000
 such moduli and 37 seconds for 10,000. The
-[how-to page](how-to/audit-rsa-keys.md#cost-and-limits) lists the other measured
-times.
+[how-to page](how-to/audit-public-keys.md#cost-and-limits) lists the other
+measured times.
 
 ### Larger prime table
 
@@ -1293,7 +1290,7 @@ from a user of your program, check it against a maximum of your own first.
 
 The C header declares the same operations with a `pc_` prefix. Searches return
 a status and store the prime through a pointer. The functions for combinatorial
-numbers, prime exponents, numbers of the form b^n + c, and the RSA key audit
+numbers, prime exponents, numbers of the form b^n + c, and the public key audit
 have no C functions.
 
 ```c
@@ -1573,9 +1570,9 @@ You can now build the library, call the three operations from C++ or C,
 choose between standard and strict mode, prove large numbers prime with APR-CL
 or ECPP and check their certificates, do arithmetic on and factor large
 numbers, recognize combinatorial numbers, find prime exponents without building
-a number, and audit public RSA moduli. To audit keys from the command line, read
-the [how-to page on auditing RSA keys](how-to/audit-rsa-keys.md). To learn how the answers are computed
-and what their correctness rests on, read the
+a number, and audit public moduli. To audit keys from the command line, read
+the how-to page on [auditing public keys](how-to/audit-public-keys.md). To learn
+how the answers are computed and what their correctness rests on, read the
 [architecture page](architecture.md). For measured speed and the checks behind
 the library, read the [verification and benchmarks page](verification.md).
 
@@ -1585,12 +1582,11 @@ the library, read the [verification and benchmarks page](verification.md).
 - [Primality certificate format](certificate-format.md)
 - [Checking a primality certificate](how-to/check-a-certificate.md)
 - [Verification and benchmarks](verification.md)
-- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
+- [Auditing public keys](how-to/audit-public-keys.md)
 - [Research on factoring](research-factoring.md)
-- [Implementation plan](implementation-plan.md)
-- [Plan for the exact library](exact-library-plan.md)
+- [Factoring, modular tools, and proofs](factoring-and-proofs.md)
+- [Exact library design](exact-library.md)
 - [Documentation index](README.md)
-- [Issue #12: factoring numbers whose prime factors are small](https://github.com/gabrielmongefranco/prime-capacitor/issues/12)
 - [CMake](https://cmake.org/): the build tool the project uses.
 
 [Back to project README](../README.md)

@@ -152,6 +152,6 @@ a script. To write your own checker, read the
 - [Primality certificate format, version 1](../certificate-format.md)
 - [Usage of the C++ library](../usage.md#primality-proofs-and-certificates)
 - [Architecture of the C++ library](../architecture.md#certificates-and-the-checker)
-- [Auditing RSA public keys](audit-rsa-keys.md)
+- [Auditing public keys](audit-public-keys.md)
 
 [Back to project README](../../README.md)

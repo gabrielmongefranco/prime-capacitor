@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-modular.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-01
+Last Modified: 2026-12-06
 Summary: Number theory helpers for natural numbers of any size held as
          vectors of words: Bach's bound from a bit length, perfect powers,
          exact k-th roots by the 2-adic method, square roots modulo a prime,
@@ -228,7 +228,7 @@ std::pair<Words, Words> two_squares_of_prime(const Words& p);
 
 /// Splits n with m, a multiple of the Carmichael function lambda(n) (the
 /// least e with a^e = 1 modulo n for every a with no factor in common with
-/// n). For an RSA modulus n = p * q with public exponent e and private
+/// n). For a public modulus n = p * q with public exponent e and private
 /// exponent d, m = e * d - 1 is such a multiple.
 ///
 /// Returns parts of n that multiply to n, in ascending order, with no factor

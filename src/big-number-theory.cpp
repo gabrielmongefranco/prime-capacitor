@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-01
+Last Modified: 2026-12-06
 Summary: Public number theory for large integers: the factoring driver that
          combines trial division, the base-2 test, proofs, and the p - 1,
          p + 1, and elliptic curve searches; the public forms of those
@@ -449,7 +449,8 @@ std::vector<FactorPart> factor_from_lambda_multiple(const BigInteger& n, const B
     }
     if (!(m % lambda).is_zero()) {
         throw std::invalid_argument("m is not a multiple of lambda(n), so it cannot come from this n. Check that m "
-                                    "was computed for the same n, for example as e * d - 1 from one RSA key.");
+                                    "was computed for the same n, for example as e * d - 1 from one pair of public "
+                                    "and private exponents.");
     }
     return result;
 }

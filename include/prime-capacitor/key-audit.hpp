@@ -3,8 +3,8 @@ This file is part of Prime Capacitor
 key-audit.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
-Summary: C++17 interface of the RSA key audit: reading public moduli from
+Last Modified: 2026-12-06
+Summary: C++17 interface of the public key audit: reading public moduli from
          text, batch greatest common divisors, the ROCA fingerprint, the
          search for primes that are too close together, and an audit that
          runs every check on a list of moduli.
@@ -42,9 +42,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 namespace prime_capacitor {
 
-// ### RSA Key Audit ###
+// ### Public Key Audit ###
 //
-// These functions look for known weaknesses in public RSA moduli: moduli
+// These functions look for known weaknesses in public moduli: moduli
 // that repeat, small factors, moduli that are not composite, primes shared
 // between moduli, primes that are too close together, primes p for which
 // p - 1, p + 1, or an elliptic curve group has an order made of small primes,
@@ -207,7 +207,7 @@ PRIME_CAPACITOR_API ModulusList read_moduli(std::string_view text);
 /// Network Devices", USENIX Security 2012, section 3.3, Algorithm 1).
 ///
 /// An answer above 1 means that the number shares a prime with another
-/// number in the list. For RSA moduli, an answer strictly between 1 and the
+/// number in the list. For public moduli, an answer strictly between 1 and the
 /// modulus is a prime factor of it. An answer equal to the modulus means that
 /// each of its primes is shared with some other modulus; the paper reports
 /// this case and finds those factors with pairwise greatest common divisors,
@@ -234,7 +234,7 @@ PRIME_CAPACITOR_API std::vector<BigInteger> batch_gcd(const std::vector<BigInteg
 ///
 /// Nemec, Sys, Svenda, Klinec, and Matyas, "The Return of Coppersmith's
 /// Attack: Practical Factorization of Widely Used RSA Moduli", ACM CCS 2017,
-/// found that a widely used RSA library made every prime as
+/// found that a widely used public-key library made every prime as
 /// p = k * M + (65537^a mod M), where M is the product of the primes up to
 /// some bound (section 2.1, equation (1)). Every such M is a multiple of
 /// M = 2 * 3 * 5 * ... * 167, so the modulus of such a key is a power of 65537
@@ -261,7 +261,7 @@ PRIME_CAPACITOR_API std::vector<BigInteger> batch_gcd(const std::vector<BigInteg
 /// be weak in other ways.
 ///
 /// 1 and 2 give false, as in the detection tool of the paper's authors,
-/// because a modulus of 2 or less is not an RSA modulus (and 1 = 65537^0).
+/// because a modulus of 2 or less is not a public modulus (and 1 = 65537^0).
 /// Throws std::invalid_argument for 0, and InternalError only if the library
 /// detects a defect in itself. Safe to use from several threads at once. It
 /// does not run in constant time, so give it only public values.
@@ -313,10 +313,9 @@ inline constexpr unsigned maximum_exponent_window_bits = 40;
 /// therefore checks at most m candidates, also for n near a power of 2, such
 /// as 2^4097 - 1, where most powers of 2 share their low 64 bits.
 ///
-/// The idea of the exponent window comes from experiment 8 of issue #11 of
-/// this project. Fermat's method found RSA keys with close primes in the
-/// devices that Böck describes in "Fermat Factorization in the Wild",
-/// Cryptology ePrint Archive, report 2023/026 (CVE-2022-26320).
+/// Fermat's method found public keys with close primes in the devices that
+/// Böck describes in "Fermat Factorization in the Wild", Cryptology ePrint
+/// Archive, report 2023/026 (CVE-2022-26320).
 ///
 /// n must be odd, at least 3, and of at most maximum_audit_modulus_bits
 /// bits; fermat_steps must be at most maximum_fermat_steps and
@@ -346,7 +345,7 @@ enum class KeyCheck {
     /// The library could not show that the modulus is composite: it is prime,
     /// or it passed the strong probable-prime test to base 2. Almost every
     /// product of two primes fails that test, but a few pass it, so this
-    /// finding can also mark a valid RSA modulus. One example is
+    /// finding can also mark a valid public modulus. One example is
     /// 769,602,407,941 * 1,539,204,815,881 = 1,184,575,732,616,401,157,311,021.
     not_proven_composite,
     /// The modulus shares a prime with another modulus in the list.
@@ -453,7 +452,7 @@ struct KeyAuditOptions {
     KeyAuditProgress progress;
 };
 
-/// Runs the checks of KeyCheck on a list of public RSA moduli and returns one
+/// Runs the checks of KeyCheck on a list of public moduli and returns one
 /// entry for each modulus, in the order of the list, with the findings for
 /// it. A modulus with no finding has an empty list of findings, which does
 /// not prove that it is safe.

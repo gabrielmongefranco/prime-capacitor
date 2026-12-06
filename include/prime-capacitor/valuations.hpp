@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 valuations.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: C++17 interface for the exponent of a prime in n!, in the binomial
          coefficient C(n, k), in the q-factorial, and in the q-binomial
          coefficient, found without building those numbers, and for the
@@ -108,9 +108,8 @@ PRIME_CAPACITOR_API std::uint64_t multiplicative_order_modulo_prime(std::uint64_
 /// 0. q must be at least 2. For q = 1 every R_j would be j and the product
 /// would be n!, which factorial_exponent covers.
 ///
-/// The method, from GitHub issue #8 of this project, uses the
-/// lifting-the-exponent lemma. When p divides q, every R_j leaves a
-/// remainder of 1 when divided by p, so the answer is 0. Otherwise p
+/// The method uses the lifting-the-exponent lemma. When p divides q, every
+/// R_j leaves a remainder of 1 when divided by p, so the answer is 0. Otherwise p
 /// divides R_j only when j is a multiple of a block length r: 2 when p = 2,
 /// 1 when p is odd and divides q - 1, and otherwise the multiplicative order
 /// of q modulo p. For j = r t the exponent of p in R_j is e plus the

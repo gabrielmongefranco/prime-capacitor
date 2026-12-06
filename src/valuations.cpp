@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 valuations.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: The exponent of a prime in n!, in C(n, k), in the q-factorial, and
          in the q-binomial coefficient, found with Legendre's formula,
          Kummer's theorem, the multiplicative order, and the
@@ -131,12 +131,6 @@ std::uint64_t order_modulo_odd_prime(std::uint64_t residue, std::uint64_t p) {
 
 // ### Blocks Of The q-Factorial ###
 
-// The method comes from GitHub issue #8 of this project, comment
-// 7250565839, section 2 ("Query prime exponents without building the
-// number"), and the q_factorial_valuation function of experiments/valuations.py
-// in comment 7250677165:
-// https://github.com/gabrielmongefranco/prime-capacitor/issues/8#issuecomment-7250565839
-//
 // For a prime p that does not divide q, p divides R_j(q) = (q^j - 1) / (q - 1)
 // only when j is a multiple of a block length r, and then for j = r t the
 // exponent of p in R_j is e + v_p(t), where e is the exponent of p in R_r(q).
@@ -150,8 +144,8 @@ std::uint64_t order_modulo_odd_prime(std::uint64_t residue, std::uint64_t p) {
 //   p divides j, and v_p(q^(r t) - 1) = v_p(q^r - 1) + v_p(t). p does not
 //   divide q - 1, so v_p(R_j) = v_p(q^j - 1) and e = v_p(q^r - 1).
 // Summing over j from 1 to n gives m e + v_p(m!) with m = floor(n / r). For
-// p = 2 this equals the form v_2(n!) + floor(n / 2) (v_2(q + 1) - 1) used in
-// issue #8, because v_2(n!) = floor(n / 2) + v_2(floor(n / 2)!).
+// p = 2 this equals the form v_2(n!) + floor(n / 2) (v_2(q + 1) - 1), because
+// v_2(n!) = floor(n / 2) + v_2(floor(n / 2)!).
 
 /// How the prime p divides the numbers R_j(q). block_length is 0 when p
 /// divides q, and then p divides no R_j.

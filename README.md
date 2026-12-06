@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 README.md
 Author(s): Gabriel Mongefranco
 Created: 2026-01-01
-Last Modified: 2026-12-02
+Last Modified: 2026-12-06
 Summary: Provides an overview of the project, in Markdown format.
 Notes: See README file for documentation and full license information.
        Based on https://github.com/DepressionCenter/EFDC-Repo-Template (GPLv3/FDL).
@@ -28,27 +28,56 @@ Copyright © 2026 Gabriel Mongefranco. Based on @DepressionCenter/EFDC-Repo-Temp
 
 ## Description
 
-Prime Capacitor explores fast, exact primality testing, searches for neighboring primes,
-and compact storage of prime numbers.
+Prime Capacitor answers questions about prime numbers, and every answer is exact. It never
+reports a "probably prime" guess.
 
-The first goal is a library that gives exact answers to three questions about an integer:
-whether it is prime, what the previous prime is, and what the next prime is. It uses a
-prime table for small numbers and deterministic primality tests for larger ones.
+The first goal is a library that answers three questions about an integer: whether it is
+prime, what the previous prime is, and what the next prime is. It uses a stored table of
+small primes for small inputs and proof-based tests for large ones.
 
-Planned work, in four areas:
+What you can do with it:
+
++ **Prove a large number prime instead of guessing.** The library proves a 1,024-bit prime in
+  1.3 seconds and a 2,048-bit prime in 17 seconds, and it never reports a "probably prime"
+  result.
++ **Give someone a proof they can check without trusting this library.** For a large prime the
+  library writes a certificate, and the separate checker in this repository verifies it on its
+  own. A 2,048-bit certificate is 154 KB and checks in 3.6 seconds.
++ **Use the width of a modern processor.** On chips with the AVX-512 IFMA instructions the
+  bounded-base test checks 8 bases at once, which is 5 to 6 times faster for numbers of 128 to
+  2,048 bits. Four threads cut the time by a further 3.8 times, and the answer never depends on
+  the thread count.
++ **Count primes exactly, far past any stored list.** `count_primes(10^14)` returns
+  3,204,941,750,802 in 22 seconds, and `nth_prime(10^12)` answers in 7.1 seconds, without
+  sieving every prime below the input.
++ **Prove the special forms quickly.** The Mersenne number 2^86243 - 1, which is 86,243 bits
+  long, is proven prime in 34 seconds.
++ **Work far above the primality limit.** Arithmetic, greatest common divisors, modular powers,
+  and bounded factoring run on numbers of up to 2,097,152 bits, and the elliptic curve method
+  with a second stage looks for factors that trial division cannot reach.
++ **Check a batch of public keys for known weaknesses.** The audit tool reads public moduli and
+  reports shared primes, close primes, small factors, and the ROCA fingerprint.
+
+The times above come from one core of a cloud computer, except where threads are named. The
+[benchmarks page](./docs/benchmarks.md) lists the machine and every measurement. The library
+needs no third-party dependencies and ships a C interface alongside the C++ one.
+
+The project has four planned areas:
 
 + Exact library: test whether an integer is prime, and find the previous or next prime.
 + Verified library: tie the primality test to a machine-checked proof.
-+ Prime database: exact prime counts, and compressed prime indexes compared for storage size and search speed.
++ Prime database: exact prime counts, and compact prime indexes compared for size and speed.
 + Research: study whether the next prime can be found in provably fast time.
 
 
 ## Quick Start Guide
 
-The exact library is written in C++17 and has a C interface. It answers the three questions for
-unsigned 64-bit integers and for larger numbers of up to 131,072 bits. It also counts
-primes, finds the n-th prime, factors 64-bit numbers, and does arithmetic on and finds
-small factors of numbers of up to 2,097,152 bits. It has no dependencies. You need a C++17 compiler and CMake 3.16 or later.
+The exact library is written in C++17 and comes with a C interface. It answers the three
+questions for unsigned 64-bit integers and for larger numbers up to 131,072 bits. It also
+counts primes, finds the n-th prime, factors 64-bit numbers, and does arithmetic on and finds
+small factors of numbers up to 2,097,152 bits. For large primes it can write a primality
+certificate that a separate checker, included here, verifies on its own. The library has no
+dependencies. You need a C++17 compiler and CMake 3.16 or later.
 
 Build the library and run its tests:
 
@@ -71,6 +100,8 @@ auto large = prime_capacitor::BigInteger::from_decimal("340282366920938463463374
 auto next_large = prime_capacitor::next_prime(large);  // 2^128 + 51
 ```
 
+See the [usage page](./docs/usage.md) for factoring, the modular tools, the number families,
+and the primality proofs.
 
 
 ## Benchmarks
@@ -84,24 +115,25 @@ xychart-beta
 ```
 
 Proving that a number is prime takes 0.0058 seconds at 256 bits, 0.035 at 384, 0.098
-at 512, 0.42 at 768, and 1.3 at 1,024, on one core of a cloud computer whose
-processor has the AVX-512 IFMA (integer fused multiply-add) instructions. Up to
-512 bits the library uses the bounded-base test, the strong test to every
-prime base up to a bound that grows with the size of the number, which takes 5
-to 6 times as long without those instructions. From 768 bits it uses APR-CL,
-the test of Adleman, Pomerance and Rumely in the form of Cohen and Lenstra,
-which takes the same time with or without them. Rejecting a composite
-number takes under a tenth of a millisecond at every size in the chart, and a 64-bit number takes about a microsecond. See the
-[benchmarks page](./docs/benchmarks.md) for every table, including factoring.
+at 512, 0.42 at 768, and 1.3 at 1,024. The times are for one core of a cloud computer whose
+processor has the AVX-512 IFMA (integer fused multiply-add) instructions. Up to 512 bits the
+library uses the bounded-base test, the strong test to every prime base up to a bound that
+grows with the size of the number, which takes 5 to 6 times as long without those
+instructions. From 768 bits it uses APR-CL, the test of Adleman, Pomerance and Rumely in the
+form of Cohen and Lenstra, whose time does not depend on those instructions. Rejecting a
+composite number takes under a tenth of a millisecond at every size in the chart, and a
+64-bit number takes about a microsecond. See the [benchmarks page](./docs/benchmarks.md) for
+every table, including factoring.
 
 ## Documentation
 
-+ See the [documentation index](./docs/README.md) for all pages: [usage](./docs/usage.md),
-  [architecture](./docs/architecture.md), [benchmarks](./docs/benchmarks.md),
-  [verification and benchmarks](./docs/verification.md),
-  the [roadmap](./docs/roadmap.md), the [plan for the exact library](./docs/exact-library-plan.md),
-  the [implementation plan](./docs/implementation-plan.md), [research on factoring](./docs/research-factoring.md),
-  [auditing RSA public keys](./docs/how-to/audit-rsa-keys.md), the
++ Start at the [documentation index](./docs/README.md). The main pages are
+  [usage](./docs/usage.md), [architecture](./docs/architecture.md),
+  [benchmarks](./docs/benchmarks.md), [verification and benchmarks](./docs/verification.md),
+  the [roadmap](./docs/roadmap.md), the [exact library design](./docs/exact-library.md),
+  [factoring, modular tools, and proofs](./docs/factoring-and-proofs.md),
+  [research on factoring](./docs/research-factoring.md),
+  [auditing public keys](./docs/how-to/audit-public-keys.md), the
   [primality certificate format](./docs/certificate-format.md), and
   [checking a primality certificate](./docs/how-to/check-a-certificate.md).
 
@@ -121,8 +153,8 @@ number takes under a tenth of a millisecond at every size in the chart, and a 64
 
 Prime Capacitor is built by [Gabriel Mongefranco](https://gabriel.mongefranco.com), a database and
 software architect who has spent two decades building data platforms in healthcare and
-research — enterprise data warehouses, BI systems, knowledge bases, and the first architecture for mobile and
-wearable research data at a large research university.
+research. That work includes enterprise data warehouses, BI systems, knowledge bases, and the first
+architecture for mobile and wearable research data at a large research university.
 
 Learn more at: [Gabriel Mongefranco's website](https://gabriel.mongefranco.com).
 

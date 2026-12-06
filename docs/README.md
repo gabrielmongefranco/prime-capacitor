@@ -21,9 +21,9 @@ The guides below cover the library, the project plan, and the repository documen
   strict mode, large numbers, Mersenne and Proth numbers, the APR-CL and ECPP proofs
   and their certificates, threads, prime counts,
   factoring and helpers modulo a prime, arithmetic on and factoring of large numbers,
-  combinatorial numbers, prime exponents, numbers of the form b^n + c, the RSA key
+  combinatorial numbers, prime exponents, numbers of the form b^n + c, the key
   audit, the larger prime table, and errors.
-- [Auditing RSA public keys](how-to/audit-rsa-keys.md): how to extract moduli with
+- [Auditing public keys](how-to/audit-public-keys.md): how to extract moduli with
   OpenSSL, run the key audit tool, and read its output, exit codes, and checks.
 - [Checking a primality certificate](how-to/check-a-certificate.md): how to make a
   certificate with ECPP, check it with `prime-capacitor-check-certificate`, and read
@@ -41,16 +41,15 @@ The guides below cover the library, the project plan, and the repository documen
   quick and long tiers of tests, the check script for prime exponents, the continuous
   integration jobs, the commands that repeat the checks, and measured speed.
 - [Roadmap](roadmap.md): the four work areas, their order, and their status.
-- [Plan for the exact library](exact-library-plan.md): design, milestones, and open decisions
-  for the first work area.
-- [Implementation plan](implementation-plan.md): the phases for factoring, helpers
-  modulo a prime, structured numbers, the RSA key audit, faster ECM, and the exact
-  proofs, with their status, the decisions, and the ideas that were left out and why.
-- [Research on factoring](research-factoring.md): what issues #8, #11, and #12
-  tested, what worked, why none of it makes factoring large numbers faster, what
-  can be learned about the factors of b^n + c without expanding it, the
-  parameters of the ROCA fingerprint, and what the design of the proofs found in
-  other libraries.
+- [Design of the exact library](exact-library.md): how each answer is reached, the
+  evidence behind it, and the limits for the first work area.
+- [Factoring, modular tools, and proofs](factoring-and-proofs.md): the methods behind
+  factoring, the helpers modulo a prime, structured numbers, the key audit, the fast
+  second stage, and the APR-CL and ECPP proofs, with the ideas left out and why.
+- [Research on factoring](research-factoring.md): what the exploratory work tested,
+  what worked, why none of it makes factoring large numbers faster, what can be
+  learned about the factors of b^n + c without expanding it, the parameters of the
+  ROCA fingerprint, and what the design of the proofs found in other libraries.
 - [Datasets](datasets.md): prime numbers, test results, the test vectors, the proof
   test vectors, and the committed certificates.
 - [Documentation template](doc-template.md): starting structure for a knowledge base page.
