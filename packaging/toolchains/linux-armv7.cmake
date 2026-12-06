@@ -40,7 +40,9 @@ set(CMAKE_FIND_ROOT_PATH /usr/${PRIME_CAPACITOR_TARGET_TRIPLE})
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+# A package that was staged for this target sits outside the cross-compiler's
+# folders, so find_package looks in both places.
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
 
 # CTest and CMake's own test compilations run the emulator instead of the
 # program, so the tests work on an x86-64 computer. QEMU_LD_PREFIX has to name

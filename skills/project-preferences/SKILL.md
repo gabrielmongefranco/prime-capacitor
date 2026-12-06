@@ -52,7 +52,10 @@ speed, and update `docs/benchmarks.md` from its report. The long checks are desc
 
 Public headers are in `include/prime-capacitor/`, the library sources in `src/`, and the
 programs in `tests/`, `benchmarks/`, `tools/`, and `fuzz/`. The `code-sample-*` files in
-`src/` are header templates and are not part of the library.
+`src/` are header templates and are not part of the library. The templates for the
+installed CMake and pkg-config files are in `cmake/`, and the script, the cross toolchain
+files and the consumer smoke test behind the release packages are in `packaging/`, which
+[prebuilt packages](../../docs/packaging.md) describes.
 
 ### Commits and pull requests
 

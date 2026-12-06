@@ -29,6 +29,10 @@ developers who want to use the library in their own program.
 
 ### Build and test
 
+You can skip this section if you downloaded a ready-made package. The
+[install guide](how-to/install-a-prebuilt-package.md) covers Linux, macOS and
+Windows, on Intel and on ARM.
+
 Run these commands from the repository folder.
 
 1. Configure an optimized build.
@@ -118,6 +122,20 @@ target name `my-program` is an example.
 add_subdirectory(external/prime-capacitor)
 target_link_libraries(my-program PRIVATE PrimeCapacitor::prime-capacitor)
 ```
+
+An installed copy works the same way, whether you built it yourself with
+`cmake --install` or unpacked a release archive. Ask for the package by name
+instead of adding the folder:
+
+```cmake
+find_package(PrimeCapacitor 0.5 REQUIRED)
+target_link_libraries(my-program PRIVATE PrimeCapacitor::prime-capacitor)
+```
+
+Point CMake at the folder with `-DCMAKE_PREFIX_PATH=/path/to/the/folder`. A
+build system that is not CMake can read `lib/pkgconfig/prime-capacitor.pc`
+instead. The package also sets `PrimeCapacitor_LIBRARY_KIND`, which is
+`static` or `shared`, and `PrimeCapacitor_HAS_THREADS`.
 
 ### The three operations in C++
 
