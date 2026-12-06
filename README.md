@@ -79,7 +79,12 @@ small factors of numbers up to 2,097,152 bits. For large primes it can write a p
 certificate that a separate checker, included here, verifies on its own. The library has no
 dependencies. You need a C++17 compiler and CMake 3.16 or later.
 
-Build the library and run its tests:
+Ready-made packages for Linux, macOS and Windows, on Intel and on ARM, are on the
+[releases page](https://github.com/gabrielmongefranco/prime-capacitor/releases). Unpack one
+and your project can find it with `find_package(PrimeCapacitor)` or with `pkg-config`. The
+[install guide](./docs/how-to/install-a-prebuilt-package.md) has the steps for each system.
+
+Build the library from source and run its tests:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -133,6 +138,8 @@ every table, including factoring.
   the [roadmap](./docs/roadmap.md), the [exact library design](./docs/exact-library.md),
   [factoring, modular tools, and proofs](./docs/factoring-and-proofs.md),
   [research on factoring](./docs/research-factoring.md),
+  [prebuilt packages](./docs/packaging.md),
+  [installing a prebuilt package](./docs/how-to/install-a-prebuilt-package.md),
   [auditing public keys](./docs/how-to/audit-public-keys.md), the
   [primality certificate format](./docs/certificate-format.md), and
   [checking a primality certificate](./docs/how-to/check-a-certificate.md).
@@ -186,8 +193,12 @@ See the [contributor history](https://github.com/gabrielmongefranco/prime-capaci
 + The C++ library uses no third-party libraries. It needs only the C++17 standard library and,
   when threads are turned on, the thread library of the operating system.
 + The fuzz target in `fuzz/` uses [libFuzzer](https://llvm.org/docs/LibFuzzer.html) from the
-  LLVM project, which ships with Clang. The continuous integration workflow uses the GitHub
-  Action [actions/checkout](https://github.com/actions/checkout).
+  LLVM project, which ships with Clang. The workflows use three GitHub Actions:
+  [actions/checkout](https://github.com/actions/checkout),
+  [actions/upload-artifact](https://github.com/actions/upload-artifact) and
+  [actions/download-artifact](https://github.com/actions/download-artifact). The packages for
+  ARM are cross-compiled with the GNU toolchain and checked under the
+  [QEMU](https://www.qemu.org/) emulator.
 + [The On-Line Encyclopedia of Integer Sequences (OEIS)](https://oeis.org) provides the published
   values that the tests check against: Mersenne prime exponents
   ([A000043](https://oeis.org/A000043)), exponents m for which 3 * 2^m + 1 is prime

@@ -197,6 +197,31 @@ the same way. The quick
 tier of `test-ifma-arithmetic` caught all of them: 13 with a failing check and
 1 with a check at compile time.
 
+#### Checks on the release packages
+
+A second workflow builds the packages that a release publishes. It runs when a
+pull request changes the build file, the headers or the packaging folder, when
+a version tag is pushed, and when it is started by hand. It builds the library
+for five targets, each as a static and as a shared library, and checks every
+one of the ten results the same way:
+
+1. Install the build into a staging folder.
+2. Configure a separate consumer project, `packaging/smoke-test/`, that finds
+   the staging folder with `find_package` the way another project would.
+3. Build a C++ program and a C program against it, and run both. They check
+   that the library reports the version of the package it came from, and that
+   its answers are right for small numbers, for a number of 128 bits, and for
+   a factorization.
+4. Where pkg-config is available, compile the C program a second time with the
+   flags that pkg-config reports, and run it again.
+
+Nothing is uploaded unless those checks pass. The two ARM targets are
+cross-compiled and run their smoke test under the QEMU emulator. The macOS
+target holds both processor families in one file, and a step confirms with
+`lipo` that both are present. A further job compiles the library for two ARM
+microcontrollers and reports the memory it would need. The
+[packaging page](packaging.md) lists the targets and what each one covers.
+
 ### Full verification
 
 The program `prime-capacitor-verify` runs the long checks. Build it with the

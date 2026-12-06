@@ -77,6 +77,15 @@ if [ "${LINK_KIND}" != "static" ] && [ "${LINK_KIND}" != "shared" ]; then
     echo "Error: --link takes static or shared, not ${LINK_KIND}." >&2
     exit 2
 fi
+if [ -n "${TOOLCHAIN_FILE}" ]; then
+    # CMake reads a relative toolchain path against the build folder, and each
+    # build here has its own, so the path becomes absolute once.
+    if [ ! -f "${TOOLCHAIN_FILE}" ]; then
+        echo "Error: no toolchain file at ${TOOLCHAIN_FILE}." >&2
+        exit 2
+    fi
+    TOOLCHAIN_FILE="$(cd "$(dirname "${TOOLCHAIN_FILE}")" && pwd)/$(basename "${TOOLCHAIN_FILE}")"
+fi
 
 PACKAGE_SUFFIX="${TARGET_NAME}-${LINK_KIND}"
 if [ -z "${BUILD_DIRECTORY}" ]; then
@@ -175,8 +184,10 @@ if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
     (cd "${SMOKE_TEST_DIRECTORY}" && ctest --build-config Release --output-on-failure)
 
     # The pkg-config file serves build systems that are not CMake. Checking it
-    # needs a compiler for this computer, so a cross build skips the check.
-    if [ -z "${TOOLCHAIN_FILE}" ] && command -v pkg-config >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
+    # needs a compiler for this computer, so a cross build skips the check, and
+    # so does Windows, where the Microsoft compiler reads no pkg-config file.
+    if [ -z "${TOOLCHAIN_FILE}" ] && [ "${HOST_IS_WINDOWS}" = "no" ] \
+        && command -v pkg-config >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
         echo "==> Checking the pkg-config file"
         PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" \
             pkg-config --exists prime-capacitor
@@ -204,19 +215,17 @@ rm -rf "${ARCHIVE_ROOT}"
 mkdir -p "${ARCHIVE_ROOT}"
 cp -R "${STAGING_DIRECTORY}" "${ARCHIVE_ROOT}/${PACKAGE_NAME}"
 
+# cmake -E tar makes the same archive on every platform, and keeps the
+# symbolic links that a shared library on Linux and macOS relies on. The two
+# calls are written out, rather than built from a list, because the version of
+# bash that macOS ships refuses to expand an empty list.
 if [ "${HOST_IS_WINDOWS}" = "yes" ]; then
     ARCHIVE_NAME="${PACKAGE_NAME}.zip"
-    ARCHIVE_FORMAT=(--format=zip)
-    TAR_FLAGS="cf"
+    (cd "${ARCHIVE_ROOT}" && cmake -E tar cf "${ARCHIVE_NAME}" --format=zip "${PACKAGE_NAME}")
 else
     ARCHIVE_NAME="${PACKAGE_NAME}.tar.gz"
-    ARCHIVE_FORMAT=()
-    TAR_FLAGS="czf"
+    (cd "${ARCHIVE_ROOT}" && cmake -E tar czf "${ARCHIVE_NAME}" "${PACKAGE_NAME}")
 fi
-
-# cmake -E tar makes the same archive on every platform, and keeps the
-# symbolic links that a shared library on Linux and macOS relies on.
-(cd "${ARCHIVE_ROOT}" && cmake -E tar "${TAR_FLAGS}" "${ARCHIVE_NAME}" "${ARCHIVE_FORMAT[@]}" "${PACKAGE_NAME}")
 mv "${ARCHIVE_ROOT}/${ARCHIVE_NAME}" "${OUTPUT_DIRECTORY}/${ARCHIVE_NAME}"
 (cd "${OUTPUT_DIRECTORY}" && cmake -E sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256")
 
