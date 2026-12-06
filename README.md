@@ -77,14 +77,40 @@ questions for unsigned 64-bit integers and for larger numbers up to 131,072 bits
 counts primes, finds the n-th prime, factors 64-bit numbers, and does arithmetic on and finds
 small factors of numbers up to 2,097,152 bits. For large primes it can write a primality
 certificate that a separate checker, included here, verifies on its own. The library has no
-dependencies. You need a C++17 compiler and CMake 3.16 or later.
+dependencies. Take a ready-made package if your system has one, or build it from source
+with a C++17 compiler and CMake 3.16 or later.
 
-Ready-made packages for Linux, macOS and Windows, on Intel and on ARM, are on the
-[releases page](https://github.com/gabrielmongefranco/prime-capacitor/releases). Unpack one
-and your project can find it with `find_package(PrimeCapacitor)` or with `pkg-config`. The
-[install guide](./docs/how-to/install-a-prebuilt-package.md) has the steps for each system.
+### Use a ready-made package
 
-Build the library from source and run its tests:
+Packages for Linux, macOS and Windows, on Intel and on ARM, are on the
+[releases page](https://github.com/gabrielmongefranco/prime-capacitor/releases). Each
+archive holds the library, the public headers, a CMake package file, a pkg-config file and
+two command-line programs. Pick the archive for your system, check it, and unpack it:
+
+```sh
+sha256sum --check prime-capacitor-0.5.0-linux-x86_64-static.tar.gz.sha256
+tar -xzf prime-capacitor-0.5.0-linux-x86_64-static.tar.gz
+```
+
+Point your build at the folder it creates:
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/prime-capacitor-0.5.0-linux-x86_64-static
+```
+
+Then link it in two lines:
+
+```cmake
+find_package(PrimeCapacitor 0.5 REQUIRED)
+target_link_libraries(your-program PRIVATE PrimeCapacitor::prime-capacitor)
+```
+
+The [install guide](./docs/how-to/install-a-prebuilt-package.md) covers pkg-config, plain
+compiler flags, and the notes for each system. The
+[packaging page](./docs/packaging.md) lists which systems have a package and what is inside
+one.
+
+### Build it from source
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -92,14 +118,16 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Call it from C++:
+### Call it from your own code
+
+From C++:
 
 ```cpp
 #include <prime-capacitor/prime-capacitor.hpp>
 
 bool answer = prime_capacitor::is_prime(97);        // true
-auto next = prime_capacitor::next_prime(7);         // 11
-auto previous = prime_capacitor::previous_prime(7); // 5
+auto next = prime_capacitor::next_prime(7);         // optional, holds 11
+auto previous = prime_capacitor::previous_prime(7); // optional, holds 5
 
 auto large = prime_capacitor::BigInteger::from_decimal("340282366920938463463374607431768211456");
 auto next_large = prime_capacitor::next_prime(large);  // 2^128 + 51
