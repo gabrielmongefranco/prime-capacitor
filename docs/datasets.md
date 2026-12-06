@@ -11,13 +11,12 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../README.md)
 
-These CSV files contain exact prime numbers and expected results. Two of them
-cover every integer from 0 through 100,000. Two more hold the test vectors:
-chosen inputs that every language version of the library must pass, one file for
-inputs below 2^64 and one for large numbers. A fifth file holds the proof test
-vectors, large primes and composite numbers for the primality proofs. The
-folder `data/certificates` holds primality certificates. Use the files to test
-primality, neighboring-prime searches and certificate checkers.
+These CSV files hold exact prime numbers and expected results. Two cover every
+integer from 0 through 100,000, and three more hold the test vectors that every
+language version of the library must pass: one for inputs below 2^64, one for
+large numbers, and one for the primality proofs. The folder `data/certificates`
+holds primality certificates. Use these files to test primality,
+neighboring-prime searches, and certificate checkers.
 
 ### Files
 
@@ -162,5 +161,20 @@ Each certificate carries its license as comment lines after the number line.
 
 All five datasets and the certificates are licensed under the
 [GNU Free Documentation License v1.3 or later](https://www.gnu.org/licenses/fdl-1.3.html).
+
+### Conclusion
+
+You now know what each dataset holds, how its rows are organized, and how to
+confirm each file against the script that writes it. To call the library on these
+inputs, read the [usage page](usage.md). For the checks that run them, read the
+[verification page](verification.md).
+
+### Additional resources
+
+- [Usage of the C++ library](usage.md)
+- [Verification and benchmarks](verification.md)
+- [Primality certificate format](certificate-format.md)
+- [Documentation index](README.md)
+- [GNU Free Documentation License v1.3 or later](https://www.gnu.org/licenses/fdl-1.3.html)
 
 [Back to project README](../README.md)

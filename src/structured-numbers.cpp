@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 structured-numbers.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: Recognizes central binomial coefficients, Catalan numbers, and
          ternary Fuss-Catalan numbers from their value, factors any number
          with the bound that is enough for every member of those families,
@@ -75,10 +75,7 @@ static_assert(3 * maximum_ternary_fuss_catalan_index < detail::odd_prime_generat
 static_assert(2 * maximum_catalan_index < detail::odd_prime_generator_limit,
               "the primes of every family must be within the range of the sieve");
 
-/// The primes that screen a candidate index before it is built: the six
-/// primes that the prototype in GitHub issue #12 uses for the same step
-/// (native.cpp, function try_families, in the comment at
-/// https://github.com/gabrielmongefranco/prime-capacitor/issues/12#issuecomment-7251689130).
+/// The small primes that screen a candidate index before it is built.
 inline constexpr std::uint64_t screen_primes[] = {2, 3, 5, 7, 11, 13};
 
 /// The number of odd primes that the sieve lists at a time.

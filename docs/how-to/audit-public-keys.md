@@ -7,24 +7,25 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 # Prime Capacitor
 
-## Auditing RSA public keys with the command-line tool
+## Auditing public keys with the command-line tool
 
 [Back to project README](../../README.md)
 
-This page shows how to check public RSA (Rivest-Shamir-Adleman) keys for known weaknesses with the tool
-`prime-capacitor-audit-keys`. It covers the input format, how to get a modulus
-out of a key or certificate with OpenSSL, the options, the output and exit
-codes, what each check finds, and how long the checks take. It is for anyone
-who looks after a set of RSA keys or certificates and wants to find the weak
-ones.
+This page shows how to check public keys for known weaknesses with the tool
+`prime-capacitor-audit-keys`. The tool works on public moduli, the large
+numbers behind public-key cryptography based on the hardness of factoring. You
+will learn the input format, how to pull a modulus out of a key or certificate
+with OpenSSL, the options, the output and exit codes, what each check finds,
+and how long the checks take. It is for anyone who looks after a set of keys or
+certificates and wants to find the weak ones.
 
 ### Before you start
 
-The tool reads public moduli only. An RSA modulus is the large number in a
-public key or certificate. The tool never needs a private key, and you must
-never give it one, or any other secret value. The library does not run in
-constant time, so someone who measures how long it takes could learn a secret
-value that it works on.
+The tool reads public moduli only. A public modulus is the product of two
+primes, the large number in a public key or certificate. The tool never needs
+a private key, so never give it one, or any other secret value. The library
+does not run in constant time, so someone who measures how long a check takes
+could learn a secret value that it works on.
 
 Build the tool with the library. It is built by default when you build this
 repository on its own. Run these commands from the repository folder:
@@ -101,8 +102,8 @@ for file in certificates/*.pem; do
 done | grep -E '^Modulus=[0-9A-F]+$' | sed 's/^Modulus=/0x/' > moduli.txt
 ```
 
-The `grep` step keeps only lines with a modulus. For a certificate whose key is
-not an RSA key, such as an elliptic curve key, OpenSSL prints
+The `grep` step keeps only lines with a modulus. For a certificate whose key
+has no modulus, such as an elliptic curve key, OpenSSL prints
 `Modulus=No modulus for this public key type`, and the tool would refuse that
 line.
 
@@ -218,7 +219,7 @@ checks only these weaknesses.
 | `shared_prime` | A prime shared with another modulus in the input. Batch greatest common divisors find it, by the method of Heninger, Durumeric, Wustrow, and Halderman, "Mining Your Ps and Qs" (USENIX Security 2012). Keys made by a device with too little randomness can share a prime, and the shared prime reveals both private keys. |
 | `close_primes` | Two primes so close together that Fermat's method or the exponent window finds them. Fermat's method finds n = p * q when the difference q - p is below about sqrt(8 * steps) * n^(1/4). The exponent window finds them when the difference is below 2^(W/2 + 1) * n^(1/4), for a window of W bits. Böck found such keys in real devices, as "Fermat Factorization in the Wild" (CVE-2022-26320, its number in the Common Vulnerabilities and Exposures list) describes. |
 | `p_minus_1`, `p_plus_1`, `ecm` | A factor found by Pollard's p - 1 method, Williams' p + 1 method, or the elliptic curve method. These run only when you give them bounds, and only on odd moduli that no earlier check found a factor of. |
-| `roca_fingerprint` | The fingerprint of the ROCA weakness (CVE-2017-15361), for moduli of 512 bits or more. A widely used RSA library made each prime from a power of 65537 modulo a product of small primes, as Nemec and others describe in "The Return of Coppersmith's Attack" (ACM CCS 2017). The test is exact: it checks whether the modulus, divided by the product of the primes from 2 to 167, leaves a remainder that is a power of 65537. |
+| `roca_fingerprint` | The fingerprint of the ROCA weakness (CVE-2017-15361), for moduli of 512 bits or more. A widely used public-key library made each prime from a power of 65537 modulo a product of small primes, as Nemec and others describe in "The Return of Coppersmith's Attack" (ACM CCS 2017). The test is exact: it checks whether the modulus, divided by the product of the primes from 2 to 167, leaves a remainder that is a power of 65537. |
 
 The [research page](../research-factoring.md#parameters-of-the-roca-fingerprint)
 explains the value from the ROCA paper that the library checks when it builds
@@ -293,23 +294,23 @@ differ.
 
 ### Conclusion
 
-You can now extract moduli from public keys and certificates, run the audit, and
+You can now pull moduli out of public keys and certificates, run the audit, and
 read its records and exit code. To run the same checks from your own C++
-program, read the [RSA key audit section of the usage page](../usage.md#rsa-key-audit).
+program, read the [key audit section of the usage page](../usage.md#public-key-audit).
 To see how the checks work inside the library, read the
-[architecture page](../architecture.md#rsa-key-audit).
+[architecture page](../architecture.md#public-key-audit).
 
 ### Additional resources
 
-- [RSA key audit section of the usage page](../usage.md#rsa-key-audit)
-- [Architecture of the C++ library](../architecture.md#rsa-key-audit)
+- [Key audit section of the usage page](../usage.md#public-key-audit)
+- [Architecture of the C++ library](../architecture.md#public-key-audit)
 - [Research on factoring](../research-factoring.md#parameters-of-the-roca-fingerprint)
 - [Verification and benchmarks](../verification.md#automated-tests)
 - [Documentation index](../README.md)
 - [The Return of Coppersmith's Attack: Practical Factorization of Widely Used RSA Moduli](https://crocs.fi.muni.cz/_media/public/papers/nemec_roca_ccs17_preprint.pdf):
   the ROCA paper by Nemec, Sys, Svenda, Klinec, and Matyas, ACM CCS 2017.
 - [Mining Your Ps and Qs](https://factorable.net/paper.html): the 2012 study of
-  RSA keys that share primes, whose batch method the tool uses.
+  public keys that share primes, whose batch method the tool uses.
 - [Fermat Factorization in the Wild](https://eprint.iacr.org/2023/026): Böck's
   report on keys with primes that are too close together.
 - [openssl-rsa manual page](https://docs.openssl.org/3.0/man1/openssl-rsa/)

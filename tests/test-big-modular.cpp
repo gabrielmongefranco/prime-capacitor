@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-big-modular.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: Tests of the number theory helpers for large numbers: Bach's bound,
          perfect powers, square roots modulo a prime, primes as sums of two
          squares, and Miller's method with a multiple of lambda(n). Small
@@ -79,11 +79,11 @@ constexpr TierValue<int> random_64_bit_prime_count{40, 400};
 const TierValue<std::vector<std::size_t>> large_prime_bits{{65, 96, 128, 160, 192},
                                                             {65, 96, 128, 192, 256, 384, 521, 768}};
 
-/// The sizes in bits of the primes in the RSA moduli given to Miller's
+/// The sizes in bits of the primes in the public moduli given to Miller's
 /// method. Every prime part needs every prime base up to Bach's bound
 /// B = 0.96 * bits^2, a little more than B / ln(B) bases, so larger primes
 /// cost much more.
-const TierValue<std::vector<std::size_t>> rsa_prime_bits{{66, 80, 128}, {66, 80, 128, 192, 256}};
+const TierValue<std::vector<std::size_t>> two_prime_bits{{66, 80, 128}, {66, 80, 128, 192, 256}};
 
 // ### Checks and Text ###
 
@@ -752,10 +752,10 @@ Words power_of(const Words& p, unsigned exponent) {
     return result;
 }
 
-/// The private exponent d of an RSA key with public exponent 65537 or the
+/// The private exponent d for a public key with public exponent 65537 or the
 /// next odd number that has an inverse, and returns e * d - 1, a multiple of
 /// lambda.
-Words rsa_multiple(const Words& lambda) {
+Words exponent_multiple(const Words& lambda) {
     for (Word e = 65537;; e += 2) {
         const std::optional<Words> d = detail::inverse_modulo(Words{e}, lambda);
         if (d) {
@@ -782,25 +782,25 @@ void check_miller_small() {
     }
 }
 
-void check_miller_rsa() {
+void check_miller_two_primes() {
     RandomGenerator random(0x5EED0B16'0006u);
-    for (const std::size_t bits : rsa_prime_bits.value()) {
+    for (const std::size_t bits : two_prime_bits.value()) {
         const std::string size = std::to_string(bits) + "-bit primes";
         const Words p = random_prime(random, bits, 0);
         const Words q = random_prime(random, bits + 3, 0);
         const Words n = reference_product(p, q);
         const Words lambda = least_common_multiple(minus_one(p), minus_one(q));
-        check_split(n, rsa_multiple(lambda), {p, q}, "RSA modulus of " + size);
-        check_split(n, lambda, {p, q}, "RSA modulus of " + size + " with lambda itself");
+        check_split(n, exponent_multiple(lambda), {p, q}, "product of two " + size);
+        check_split(n, lambda, {p, q}, "product of two " + size + " with lambda itself");
         check_split(n, reference_product(minus_one(p), minus_one(q)), {p, q},
-                    "RSA modulus of " + size + " with (p - 1)(q - 1)");
+                    "product of two " + size + " with (p - 1)(q - 1)");
 
         // Zero words at the top of both numbers.
         Words padded_n = n;
         padded_n.push_back(0);
         Words padded_lambda = lambda;
         padded_lambda.push_back(0);
-        check_split(padded_n, padded_lambda, {p, q}, "RSA modulus of " + size + " with zero words at the top");
+        check_split(padded_n, padded_lambda, {p, q}, "product of two " + size + " with zero words at the top");
 
         // Wrong multiples: 1, and p - 1, which q - 1 does not divide.
         CHECK_EQUAL_AT(size, exception_thrown_by([&] { detail::split_with_lambda_multiple(n, Words{1}); }),
@@ -815,7 +815,7 @@ void check_miller_rsa() {
     const Words r = random_prime(random, 100, 0);
     const Words s = random_prime(random, 66, 0);
     const Words lambda_pqr = least_common_multiple(least_common_multiple(minus_one(p), minus_one(q)), minus_one(r));
-    check_split(reference_product(reference_product(p, q), r), rsa_multiple(lambda_pqr), {p, q, r}, "three primes");
+    check_split(reference_product(reference_product(p, q), r), exponent_multiple(lambda_pqr), {p, q, r}, "three primes");
     const Words lambda_pqrs = least_common_multiple(lambda_pqr, minus_one(s));
     check_split(reference_product(reference_product(reference_product(p, q), r), s), lambda_pqrs, {p, q, r, s},
                 "four primes");
@@ -877,7 +877,7 @@ void run_tests() {
     check_square_root_errors();
     check_two_squares(large_primes);
     check_miller_small();
-    check_miller_rsa();
+    check_miller_two_primes();
     check_miller_prime_powers();
     check_miller_carmichael();
 }

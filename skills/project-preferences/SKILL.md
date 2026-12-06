@@ -22,8 +22,8 @@ licensing, testing, or authorization rules.
 ### Purpose and scope
 
 Prime Capacitor gives exact answers about prime numbers. The work is organized into the
-four work areas in the [roadmap](../../docs/roadmap.md). The current work is the
-[plan for the exact library](../../docs/exact-library-plan.md).
+four work areas in the [roadmap](../../docs/roadmap.md). The first of them is the
+[exact library](../../docs/exact-library.md).
 
 ### Environment and structure
 
@@ -121,9 +121,6 @@ messages, help, and documentation. For example, "participant", not "subject" or
   as `sqrt_mod_prime` and `primitive_root`.
 - **proven bounds:** a lower and an upper value that the true answer is proven to
   lie between, as returned by `prime_count_bounds` and `nth_prime_bounds`.
-- **phase:** one of the four parts of the
-  [implementation plan](../../docs/implementation-plan.md). Not the same as a work
-  area.
 - **reference implementation:** the Python version that defines the expected results.
 - **test vectors:** the shared file of inputs and expected results that every language
   version must pass.

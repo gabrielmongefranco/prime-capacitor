@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 structured-numbers.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: C++17 interface for recognizing central binomial coefficients,
          Catalan numbers, and ternary Fuss-Catalan numbers from their value,
          for factoring any number with the bound that is enough for every
@@ -47,10 +47,9 @@ namespace prime_capacitor {
 // library can factor a member completely without searching.
 //
 // Every member above 1 has all of its prime factors at most twice its bit
-// length. GitHub issue #12 proves this, in the comment at
-// https://github.com/gabrielmongefranco/prime-capacitor/issues/12#issuecomment-7251682398
-// (section "Why the bound works"). That bound is what
-// factor_combinatorial_number uses when it does not recognize the value.
+// length. That bound is what factor_combinatorial_number uses when it does
+// not recognize the value. Its proof is in docs/derivations.md, which also
+// shows why the arity is fixed at 3.
 //
 // In each family the values grow with n, and each step at least doubles the
 // value, so a family has at most one member of each bit length. Among the
@@ -245,10 +244,7 @@ PRIME_CAPACITOR_API CombinatorialFactorization factor_combinatorial_number(const
 /// The two parts of a number 4y^4 + 1.
 ///
 /// 4y^4 + 1 = (2y^2 + 1)^2 - (2y)^2 = (2y^2 - 2y + 1)(2y^2 + 2y + 1). This is
-/// known as Sophie Germain's identity, as GitHub issue #12 notes in the
-/// comment at
-/// https://github.com/gabrielmongefranco/prime-capacitor/issues/12#issuecomment-7251686843
-/// (section "Two other things worth documenting").
+/// known as Sophie Germain's identity.
 ///
 /// The parts are cofactors, not factors proven prime: either part can be
 /// prime or composite. Pass a part to is_prime or factor to learn more.

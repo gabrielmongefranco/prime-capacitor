@@ -14,9 +14,9 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 This page gives the time the library takes to find and prove primes, by the size
 of the number, to prove large primes with the bounded-base test, APR-CL and ECPP
 and check their certificates, to count primes, to factor 64-bit numbers, and to
-do arithmetic on and factor large numbers. It also relates those times to the prime sizes used by
-RSA keys. It is for anyone who wants to know what
-the library costs before using it.
+do arithmetic on and factor large numbers. It also relates those times to the
+prime sizes used by public keys. It is for anyone who wants to know what the
+library costs before using it.
 
 All times are per call. They were measured on 2026-11-29 on a shared cloud
 computer with 4 cores and an Intel Xeon processor, built with GCC 13.3, except
@@ -60,10 +60,8 @@ Every answer is exact. "Prime input" means the time to prove that a number is pr
 | Next prime | 1.4 µs | 0.57 ms | 5.8 ms | 100 ms | not timed ¹ |
 | Previous prime | 1.5 µs | 0.57 ms | 6.0 ms | 103 ms | not timed ¹ |
 
-¹ From 768 bits, standard mode proves primes with APR-CL, which was faster
-there; the column for 1,024 bits gives its time. Before that change, with the
-bounded-base test, a 1,024-bit prime took 2.0 seconds, the next prime 1.8
-seconds and the previous prime 2.1 seconds. A search costs about one proof
+¹ From 768 bits, standard mode proves primes with APR-CL, which is faster
+there; the column for 1,024 bits gives its time. A search costs about one proof
 plus one strong test for each candidate that survives the sieve.
 
 ```mermaid
@@ -96,10 +94,8 @@ computer's 4 processors.
 | 2^2048 - 1557 ² | APR-CL | 17.2 s | 4.5 s | 3.8 times |
 
 ² From the [primality proofs](#primality-proofs) section of the benchmark,
-which times `prove_prime_apr_cl` on the same number. Times with several
-threads vary more on a shared computer. Before standard mode used APR-CL, the
-bounded-base test took 2.0 and 0.54 seconds for 2^1024 - 105, and 44 and 11
-seconds for 2^2048 - 1557, on 1 and 4 threads.
+which times `prove_prime_apr_cl` on the same number. Times with several threads
+vary more on a shared computer.
 
 ### Effect of IFMA
 
@@ -128,9 +124,9 @@ other rows from the benchmark.
 
 ³ One call, because a call takes almost 4 minutes. The other times for 2,048
 bits are the best of 2 or 3 calls. The rows for 1,024 and 2,048 bits time the
-bounded-base test, which standard mode used at those sizes before it switched
-to APR-CL; the [primality proofs](#primality-proofs) section has the newer
-times of both. APR-CL uses no IFMA code and takes the same time in both builds.
+bounded-base test; the [primality proofs](#primality-proofs) section has the
+times of both the bounded-base test and APR-CL at those sizes. APR-CL uses no
+IFMA code and takes the same time in both builds.
 
 IFMA does not change the time to reject a composite number, because base 2 is
 always tested first with 64-bit multiplication. The Mersenne and Proth tests
@@ -183,14 +179,10 @@ was faster than the bounded-base test.
 | 1,536 | 2.12 | 11.5 | 1.89 |
 | 2,048 | 2.39 | 12.9 | 2.12 |
 
-Issue #11 had estimated that APR-CL and ECPP are 30 to 70 times as fast as the
-bounded-base test at 1,024 to 2,048 bits. The measured ratio is 1.3 to 2.4 for
-APR-CL and 1.0 to 2.1 for ECPP with IFMA, and 7.3 to 12.9 for APR-CL
-without IFMA. The estimate in the issue assumed that the bounded-base test
-takes 33 seconds at 1,024 bits and 790 seconds at 2,048 bits, about 20 times
-the measured times. Because APR-CL was faster from 768 bits on in both builds
-and slower at 512 bits with IFMA, standard mode uses APR-CL from 768 to 4,096
-bits.
+The measured ratios are 1.3 to 2.4 for APR-CL and 1.0 to 2.1 for ECPP with
+IFMA, and 7.3 to 12.9 for APR-CL without IFMA. APR-CL is faster than the
+bounded-base test from 768 bits on in both builds, and slower at 512 bits with
+IFMA, so standard mode uses APR-CL from 768 to 4,096 bits.
 
 A composite number that passes base 2 is still cheap for the bounded-base test,
 which rejects it at base 3: 17 ms at 2,048 bits. APR-CL needs more of its work
@@ -293,12 +285,13 @@ counts up to 10^12: a shorter block means a faster query and a longer list.
 
 ### Public key encryption
 
-RSA keys are built from two secret primes, each half the size of the key. The
-table shows how long this library takes to prove one such prime. The library
-finds factors of up to about 20 digits by default, while each prime of these
-keys has 155 digits or more, so it cannot factor a key of any of these sizes.
+A public key of this kind is built from two secret primes, each half the size of
+the key. The table shows how long this library takes to prove one such prime. The
+library finds factors of up to about 20 digits by default, while each prime of
+these keys has 155 digits or more, so it cannot factor a key of any of these
+sizes.
 
-| RSA key size | Size of each prime | Prove one prime | Find the next prime | Factor the key |
+| Public key size | Size of each prime | Prove one prime | Find the next prime | Factor the key |
 |---|---:|---:|---:|---|
 | 1,024 bits | 512 bits | 98 ms | 100 ms | Not possible |
 | 2,048 bits | 1,024 bits | 1.3 s ⁷ | 1.6 s ⁷ | Not possible |
@@ -315,18 +308,14 @@ prime" accepts numbers of up to 131,072 bits, but `from_decimal` stops at
 
 ⁸ Measured the same way: one proof of 2^2048 - 1557 and one search for the
 next prime from 2^2048. With 4 threads, the proof took 4.7 seconds. APR-CL
-uses no IFMA code, so a build without IFMA takes about the same time. Before
-standard mode used APR-CL, the bounded-base test took 44 seconds for this
-proof, and 3.7 minutes without IFMA.
+uses no IFMA code, so a build without IFMA takes about the same time.
 
 - The search in `factor` for large numbers is set up for factors of about 20
   digits by default, and of at most 65 digits. A key whose two primes have
   similar size and more than about 50 digits each needs the general number
-  field sieve, which this library does not have. The library does not make RSA
-  keys that were generated correctly easier to break.
-- Issues [#8](https://github.com/gabrielmongefranco/prime-capacitor/issues/8) and
-  [#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11) found no
-  factoring shortcut for a 2,048-bit RSA key. The
+  field sieve, which this library does not have. The library does not make
+  correctly generated public keys easier to break.
+- The factoring experiments found no shortcut for a 2,048-bit public key. The
   [research page](research-factoring.md) summarizes them.
 - The code does not run in constant time. Do not use it on secret values, such as
   the primes of a real key.
@@ -402,8 +391,8 @@ and factoring. To call the library, read the [usage page](usage.md).
 - [Verification and benchmarks](verification.md)
 - [Usage of the C++ library](usage.md)
 - [Primality certificate format](certificate-format.md)
+- [Research on factoring](research-factoring.md)
+- [Roadmap](roadmap.md)
 - [Documentation index](README.md)
-- [Issue #11: factoring experiments and the 2026 proof](https://github.com/gabrielmongefranco/prime-capacitor/issues/11)
-- [Issue #8: factoring](https://github.com/gabrielmongefranco/prime-capacitor/issues/8)
 
 [Back to project README](../README.md)

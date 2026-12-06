@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-01
+Last Modified: 2026-12-06
 Summary: C++17 interface for factoring 64-bit and large integers, for
          removing the small prime factors of large integers, for finding one
          factor with the p - 1, p + 1, and elliptic curve methods, for
@@ -424,7 +424,7 @@ PRIME_CAPACITOR_API std::optional<BigInteger> find_factor_ecm(const BigInteger& 
 
 /// Miller's method. Factors n completely, given any m that is a multiple of
 /// lambda(n), the smallest positive e with a^e = 1 (mod n) for every a with
-/// no common factor with n. For example, for an RSA key with modulus n = p *
+/// no common factor with n. For example, for a public key with modulus n = p *
 /// q, the product e * d - 1 of the public and private exponents is such a
 /// multiple, so the key's private exponent reveals p and q. Returns the
 /// prime factors in ascending order with their exponents, all with

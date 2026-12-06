@@ -3,8 +3,8 @@ This file is part of Prime Capacitor
 test-key-audit.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
-Summary: Tests of the RSA key audit: the reader for moduli in text, the
+Last Modified: 2026-12-06
+Summary: Tests of the public key audit: the reader for moduli in text, the
          reciprocal and Barrett remainder of the batch greatest common
          divisor, batch_gcd against direct products, the ROCA fingerprint
          against the published masks and a separate implementation of the
@@ -1500,7 +1500,7 @@ void test_shared_prime_random(RandomGenerator& random, std::size_t modulus_count
 }
 
 /// A product of two primes can pass the strong probable-prime test to base
-/// 2, so not_proven_composite can mark a valid RSA modulus, as the
+/// 2, so not_proven_composite can mark a valid public modulus, as the
 /// documentation of KeyCheck says. Both factors were checked with 40 random
 /// Miller-Rabin bases in Python; the modulus passes base 2.
 void test_base_2_pseudoprime_modulus() {

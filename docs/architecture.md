@@ -15,7 +15,7 @@ This page describes how the C++ library is built: its parts, the
 path an input takes through them, and the reasons for the main design choices.
 It also covers the primality proofs for large numbers (APR-CL and ECPP) with
 their certificates, and the modules for combinatorial numbers, prime exponents,
-numbers of the form b^n + c, and the RSA key audit.
+numbers of the form b^n + c, and the public key audit.
 It also states what the correctness of each answer rests on. It is for
 maintainers, reviewers, and anyone who wants to judge the answers.
 
@@ -52,7 +52,7 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Prime exponents | `include/prime-capacitor/valuations.hpp`, `src/valuations.cpp` | The exponent of a prime in n!, C(n, k), and their q-analogs, and the order of a number modulo a prime |
 | Numbers of the form b^n + c | `include/prime-capacitor/power-forms.hpp`, `src/power-forms.cpp` | Remainders, exact prime exponents, and the search for small prime factors of b^n + c, without building it |
 | Shared exponent helpers | `src/prime-exponents.hpp` | Legendre's formula and the lifting-the-exponent lemma, used by the three modules above |
-| RSA key audit | `include/prime-capacitor/key-audit.hpp`, `src/key-audit.cpp` | Reading moduli from text, the ROCA fingerprint, Fermat's method and the exponent window, and the audit that runs every check |
+| Public key audit | `include/prime-capacitor/key-audit.hpp`, `src/key-audit.cpp` | Reading moduli from text, the ROCA fingerprint, Fermat's method and the exponent window, and the audit that runs every check |
 | Batch greatest common divisors | `src/batch-gcd.cpp`, `src/batch-gcd.hpp` | The product tree and remainder tree of the key audit, with Newton's method for reciprocals and Barrett's method for remainders by large divisors |
 | Key audit tool | `tools/audit-keys.cpp` | The command-line tool `prime-capacitor-audit-keys`. It uses only the public interface. |
 
@@ -287,8 +287,8 @@ These choices make the large-number tests faster:
   answer is the same for every thread count, because n is prime only when
   every base passes.
 
-The library uses no outside big-number package. Open decision 4 in the
-[plan for the exact library](exact-library-plan.md) explains why.
+The library uses no outside big-number package. The
+[exact library design](exact-library.md) explains why.
 
 #### Arithmetic with AVX-512 IFMA
 
@@ -434,7 +434,7 @@ for every 64-bit input.
   the numbers of the progression in order with "is prime".
 
 Every answer is checked against its definition before the function returns it.
-The [implementation plan](implementation-plan.md#proven-limits-on-the-searches)
+The page on [factoring, modular tools, and proofs](factoring-and-proofs.md)
 describes the proven limits on the searches.
 
 ### Factoring large numbers
@@ -463,9 +463,9 @@ Arithmetic, `factor_with_bound`, `SmallPrimeProducts`, and `factor` accept any
 `BigInteger`. "Is prime", next prime, previous prime, `is_prime_bounded_base`,
 and the helpers modulo a large prime accept up to 131,072 bits and throw
 `std::length_error` above that, because a proof of primality above about 4,096
-bits takes from many minutes to many hours. The examples in issue #12 have
-about a million bits and only small prime factors, which is why the capacity
-is larger than the limit of the primality functions.
+bits takes from many minutes to many hours. Some combinatorial numbers have
+about a million bits and only small prime factors, which is why the capacity is
+larger than the limit of the primality functions.
 
 Inside `factor`, two smaller limits keep the time bounded. The check for
 perfect powers has no such limit: it took about 0.2 seconds on a random odd
@@ -593,9 +593,9 @@ A B2 at or above the limit of the prime sieve always uses the polynomial
 stage. A smaller B2 uses it when B2 - B1 is at least a minimum range that
 grows with the size of n, from 10,000,000 for n of up to 5 words to 70,000,000
 above 24 words, and the plan has a level of at least 1. Otherwise it uses the
-standard continuation. Each range was measured, and the
-[implementation plan](implementation-plan.md#changes-from-the-plan-2) has the
-table. For one curve on a number of 287 bits, the second stage of the 30-digit
+standard continuation. Each range was measured, and the page on
+[factoring, modular tools, and proofs](factoring-and-proofs.md) has the table.
+For one curve on a number of 287 bits, the second stage of the 30-digit
 row of the GMP-ECM table took 0.20 seconds on the polynomial stage, against
 0.58 seconds on the standard continuation.
 
@@ -702,7 +702,7 @@ includes, and none has a C function.
 
 ```mermaid
 flowchart TD
-    T[Tool prime-capacitor-audit-keys] --> K[RSA key audit]
+    T[Tool prime-capacitor-audit-keys] --> K[Public key audit]
     K --> G[Batch greatest common divisors]
     K --> BF[Bounded factoring]
     K --> FF[Factor finding]
@@ -723,8 +723,8 @@ flowchart TD
 The diagram shows which parts each new module uses. In words:
 
 1. The command-line tool `prime-capacitor-audit-keys`, in `tools/audit-keys.cpp`,
-   uses only the public interface of the RSA key audit.
-2. The RSA key audit, in `src/key-audit.cpp`, uses the batch greatest common
+   uses only the public interface of the public key audit.
+2. The public key audit, in `src/key-audit.cpp`, uses the batch greatest common
    divisors in `src/batch-gcd.cpp`, which work on the word arithmetic directly.
    It also uses bounded factoring, the factor-finding methods, and the base-2
    test for large numbers.
@@ -756,8 +756,8 @@ The diagram shows which parts each new module uses. In words:
   passes this screen is built and compared with the value, and only an exact
   match is returned.
 - **Bound.** Every prime factor of a member above 1 is at most twice its bit
-  length, as issue #12 proves. `factor_combinatorial_number` uses that bound
-  with `factor_with_bound` when no family matches.
+  length. `factor_combinatorial_number` uses that bound with `factor_with_bound`
+  when no family matches.
 - **4y^4 + 1.** A value must leave a remainder of 1 when divided by 4, and
   (value - 1) / 4 must be a possible fourth power modulo 16, 5, and 13, before
   the library takes the fourth root. It then builds the two parts, checks that
@@ -778,8 +778,7 @@ The diagram shows which parts each new module uses. In words:
   q^(j - 1) only when j is a multiple of a block length r, which is 2 for
   p = 2, 1 when p divides q - 1, and otherwise the order of q modulo p. With
   m = floor(n / r) and e the exponent of p in R_r(q), the exponent in the
-  q-factorial is m * e plus the exponent of p in m!. This method comes from
-  issue #8.
+  q-factorial is m * e plus the exponent of p in m!.
 
 #### Numbers of the form b^n + c
 
@@ -803,7 +802,7 @@ The diagram shows which parts each new module uses. In words:
   that passes is proven prime with the 64-bit "is prime" before it is
   returned.
 
-#### RSA key audit
+#### Public key audit
 
 `audit_moduli` runs its steps in this order, each over the whole list.
 
@@ -979,8 +978,7 @@ headers, and it may not call the prover or any primality test; the CTest test
 
 #### Decisions for the proofs
 
-The project owner decided the first four; the others are defaults taken where
-the owner did not decide, each with its reason.
+This section lists the main design choices for the proofs, each with its reason.
 
 1. **Strict mode for numbers of 2^64 and above** runs APR-CL up to 4,096
    bits, then ECPP up to 16,384 bits, then throws `ProofNotFoundError`. It
@@ -994,14 +992,13 @@ the owner did not decide, each with its reason.
 4. **APR-CL uses scalar arithmetic.** It took 1.33 seconds for a 1,024-bit
    prime, against 1.77 seconds for the bounded-base test with IFMA, so the
    IFMA kernels for APR-CL were not built.
-5. **Strict mode below 2^64 is unchanged.** The 64-bit functions cannot fail
-   and allocate no memory, so they cannot run APR-CL.
-6. **Standard mode uses APR-CL from 768 to 4,096 bits.** The rule was to
-   switch only at sizes where APR-CL was faster than the bounded-base test
-   with and without IFMA. It was faster at 768 bits and above in both
-   builds, and slower at 512 bits with IFMA. ECPP is never the standard
-   choice, because its time varies with the number and it can answer
-   unknown.
+5. **Strict mode below 2^64 uses the bounded-base test.** The 64-bit functions
+   cannot fail and allocate no memory, so they cannot run APR-CL.
+6. **Standard mode uses APR-CL from 768 to 4,096 bits.** Standard mode switches
+   to APR-CL only at sizes where it is faster than the bounded-base test in both
+   builds. APR-CL is faster at 768 bits and above, and slower at 512 bits with
+   IFMA. ECPP is never the standard choice, because its time varies with the
+   number and it can answer unknown.
 7. **The class polynomial table stops at class number 16.** It is computed
    offline and checked by tests, and the proof does not depend on it.
 8. **Limits.** APR-CL accepts 4,096 bits and ECPP 16,384 bits. A certificate
@@ -1078,9 +1075,9 @@ library, read the [usage page](usage.md). For the checks and the measured speed,
 
 - [Usage of the C++ library](usage.md)
 - [Primality certificate format](certificate-format.md)
-- [Implementation plan](implementation-plan.md)
+- [Factoring, modular tools, and proofs](factoring-and-proofs.md)
 - [Verification and benchmarks](verification.md)
-- [Plan for the exact library](exact-library-plan.md)
+- [Exact library design](exact-library.md)
 - [Roadmap](roadmap.md)
 - [Documentation index](README.md)
 - [Primality testing and Jacobi sums](https://doi.org/10.1090/S0025-5718-1984-0726006-X):
@@ -1108,7 +1105,7 @@ library, read the [usage page](usage.md). For the checks and the measured speed,
   algorithms for large numbers.
 - [Detecting perfect powers in essentially linear time](https://cr.yp.to/papers/powers-ams.pdf):
   the paper by Bernstein behind the exact roots.
-- [Auditing RSA public keys](how-to/audit-rsa-keys.md)
+- [Auditing public keys](how-to/audit-public-keys.md)
 - [Research on factoring](research-factoring.md)
 - [Mining Your Ps and Qs](https://factorable.net/paper.html): the paper whose
   Algorithm 1 the batch greatest common divisors follow.

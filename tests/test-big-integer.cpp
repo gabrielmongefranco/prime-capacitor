@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-big-integer.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: Tests the BigInteger class: reading and writing decimal text, building
          values from 64-bit words and powers of two, comparing, the arithmetic
          (addition, subtraction, multiplication, division, shifts, greatest
@@ -620,7 +620,8 @@ void test_addition_and_subtraction() {
     CHECK_EQUAL(exception_thrown_by([] { BigInteger(UINT64_MAX - 1).minus(UINT64_MAX); }), domain_error);
     CHECK_EQUAL(exception_thrown_by([] { BigInteger::from_words({0, 1}).minus(UINT64_MAX); }), no_exception);
 
-    // Values of 131,072 bits are no longer the largest.
+    // The largest primality input, 2^131,072 - 1, stays below the arithmetic
+    // limit, so adding one does not overflow.
     const BigInteger primality_limit = BigInteger::from_words(all_bits_set(maximum_big_integer_bits / 64));
     CHECK_EQUAL(primality_limit.plus(1), BigInteger::power_of_two(maximum_big_integer_bits));
     CHECK_EQUAL(primality_limit.plus(1).minus(1), primality_limit);

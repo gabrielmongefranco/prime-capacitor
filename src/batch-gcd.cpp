@@ -3,8 +3,8 @@ This file is part of Prime Capacitor
 batch-gcd.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
-Summary: Internal batch greatest common divisors for the RSA key audit: the
+Last Modified: 2026-12-06
+Summary: Internal batch greatest common divisors for the public key audit: the
          product tree, the remainder tree, the reciprocal by Newton's
          method, and the remainder by Barrett's method, reduced from the top
          for values that are much larger than the divisor.
