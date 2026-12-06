@@ -54,6 +54,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ### Check The Tag ###
+  # A release tag has to agree with the version in the build file, because the
+  # file names inside every archive carry that version. The check runs before
+  # any package is built, so a mistyped tag fails in under a minute. On a pull
+  # request and on a manual run there is no tag, and the job ends at once.
+  check-version:
+    name: Tag matches the version in the build file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the version in the build file
+        run: |
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            echo "This run has no tag, so there is nothing to compare."
+            exit 0
+          fi
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PROJECT_VERSION="$(sed -n 's/^[[:space:]]*VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)"
+          echo "Tag ${GITHUB_REF_NAME} against project version ${PROJECT_VERSION}."
+          if [ "${TAG_VERSION}" != "${PROJECT_VERSION}" ]; then
+            echo "Error: the tag says ${TAG_VERSION}, but CMakeLists.txt says ${PROJECT_VERSION}." >&2
+            exit 1
+          fi
+
   ### Build The Linux Packages ###
   # The Linux jobs run inside Debian 12, whose C library is older than the one
   # on the runner image. A program keeps working on any system whose C library
@@ -63,6 +91,7 @@ jobs:
   # are cross-compiled, and their smoke test runs under the QEMU emulator.
   package-linux:
     name: Package (${{ matrix.name }}, ${{ matrix.link }} library)
+    needs: check-version
     runs-on: ubuntu-latest
     container: debian:12
     timeout-minutes: 60
@@ -76,14 +105,17 @@ jobs:
             name: Linux, x86-64
             packages: ""
             toolchain: ""
+            emulator: ""
           - target: linux-aarch64
             name: Linux, 64-bit ARM
             packages: g++-aarch64-linux-gnu qemu-user-static
             toolchain: packaging/toolchains/linux-aarch64.cmake
+            emulator: qemu-aarch64-static -L /usr/aarch64-linux-gnu
           - target: linux-armv7
             name: Linux, 32-bit ARM
             packages: g++-arm-linux-gnueabihf qemu-user-static
             toolchain: packaging/toolchains/linux-armv7.cmake
+            emulator: qemu-arm-static -L /usr/arm-linux-gnueabihf
     steps:
       # The container starts without a compiler, so the tools come first and
       # the checkout follows.
@@ -98,18 +130,19 @@ jobs:
           persist-credentials: false
       - name: Build, check and archive the package
         run: |
-          TOOLCHAIN_ARGUMENTS=""
+          CROSS_ARGUMENTS=""
           if [ -n "${{ matrix.toolchain }}" ]; then
-            TOOLCHAIN_ARGUMENTS="--toolchain ${{ matrix.toolchain }}"
+            CROSS_ARGUMENTS="--toolchain ${{ matrix.toolchain }}"
           fi
-          # TOOLCHAIN_ARGUMENTS is left unquoted so that it splits into separate arguments.
+          # CROSS_ARGUMENTS is left unquoted so that it splits into separate arguments.
           bash packaging/build-package.sh \
             --target "${{ matrix.target }}" \
             --link "${{ matrix.link }}" \
-            $TOOLCHAIN_ARGUMENTS
+            $CROSS_ARGUMENTS \
+            ${{ matrix.emulator && format('--emulator "{0}"', matrix.emulator) || '' }}
       # A binary asks for the newest C library symbol it uses, which is often
-      # older than the C library it was built against. The number below is the
-      # one the packaging page reports.
+      # older than the C library it was built against. The packaging page
+      # quotes the versions this step prints.
       - name: Report the C library version the package needs
         run: |
           STAGING="build/package-${{ matrix.target }}-${{ matrix.link }}/staging"
@@ -128,6 +161,7 @@ jobs:
   ### Build The macOS And Windows Packages ###
   package-desktop:
     name: Package (${{ matrix.name }}, ${{ matrix.link }} library)
+    needs: check-version
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -205,7 +239,7 @@ jobs:
   ### Publish The Release ###
   publish:
     name: Publish the release
-    needs: [package-linux, package-desktop]
+    needs: [check-version, package-linux, package-desktop]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -217,15 +251,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check that the tag matches the version in the build file
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          PROJECT_VERSION="$(sed -n 's/^[[:space:]]*VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)"
-          echo "Tag ${GITHUB_REF_NAME} against project version ${PROJECT_VERSION}."
-          if [ "${TAG_VERSION}" != "${PROJECT_VERSION}" ]; then
-            echo "Error: the tag says ${TAG_VERSION}, but CMakeLists.txt says ${PROJECT_VERSION}." >&2
-            exit 1
-          fi
       - name: Collect every package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

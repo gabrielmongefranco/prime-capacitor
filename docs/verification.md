@@ -206,14 +206,17 @@ for five targets, each as a static and as a shared library, and checks every
 one of the ten results the same way:
 
 1. Install the build into a staging folder.
-2. Configure a separate consumer project, `packaging/smoke-test/`, that finds
+2. Run the certificate checker from that folder on the example certificate, so
+   that a program in the package has to find the library on its own.
+3. Configure a separate consumer project, `packaging/smoke-test/`, that finds
    the staging folder with `find_package` the way another project would.
-3. Build a C++ program and a C program against it, and run both. They check
+4. Build a C++ program and a C program against it, and run both. They check
    that the library reports the version of the package it came from, and that
    its answers are right for small numbers, for a number of 128 bits, and for
    a factorization.
-4. Where pkg-config is available, compile the C program a second time with the
-   flags that pkg-config reports, and run it again.
+5. On Linux and macOS, when the build is not a cross build, compile the C
+   program a second time with the flags that pkg-config reports, and run it
+   again. The step is skipped for the ARM targets and on Windows.
 
 Nothing is uploaded unless those checks pass. The two ARM targets are
 cross-compiled and run their smoke test under the QEMU emulator. The macOS

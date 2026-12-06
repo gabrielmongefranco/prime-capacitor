@@ -26,11 +26,16 @@ beside it.
 
 | Target in the archive name | Systems it covers | Compiler | Checked by |
 |---|---|---|---|
-| `linux-x86_64` | Linux on 64-bit Intel and AMD processors | GCC 12 in a Debian 12 container | Running the smoke test on the build machine |
-| `linux-aarch64` | Linux on 64-bit ARM, including Raspberry Pi 3, 4, 5 and Zero 2 W with a 64-bit system | GCC 12, cross-compiled from x86-64 | Running the smoke test under the QEMU emulator |
-| `linux-armv7` | Linux on 32-bit ARM with hardware floating point, including Raspberry Pi 2 and later with a 32-bit system | GCC 12, cross-compiled from x86-64 | Running the smoke test under the QEMU emulator |
+| `linux-x86_64` | Linux on 64-bit Intel and AMD processors, with GNU C library 2.34 or later | GCC 12 in a Debian 12 container | Running the smoke test on the build machine |
+| `linux-aarch64` | Linux on 64-bit ARM, with GNU C library 2.34 or later, including Raspberry Pi 3, 4, 5 and Zero 2 W with a 64-bit system | GCC 12, cross-compiled from x86-64 | Running the smoke test under the QEMU emulator |
+| `linux-armv7` | Linux on 32-bit ARM with hardware floating point and GNU C library 2.34 or later, including Raspberry Pi 2 and later with a 32-bit system | GCC 12, cross-compiled from x86-64 | Running the smoke test under the QEMU emulator |
 | `macos-universal` | macOS 11 and later, on Apple silicon and on Intel, in one file | Apple Clang on the macOS runner | Running the smoke test, and confirming both processor families with `lipo` |
 | `windows-x86_64` | Windows on x64 | The Microsoft compiler through Visual Studio | Running the smoke test on the build machine |
+
+The three Linux packages were measured on the versions of the GNU C library they ask
+for: the shared library asks for 2.32, and the two programs beside it ask for 2.34, so
+2.34 is the floor for the package as a whole. Debian 12, Ubuntu 22.04 and Raspberry Pi
+OS based on Debian 12 all meet it.
 
 The two Linux ARM targets are what a Raspberry Pi needs. Run `uname -m` on the board:
 `aarch64` means `linux-aarch64`, and `armv7l` means `linux-armv7`.
@@ -68,7 +73,8 @@ When you are unsure, take the static archive.
 
 ### Build and check of a package
 
-One script does the whole job for a target, and the workflow runs nothing else:
+One script does the whole job for a target. The workflow calls it once per target and
+link kind, and adds only a few checks of its own, listed after the steps:
 
 ```sh
 packaging/build-package.sh --target linux-x86_64 --link static
@@ -80,13 +86,22 @@ It runs these steps, and stops at the first failure:
    benchmark programs.
 2. Install the result into a staging folder, with one `lib` folder on every system so
    that the archive is the same shape everywhere.
-3. Configure the consumer project in `packaging/smoke-test/` against the staging folder,
+3. Run the certificate checker from the staging folder on the example certificate. A
+   program in the package is the only file that has to find the shared library on its
+   own, so this step proves the package records where the library sits.
+4. Configure the consumer project in `packaging/smoke-test/` against the staging folder,
    through `find_package`, exactly as another project would.
-4. Build a C++ program and a C program against it, and run both. The C program is there
+5. Build a C++ program and a C program against it, and run both. The C program is there
    because a C caller must be able to link a C++ library without naming the C++ runtime.
-5. Where pkg-config is available, compile the C program again with the flags pkg-config
-   reports, and run it again.
-6. Write the archive and its SHA-256 checksum.
+6. On Linux and macOS, when the build is not a cross build, compile the C program again
+   with the flags pkg-config reports, and run it again. The step is skipped for the two
+   ARM targets, whose programs cannot run on the build machine, and on Windows, where
+   the runner's `pkg-config` is a different program of the same name.
+7. Write the archive and its SHA-256 checksum.
+
+The workflow adds two checks around the script. On Linux it prints the oldest C library
+each file in the package can run against, and on macOS it confirms with `lipo` that the
+library really holds both processor families.
 
 The smoke test checks that the library reports the version its package claims, and then
 checks answers it knows: 97 is prime, 91 is not, the next prime after 7 is 11, there are

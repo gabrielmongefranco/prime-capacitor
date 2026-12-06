@@ -23,7 +23,7 @@
 
 # pcfiledir is the folder this file sits in, so the paths below follow the
 # package wherever it is unpacked.
-prefix=${pcfiledir}/../..
+prefix=${pcfiledir}/@PRIME_CAPACITOR_PC_PREFIX@
 exec_prefix=${prefix}
 libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
 includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@

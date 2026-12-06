@@ -39,8 +39,8 @@ set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
 
 # CTest and CMake's own test compilations run the emulator instead of the
-# program, so the tests work on an x86-64 computer. QEMU_LD_PREFIX has to name
-# the folder that holds the target's C library.
+# program, so the tests work on an x86-64 computer. The -L option below tells
+# the emulator where the target's C library is.
 find_program(PRIME_CAPACITOR_QEMU NAMES qemu-aarch64-static qemu-aarch64)
 if(PRIME_CAPACITOR_QEMU)
     set(CMAKE_CROSSCOMPILING_EMULATOR ${PRIME_CAPACITOR_QEMU} -L ${CMAKE_FIND_ROOT_PATH})

@@ -139,12 +139,16 @@ Build from source. The library needs a C++17 compiler and CMake 3.16 or later, a
 third-party libraries at all:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_LIBDIR=lib -DPRIME_CAPACITOR_INSTALL_TOOLS=ON
 cmake --build build --parallel
 cmake --install build --prefix /path/to/install
 ```
 
-The result is the same folder layout as a package.
+The two extra settings are what make the result match a package: the first puts the
+library in `lib` on every system, and the second installs the two command-line programs,
+which an install leaves out by default. Without them you still get a working library,
+but the folder layout differs from the one described above.
 
 ### Conclusion
 

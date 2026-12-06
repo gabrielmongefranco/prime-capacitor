@@ -122,6 +122,10 @@ endif()
 
 ### Library ###
 
+# Included before the library, so that the folder names in the exported
+# interface match the folders the install step writes to.
+include(GNUInstallDirs)
+
 add_library(prime-capacitor
     src/apr-cl-parameters.cpp
     src/apr-cl.cpp
@@ -162,7 +166,7 @@ add_library(PrimeCapacitor::prime-capacitor ALIAS prime-capacitor)
 target_include_directories(prime-capacitor
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(prime-capacitor PUBLIC cxx_std_17)
@@ -191,10 +195,6 @@ endif()
 
 ### Install ###
 
-# GNUInstallDirs names the documentation folder after the CMake project, which
-# is PrimeCapacitor. The lowercase name matches the library and header names.
-set(CMAKE_INSTALL_DOCDIR "share/doc/prime-capacitor")
-include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 set(PRIME_CAPACITOR_CMAKE_DIRECTORY "${CMAKE_INSTALL_LIBDIR}/cmake/PrimeCapacitor")
@@ -251,14 +251,24 @@ else()
         string(APPEND PRIME_CAPACITOR_PRIVATE_LIBRARIES " -lpthread")
     endif()
 endif()
+# The file states its own folders relative to where it sits, so the package
+# works wherever it is unpacked. The number of steps back depends on how deep
+# the library folder is, which a distribution can set to more than one level.
+file(RELATIVE_PATH PRIME_CAPACITOR_PC_PREFIX
+    "${CMAKE_INSTALL_FULL_LIBDIR}/pkgconfig" "${CMAKE_INSTALL_PREFIX}")
+string(REGEX REPLACE "/+$" "" PRIME_CAPACITOR_PC_PREFIX "${PRIME_CAPACITOR_PC_PREFIX}")
+if(NOT PRIME_CAPACITOR_PC_PREFIX)
+    set(PRIME_CAPACITOR_PC_PREFIX ".")
+endif()
 configure_file(cmake/prime-capacitor.pc.in
     "${CMAKE_CURRENT_BINARY_DIR}/prime-capacitor.pc" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/prime-capacitor.pc"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
 
-# The license terms travel with every copy of the library.
+# The license terms travel with every copy of the library. The folder is named
+# after the library rather than after the CMake project, which is PrimeCapacitor.
 install(FILES LICENSE NOTICE README.md
-    DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+    DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/prime-capacitor")
 
 ### Tests, Benchmarks, And Tools ###
 

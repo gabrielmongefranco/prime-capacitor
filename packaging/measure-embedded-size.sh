@@ -59,4 +59,4 @@ echo
 echo "Prime Capacitor compiled for ${PROCESSOR} with the ${FLOATING_POINT_UNIT} floating-point unit."
 echo "Sizes are in bytes. Program memory is text plus data; static memory is data plus bss."
 echo
-arm-none-eabi-size -t "${LIBRARY_FILE}" | tail -1
+arm-none-eabi-size -t "${LIBRARY_FILE}" | sed -n '1p;$p'

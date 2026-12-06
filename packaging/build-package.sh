@@ -35,6 +35,7 @@ TOOLCHAIN_FILE=""
 BUILD_DIRECTORY=""
 OUTPUT_DIRECTORY="${REPOSITORY_DIRECTORY}/packages"
 RUN_SMOKE_TEST="yes"
+EMULATOR_COMMAND=""
 EXTRA_CMAKE_ARGUMENTS=()
 
 usage() {
@@ -46,6 +47,8 @@ Options:
                             as linux-x86_64. Required.
   --link static|shared      Kind of library to build. The default is static.
   --toolchain FILE          CMake toolchain file, for a cross build.
+  --emulator COMMAND        Command that runs a program built for the target,
+                            such as qemu-aarch64-static, for a cross build.
   --cmake-argument ARG      One more argument for the configure step. Repeatable.
   --build-directory DIR     Where to build. The default is under build/.
   --output-directory DIR    Where to write the archive. The default is packages/.
@@ -55,10 +58,22 @@ USAGE
 }
 
 while [ "$#" -gt 0 ]; do
+    # An option whose value is missing would otherwise reach the checks below
+    # as an empty string, or stop the script with an unhelpful message.
+    case "$1" in
+        --target|--link|--toolchain|--emulator|--cmake-argument|--build-directory|--output-directory)
+            if [ "$#" -lt 2 ]; then
+                echo "Error: $1 needs a value." >&2
+                usage >&2
+                exit 2
+            fi
+            ;;
+    esac
     case "$1" in
         --target) TARGET_NAME="$2"; shift 2 ;;
         --link) LINK_KIND="$2"; shift 2 ;;
         --toolchain) TOOLCHAIN_FILE="$2"; shift 2 ;;
+        --emulator) EMULATOR_COMMAND="$2"; shift 2 ;;
         --cmake-argument) EXTRA_CMAKE_ARGUMENTS+=("$2"); shift 2 ;;
         --build-directory) BUILD_DIRECTORY="$2"; shift 2 ;;
         --output-directory) OUTPUT_DIRECTORY="$2"; shift 2 ;;
@@ -155,6 +170,34 @@ echo "==> Prime Capacitor ${PACKAGE_VERSION}, ${LINK_KIND} library for ${TARGET_
 ### Check The Package With A Consumer Smoke Test ###
 
 if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
+    # The programs in the package are the only files that have to find the
+    # shared library on their own, so running one proves the package records
+    # where the library sits.
+    echo "==> Running a program from the package"
+    # A program on Windows finds a shared library in its own folder or on the
+    # PATH, and the staged copy is in neither until it is added here.
+    if [ "${HOST_IS_WINDOWS}" = "yes" ]; then
+        PATH="${STAGING_DIRECTORY}/bin:${PATH}"
+        export PATH
+    fi
+    INSTALLED_TOOL="${STAGING_DIRECTORY}/bin/prime-capacitor-check-certificate"
+    if [ ! -x "${INSTALLED_TOOL}" ] && [ -x "${INSTALLED_TOOL}.exe" ]; then
+        INSTALLED_TOOL="${INSTALLED_TOOL}.exe"
+    fi
+    EXAMPLE_CERTIFICATE="${REPOSITORY_DIRECTORY}/data/certificates/example.txt"
+    # EMULATOR_COMMAND is left unquoted so that it splits into separate arguments.
+    if [ -n "${EMULATOR_COMMAND}" ]; then
+        TOOL_OUTPUT="$(${EMULATOR_COMMAND} "${INSTALLED_TOOL}" "${EXAMPLE_CERTIFICATE}")"
+    else
+        TOOL_OUTPUT="$("${INSTALLED_TOOL}" "${EXAMPLE_CERTIFICATE}")"
+    fi
+    echo "${TOOL_OUTPUT}"
+    case "${TOOL_OUTPUT}" in
+        *result=valid*) ;;
+        *) echo "Error: the installed certificate checker did not call the example valid." >&2
+           exit 1 ;;
+    esac
+
     echo "==> Building the smoke test against the staged package"
     SMOKE_TEST_ARGUMENTS=(
         -S "${REPOSITORY_DIRECTORY}/packaging/smoke-test"
@@ -173,12 +216,6 @@ if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
     cmake --build "${SMOKE_TEST_DIRECTORY}" --config Release --parallel
 
     echo "==> Running the smoke test"
-    # A program on Windows finds a shared library in its own folder or on the
-    # PATH, and the staged copy is in neither until it is added here.
-    if [ "${HOST_IS_WINDOWS}" = "yes" ]; then
-        PATH="${STAGING_DIRECTORY}/bin:${PATH}"
-        export PATH
-    fi
     # ctest --test-dir arrived in CMake 3.20, and this script also runs with
     # the older CMake that long-term distributions ship.
     (cd "${SMOKE_TEST_DIRECTORY}" && ctest --build-config Release --output-on-failure)
@@ -196,14 +233,21 @@ if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
             echo "Error: pkg-config reports version ${REPORTED_VERSION}, not ${PACKAGE_VERSION}." >&2
             exit 1
         fi
+        # pkg-config escapes a space inside a path, which plain word
+        # splitting would lose, so eval reads the flags into a list instead.
+        eval "PKG_CONFIG_FLAGS=( $(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" \
+            pkg-config --cflags --libs --static prime-capacitor) )"
+        if [ "${#PKG_CONFIG_FLAGS[@]}" -eq 0 ]; then
+            echo "Error: pkg-config reported no flags for prime-capacitor." >&2
+            exit 1
+        fi
         # The -rpath option records where the shared library sits, which is
         # what the install guide tells a reader to do and what a static build
         # simply ignores.
-        # shellcheck disable=SC2046
         cc -std=c99 -o "${SMOKE_TEST_DIRECTORY}/smoke-test-pkg-config" \
             "${REPOSITORY_DIRECTORY}/packaging/smoke-test/smoke-test-c-interface.c" \
             -DPRIME_CAPACITOR_EXPECTED_VERSION="\"${PACKAGE_VERSION}\"" \
-            $(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" pkg-config --cflags --libs --static prime-capacitor) \
+            "${PKG_CONFIG_FLAGS[@]}" \
             -Wl,-rpath,"${STAGING_DIRECTORY}/lib"
         "${SMOKE_TEST_DIRECTORY}/smoke-test-pkg-config"
     fi
