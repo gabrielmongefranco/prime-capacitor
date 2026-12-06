@@ -196,13 +196,16 @@ if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
             echo "Error: pkg-config reports version ${REPORTED_VERSION}, not ${PACKAGE_VERSION}." >&2
             exit 1
         fi
+        # The -rpath option records where the shared library sits, which is
+        # what the install guide tells a reader to do and what a static build
+        # simply ignores.
         # shellcheck disable=SC2046
         cc -std=c99 -o "${SMOKE_TEST_DIRECTORY}/smoke-test-pkg-config" \
             "${REPOSITORY_DIRECTORY}/packaging/smoke-test/smoke-test-c-interface.c" \
             -DPRIME_CAPACITOR_EXPECTED_VERSION="\"${PACKAGE_VERSION}\"" \
-            $(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" pkg-config --cflags --libs --static prime-capacitor)
-        LD_LIBRARY_PATH="${STAGING_DIRECTORY}/lib:${LD_LIBRARY_PATH:-}" \
-            "${SMOKE_TEST_DIRECTORY}/smoke-test-pkg-config"
+            $(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" pkg-config --cflags --libs --static prime-capacitor) \
+            -Wl,-rpath,"${STAGING_DIRECTORY}/lib"
+        "${SMOKE_TEST_DIRECTORY}/smoke-test-pkg-config"
     fi
 fi
 

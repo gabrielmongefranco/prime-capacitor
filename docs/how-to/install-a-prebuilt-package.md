@@ -110,13 +110,18 @@ PACKAGE=/path/to/prime-capacitor-0.5.0-linux-x86_64-static
 cc your-program.c -I$PACKAGE/include -L$PACKAGE/lib -lprime-capacitor -lstdc++ -lm -lpthread
 ```
 
-A C++ program needs neither `-lstdc++` nor `-lm`, because the C++ compiler adds both.
+A C++ program needs neither `-lstdc++` nor `-lm`, because the C++ compiler adds both. With
+a shared archive, add `-Wl,-rpath,$PACKAGE/lib` as well, so your program can find the
+library file when it runs.
 
 ### Notes for each system
 
-- **Linux, shared archive.** Your program looks for the library file when it starts. Copy
-  `lib/libprime-capacitor.so*` next to your program and build with
-  `-Wl,-rpath,'$ORIGIN'`, or set `LD_LIBRARY_PATH` to the `lib` folder before you run.
+- **Linux and macOS, shared archive.** Your program looks for the library file when it
+  starts, and it has to be told where to look. The simplest way is to record the folder
+  when you link, with `-Wl,-rpath,/path/to/the/package/lib`. If you would rather keep the
+  library beside your program, copy `lib/libprime-capacitor.*` there and link with
+  `-Wl,-rpath,'$ORIGIN'` on Linux or `-Wl,-rpath,@loader_path` on macOS. CMake does this
+  for you when you use `find_package`.
 - **macOS.** The files are not signed, so the first run can be refused. Remove the
   quarantine mark that the download added with
   `xattr -d -r com.apple.quarantine <folder>`, or allow the program once in System
