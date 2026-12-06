@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# This file is part of Prime Capacitor
+# packaging/build-package.sh
+# Author(s): Gabriel Mongefranco
+# Created: 2026-12-06
+# Last Modified: 2026-12-06
+# Summary: Builds the library for one target, installs it into a staging
+#          folder, checks the result with a consumer smoke test, and writes a
+#          release archive with a checksum beside it.
+# Notes: See README file for documentation and full license information.
+#
+# Copyright © 2026 Gabriel Mongefranco
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+
+set -euo pipefail
+
+REPOSITORY_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+### Read The Arguments ###
+
+TARGET_NAME=""
+LINK_KIND="static"
+TOOLCHAIN_FILE=""
+BUILD_DIRECTORY=""
+OUTPUT_DIRECTORY="${REPOSITORY_DIRECTORY}/packages"
+RUN_SMOKE_TEST="yes"
+EXTRA_CMAKE_ARGUMENTS=()
+
+usage() {
+    cat <<'USAGE'
+Usage: packaging/build-package.sh --target NAME [options]
+
+Options:
+  --target NAME             Name of the target, used in the archive name, such
+                            as linux-x86_64. Required.
+  --link static|shared      Kind of library to build. The default is static.
+  --toolchain FILE          CMake toolchain file, for a cross build.
+  --cmake-argument ARG      One more argument for the configure step. Repeatable.
+  --build-directory DIR     Where to build. The default is under build/.
+  --output-directory DIR    Where to write the archive. The default is packages/.
+  --skip-smoke-test         Build and archive without running the smoke test.
+  --help                    Print this message.
+USAGE
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --target) TARGET_NAME="$2"; shift 2 ;;
+        --link) LINK_KIND="$2"; shift 2 ;;
+        --toolchain) TOOLCHAIN_FILE="$2"; shift 2 ;;
+        --cmake-argument) EXTRA_CMAKE_ARGUMENTS+=("$2"); shift 2 ;;
+        --build-directory) BUILD_DIRECTORY="$2"; shift 2 ;;
+        --output-directory) OUTPUT_DIRECTORY="$2"; shift 2 ;;
+        --skip-smoke-test) RUN_SMOKE_TEST="no"; shift ;;
+        --help) usage; exit 0 ;;
+        *) echo "Error: unknown argument $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+if [ -z "${TARGET_NAME}" ]; then
+    echo "Error: --target is required." >&2
+    usage >&2
+    exit 2
+fi
+if [ "${LINK_KIND}" != "static" ] && [ "${LINK_KIND}" != "shared" ]; then
+    echo "Error: --link takes static or shared, not ${LINK_KIND}." >&2
+    exit 2
+fi
+
+PACKAGE_SUFFIX="${TARGET_NAME}-${LINK_KIND}"
+if [ -z "${BUILD_DIRECTORY}" ]; then
+    BUILD_DIRECTORY="${REPOSITORY_DIRECTORY}/build/package-${PACKAGE_SUFFIX}"
+fi
+STAGING_DIRECTORY="${BUILD_DIRECTORY}/staging"
+SMOKE_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test"
+
+# Windows has no tar.gz convention and no shared-library search path, so the
+# archive format and the smoke-test run differ there.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) HOST_IS_WINDOWS="yes" ;;
+    *) HOST_IS_WINDOWS="no" ;;
+esac
+
+### Build And Install The Library ###
+
+if [ "${LINK_KIND}" = "shared" ]; then
+    SHARED_LIBRARIES="ON"
+else
+    SHARED_LIBRARIES="OFF"
+fi
+
+CONFIGURE_ARGUMENTS=(
+    -S "${REPOSITORY_DIRECTORY}"
+    -B "${BUILD_DIRECTORY}"
+    -DCMAKE_BUILD_TYPE=Release
+    -DBUILD_SHARED_LIBS="${SHARED_LIBRARIES}"
+    -DCMAKE_INSTALL_PREFIX="${STAGING_DIRECTORY}"
+    # A relocatable archive keeps one library folder on every system, rather
+    # than the lib64 or lib/<triple> name a distribution would choose.
+    -DCMAKE_INSTALL_LIBDIR=lib
+    -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+    -DPRIME_CAPACITOR_INSTALL_TOOLS=ON
+    # The release build ships the library and the two tools. The test and
+    # benchmark programs stay out, because the test workflow covers them.
+    -DPRIME_CAPACITOR_BUILD_TESTS=OFF
+    -DPRIME_CAPACITOR_BUILD_BENCHMARKS=OFF
+)
+if [ -n "${TOOLCHAIN_FILE}" ]; then
+    CONFIGURE_ARGUMENTS+=(-DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN_FILE}")
+fi
+if [ "${#EXTRA_CMAKE_ARGUMENTS[@]}" -gt 0 ]; then
+    CONFIGURE_ARGUMENTS+=("${EXTRA_CMAKE_ARGUMENTS[@]}")
+fi
+
+rm -rf "${BUILD_DIRECTORY}"
+echo "==> Configuring ${PACKAGE_SUFFIX}"
+cmake "${CONFIGURE_ARGUMENTS[@]}"
+
+echo "==> Building ${PACKAGE_SUFFIX}"
+cmake --build "${BUILD_DIRECTORY}" --config Release --parallel
+
+echo "==> Installing into the staging folder"
+cmake --install "${BUILD_DIRECTORY}" --config Release >/dev/null
+
+PACKAGE_VERSION="$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "${BUILD_DIRECTORY}/CMakeCache.txt")"
+if [ -z "${PACKAGE_VERSION}" ]; then
+    echo "Error: the build wrote no project version, so the archive cannot be named." >&2
+    exit 1
+fi
+PACKAGE_NAME="prime-capacitor-${PACKAGE_VERSION}-${PACKAGE_SUFFIX}"
+echo "==> Prime Capacitor ${PACKAGE_VERSION}, ${LINK_KIND} library for ${TARGET_NAME}"
+
+### Check The Package With A Consumer Smoke Test ###
+
+if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
+    echo "==> Building the smoke test against the staged package"
+    SMOKE_TEST_ARGUMENTS=(
+        -S "${REPOSITORY_DIRECTORY}/packaging/smoke-test"
+        -B "${SMOKE_TEST_DIRECTORY}"
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_PREFIX_PATH="${STAGING_DIRECTORY}"
+        -DPRIME_CAPACITOR_EXPECTED_VERSION="${PACKAGE_VERSION}"
+    )
+    if [ -n "${TOOLCHAIN_FILE}" ]; then
+        SMOKE_TEST_ARGUMENTS+=(-DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN_FILE}")
+    fi
+    if [ "${#EXTRA_CMAKE_ARGUMENTS[@]}" -gt 0 ]; then
+        SMOKE_TEST_ARGUMENTS+=("${EXTRA_CMAKE_ARGUMENTS[@]}")
+    fi
+    cmake "${SMOKE_TEST_ARGUMENTS[@]}"
+    cmake --build "${SMOKE_TEST_DIRECTORY}" --config Release --parallel
+
+    echo "==> Running the smoke test"
+    # A program on Windows finds a shared library in its own folder or on the
+    # PATH, and the staged copy is in neither until it is added here.
+    if [ "${HOST_IS_WINDOWS}" = "yes" ]; then
+        PATH="${STAGING_DIRECTORY}/bin:${PATH}"
+        export PATH
+    fi
+    # ctest --test-dir arrived in CMake 3.20, and this script also runs with
+    # the older CMake that long-term distributions ship.
+    (cd "${SMOKE_TEST_DIRECTORY}" && ctest --build-config Release --output-on-failure)
+
+    # The pkg-config file serves build systems that are not CMake. Checking it
+    # needs a compiler for this computer, so a cross build skips the check.
+    if [ -z "${TOOLCHAIN_FILE}" ] && command -v pkg-config >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
+        echo "==> Checking the pkg-config file"
+        PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" \
+            pkg-config --exists prime-capacitor
+        REPORTED_VERSION="$(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" pkg-config --modversion prime-capacitor)"
+        if [ "${REPORTED_VERSION}" != "${PACKAGE_VERSION}" ]; then
+            echo "Error: pkg-config reports version ${REPORTED_VERSION}, not ${PACKAGE_VERSION}." >&2
+            exit 1
+        fi
+        # shellcheck disable=SC2046
+        cc -std=c99 -o "${SMOKE_TEST_DIRECTORY}/smoke-test-pkg-config" \
+            "${REPOSITORY_DIRECTORY}/packaging/smoke-test/smoke-test-c-interface.c" \
+            -DPRIME_CAPACITOR_EXPECTED_VERSION="\"${PACKAGE_VERSION}\"" \
+            $(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" pkg-config --cflags --libs --static prime-capacitor)
+        LD_LIBRARY_PATH="${STAGING_DIRECTORY}/lib:${LD_LIBRARY_PATH:-}" \
+            "${SMOKE_TEST_DIRECTORY}/smoke-test-pkg-config"
+    fi
+fi
+
+### Write The Archive And Its Checksum ###
+
+echo "==> Writing the archive"
+mkdir -p "${OUTPUT_DIRECTORY}"
+ARCHIVE_ROOT="${BUILD_DIRECTORY}/archive"
+rm -rf "${ARCHIVE_ROOT}"
+mkdir -p "${ARCHIVE_ROOT}"
+cp -R "${STAGING_DIRECTORY}" "${ARCHIVE_ROOT}/${PACKAGE_NAME}"
+
+if [ "${HOST_IS_WINDOWS}" = "yes" ]; then
+    ARCHIVE_NAME="${PACKAGE_NAME}.zip"
+    ARCHIVE_FORMAT=(--format=zip)
+    TAR_FLAGS="cf"
+else
+    ARCHIVE_NAME="${PACKAGE_NAME}.tar.gz"
+    ARCHIVE_FORMAT=()
+    TAR_FLAGS="czf"
+fi
+
+# cmake -E tar makes the same archive on every platform, and keeps the
+# symbolic links that a shared library on Linux and macOS relies on.
+(cd "${ARCHIVE_ROOT}" && cmake -E tar "${TAR_FLAGS}" "${ARCHIVE_NAME}" "${ARCHIVE_FORMAT[@]}" "${PACKAGE_NAME}")
+mv "${ARCHIVE_ROOT}/${ARCHIVE_NAME}" "${OUTPUT_DIRECTORY}/${ARCHIVE_NAME}"
+(cd "${OUTPUT_DIRECTORY}" && cmake -E sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256")
+
+echo "==> Wrote ${OUTPUT_DIRECTORY}/${ARCHIVE_NAME}"
+cat "${OUTPUT_DIRECTORY}/${ARCHIVE_NAME}.sha256"

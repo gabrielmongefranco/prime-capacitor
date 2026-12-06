@@ -7,7 +7,8 @@
 #          library, and registers a short run of it as a test, and a longer
 #          run when PRIME_CAPACITOR_LONG_TESTS is ON. Also builds the key
 #          audit tool and registers three short runs of it as tests, and
-#          builds the certificate checker with three runs of it as tests.
+#          builds the certificate checker with three runs of it as tests, and
+#          installs those two tools when the build asks for them.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -121,6 +122,16 @@ if(CMAKE_TESTING_ENABLED)
         FAIL_REGULAR_EXPRESSION "${PRIME_CAPACITOR_SANITIZER_REPORT}"
         TIMEOUT 60
         LABELS "certificate")
+endif()
+
+### Install ###
+
+# The release packages ship the two tools that read a file a user supplies: the
+# certificate checker and the key audit. The verification tool and the storage
+# program measure this repository itself, so they stay out of an install.
+if(PRIME_CAPACITOR_INSTALL_TOOLS)
+    install(TARGETS prime-capacitor-check-certificate prime-capacitor-audit-keys
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 ### Smoke Test ###

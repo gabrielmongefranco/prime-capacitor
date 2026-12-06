@@ -1,0 +1,41 @@
+# This file is part of Prime Capacitor
+# PrimeCapacitorConfig.cmake.in
+# Author(s): Gabriel Mongefranco
+# Created: 2026-12-06
+# Last Modified: 2026-12-06
+# Summary: Template for the CMake package file that an installed copy of the
+#          library ships, so that another project can call find_package.
+# Notes: See README file for documentation and full license information.
+#
+# Copyright © 2026 Gabriel Mongefranco
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+
+@PACKAGE_INIT@
+
+# The static library carries the thread library in its link interface, so a
+# project that links it has to find the same library again.
+if(@PRIME_CAPACITOR_ENABLE_THREADS@)
+    include(CMakeFindDependencyMacro)
+    set(THREADS_PREFER_PTHREAD_FLAG ON)
+    find_dependency(Threads)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/PrimeCapacitorTargets.cmake")
+
+# Tells the caller whether this copy is a static or a shared library, and
+# whether its thread support is built in.
+set(PrimeCapacitor_LIBRARY_KIND "@PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND@")
+set(PrimeCapacitor_HAS_THREADS @PRIME_CAPACITOR_ENABLE_THREADS@)
+
+check_required_components(PrimeCapacitor)
