@@ -41,6 +41,8 @@ namespace prime_capacitor {
 // build. For example, the q-factorial [10^12]_3! has about 7.9 * 10^23
 // bits, but each of its exponents takes about a microsecond.
 //
+// The formulas behind these functions are derived in docs/derivations.md.
+//
 // Every function checks that p is prime with the exact 64-bit is_prime and
 // throws std::invalid_argument when it is not, including for p = 0 and p = 1.
 // Every function is safe to use from several threads at once, because none

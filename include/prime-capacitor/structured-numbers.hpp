@@ -48,7 +48,8 @@ namespace prime_capacitor {
 //
 // Every member above 1 has all of its prime factors at most twice its bit
 // length. That bound is what factor_combinatorial_number uses when it does
-// not recognize the value.
+// not recognize the value. Its proof is in docs/derivations.md, which also
+// shows why the arity is fixed at 3.
 //
 // In each family the values grow with n, and each step at least doubles the
 // value, so a family has at most one member of each bit length. Among the

@@ -89,7 +89,9 @@ A million-bit integer can be factored from its value alone when every prime fact
   small primes. On the same input, a verified guess took about 19 milliseconds.
 - **A proven bound.** For each of those three families, every prime factor of a member greater
   than 1 is at most twice its bit length. The tree of prime products with that bound therefore
-  always finishes the factorization, even when no formula is recognized.
+  always finishes the factorization, even when no formula is recognized. The proof, and the
+  reason the arity has to be fixed at 3, are on the
+  [derivations](derivations.md#bound-on-the-prime-factors-of-the-combinatorial-families) page.
 - **The limit of the method.** The experiments give no evidence of fast factoring for numbers
   with large prime factors. The method finds small factors only.
 
@@ -105,11 +107,11 @@ whether that could prove such a number prime. This project ran these checks itse
   direct computation found 0 mismatches for every prime below 2,000. For any c, p divides
   b^n + c exactly when b^n and -c leave the same remainder modulo p, and arithmetic modulo p
   finds b^n with one squaring for each bit of n.
-- **The exact exponent.** The lifting-the-exponent lemma gives the exponent of p in b^n - 1
-  without building the number. For an odd prime p that does not divide b, with d the order of b
-  modulo p and d dividing n, the exponent of p in b^n - 1 is the exponent of p in b^d - 1 plus
-  the exponent of p in n. The prime 2 has its own form of the lemma. A check against direct
-  computation also found 0 mismatches.
+- **The exact exponent.** The [lifting-the-exponent lemma](derivations.md#prime-exponents-of-q-factorials-and-q-binomials)
+  gives the exponent of p in b^n - 1 without building the number. For an odd prime p that does
+  not divide b, with d the order of b modulo p and d dividing n, the exponent of p in b^n - 1
+  is the exponent of p in b^d - 1 plus the exponent of p in n. The prime 2 has its own form of
+  the lemma. A check against direct computation also found 0 mismatches.
 - **Where the factors of Mersenne numbers lie.** For an odd prime p, every prime factor of
   2^p - 1 has the form 2kp + 1 and leaves a remainder of 1 or 7 when divided by 8. A search can
   try only those numbers. An experiment found 193,707,721 = 2 * 1,445,580 * 67 + 1, a factor of
@@ -252,6 +254,7 @@ generated correctly. The library builds the exact operations that this research 
 ### Additional resources
 
 - [Factoring, modular tools, and proofs](factoring-and-proofs.md)
+- [Derivations behind the structured-number results](derivations.md)
 - [Roadmap](roadmap.md)
 - [Architecture of the C++ library](architecture.md)
 - [Usage of the C++ library](usage.md)

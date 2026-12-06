@@ -964,7 +964,8 @@ processor, in a Release build with GCC 13.3, from the comments in the header.
 
 #### Numbers of the form 4y^4 + 1
 
-Sophie Germain's identity splits 4y^4 + 1 into (2y^2 - 2y + 1)(2y^2 + 2y + 1).
+Sophie Germain's identity splits 4y^4 + 1 into (2y^2 - 2y + 1)(2y^2 + 2y + 1), as
+the [derivations](derivations.md#the-two-parts-of-4y4--1) page shows.
 `split_sophie_germain(value)` returns y and the two parts when the value has this
 form with y of at least 2. It returns no value for every other number, including
 5, which is 4 * 1^4 + 1 but whose smaller part would be 1. The example above
@@ -1110,7 +1111,8 @@ int main() {
   An argument outside these rules throws `std::invalid_argument`. The exponent
   functions and the search throw `std::length_error` only in the extreme case
   of an exponent above about 2^20 / log2(p).
-- The exponents come from the lifting-the-exponent lemma. The search tries only
+- The exponents come from the lifting-the-exponent lemma, which the
+  [derivations](derivations.md) page works out. The search tries only
   the numbers that a prime factor can be, from the order of b modulo the prime.
   For b = 2 and an odd n it also skips the numbers outside the two classes
   modulo 8 that a prime factor must lie in.

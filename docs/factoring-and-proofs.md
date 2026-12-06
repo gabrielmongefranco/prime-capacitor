@@ -199,7 +199,8 @@ These methods keep the cost of the large-number operations in line as the inputs
 - **Prime exponents.** The exponents in q-factorials and q-binomials use the order of q modulo
   p, which comes from the 64-bit `factor` of p - 1, and the lifting-the-exponent lemma.
   `binomial_exponent` also counts the carries of Kummer's theorem and checks that both answers
-  agree.
+  agree. The [derivations](derivations.md#prime-exponents-of-q-factorials-and-q-binomials) page
+  works the formula out in full.
 - **Numbers of the form b^n + c.** An odd modulus uses Montgomery arithmetic. An even modulus
   is split into a power of two and an odd part, and the two remainders are joined with the
   Chinese remainder theorem.
@@ -320,6 +321,7 @@ found, read the [research page](research-factoring.md).
 - [Architecture of the C++ library](architecture.md)
 - [Design of the exact library](exact-library.md)
 - [Research on factoring](research-factoring.md)
+- [Derivations behind the structured-number results](derivations.md)
 - [Benchmarks](benchmarks.md)
 - [Verification and benchmarks](verification.md)
 - [Primality certificate format](certificate-format.md)

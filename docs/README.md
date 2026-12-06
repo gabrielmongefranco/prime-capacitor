@@ -50,6 +50,9 @@ The guides below cover the library, the project plan, and the repository documen
   what worked, why none of it makes factoring large numbers faster, what can be
   learned about the factors of b^n + c without expanding it, the parameters of the
   ROCA fingerprint, and what the design of the proofs found in other libraries.
+- [Derivations behind the structured-number results](derivations.md): full proofs of the
+  bound on the prime factors of the combinatorial families, the closed formulas for the
+  q-factorial and q-binomial exponents, and the identity that splits 4y^4 + 1.
 - [Datasets](datasets.md): prime numbers, test results, the test vectors, the proof
   test vectors, and the committed certificates.
 - [Documentation template](doc-template.md): starting structure for a knowledge base page.
