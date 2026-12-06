@@ -106,8 +106,13 @@ PACKAGE_SUFFIX="${TARGET_NAME}-${LINK_KIND}"
 if [ -z "${BUILD_DIRECTORY}" ]; then
     BUILD_DIRECTORY="${REPOSITORY_DIRECTORY}/build/package-${PACKAGE_SUFFIX}"
 fi
+# The consumer projects are configured from their own source folders, so a
+# relative build path would point somewhere else by the time they read it.
+mkdir -p "${BUILD_DIRECTORY}"
+BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd)"
 STAGING_DIRECTORY="${BUILD_DIRECTORY}/staging"
 SMOKE_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test"
+C_ONLY_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test-c-only"
 
 # Windows has no tar.gz convention and no shared-library search path, so the
 # archive format and the smoke-test run differ there.
@@ -219,6 +224,30 @@ if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
     # ctest --test-dir arrived in CMake 3.20, and this script also runs with
     # the older CMake that long-term distributions ship.
     (cd "${SMOKE_TEST_DIRECTORY}" && ctest --build-config Release --output-on-failure)
+
+    # The project above builds C++ of its own, which is what lets CMake pick
+    # the C++ runtime for it. This second project is written only in C, the way
+    # a C program that calls the C interface would be, so it proves the package
+    # names that runtime by itself.
+    echo "==> Building the smoke test for a project written only in C"
+    C_ONLY_ARGUMENTS=(
+        -S "${REPOSITORY_DIRECTORY}/packaging/smoke-test-c-only"
+        -B "${C_ONLY_TEST_DIRECTORY}"
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_PREFIX_PATH="${STAGING_DIRECTORY}"
+        -DPRIME_CAPACITOR_EXPECTED_VERSION="${PACKAGE_VERSION}"
+    )
+    if [ -n "${TOOLCHAIN_FILE}" ]; then
+        C_ONLY_ARGUMENTS+=(-DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN_FILE}")
+    fi
+    if [ "${#EXTRA_CMAKE_ARGUMENTS[@]}" -gt 0 ]; then
+        C_ONLY_ARGUMENTS+=("${EXTRA_CMAKE_ARGUMENTS[@]}")
+    fi
+    cmake "${C_ONLY_ARGUMENTS[@]}"
+    cmake --build "${C_ONLY_TEST_DIRECTORY}" --config Release --parallel
+
+    echo "==> Running the smoke test for a project written only in C"
+    (cd "${C_ONLY_TEST_DIRECTORY}" && ctest --build-config Release --output-on-failure)
 
     # The pkg-config file serves build systems that are not CMake. Checking it
     # needs a compiler for this computer, so a cross build skips the check, and

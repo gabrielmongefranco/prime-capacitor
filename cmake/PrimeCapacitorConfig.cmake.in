@@ -33,6 +33,23 @@ endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/PrimeCapacitorTargets.cmake")
 
+# A shared library records the C++ runtime inside itself, but a static one
+# cannot, so whoever links it has to name that runtime. CMake does that by
+# itself only for a project that has enabled C++. A project written only in C
+# gets the names from here instead, which is what lets a C program link the
+# static library.
+if("@PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND@" STREQUAL "static")
+    get_property(prime_capacitor_enabled_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+    if(NOT "CXX" IN_LIST prime_capacitor_enabled_languages)
+        foreach(prime_capacitor_runtime_library IN ITEMS @PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES@)
+            set_property(TARGET PrimeCapacitor::prime-capacitor APPEND PROPERTY
+                INTERFACE_LINK_LIBRARIES "${prime_capacitor_runtime_library}")
+        endforeach()
+        unset(prime_capacitor_runtime_library)
+    endif()
+    unset(prime_capacitor_enabled_languages)
+endif()
+
 # Tells the caller whether this copy is a static or a shared library, and
 # whether its thread support is built in.
 set(PrimeCapacitor_LIBRARY_KIND "@PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND@")

@@ -59,4 +59,9 @@ echo
 echo "Prime Capacitor compiled for ${PROCESSOR} with the ${FLOATING_POINT_UNIT} floating-point unit."
 echo "Sizes are in bytes. Program memory is text plus data; static memory is data plus bss."
 echo
+echo "This totals every object file in the library archive, so it is an upper bound."
+echo "A real program links only the parts it calls, and would come out smaller. It is"
+echo "also a measure of the library alone: a board program adds its own startup code,"
+echo "its linker script and the rest of its firmware on top."
+echo
 arm-none-eabi-size -t "${LIBRARY_FILE}" | sed -n '1p;$p'

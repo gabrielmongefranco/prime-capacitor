@@ -214,7 +214,9 @@ one of the ten results the same way:
    that the library reports the version of the package it came from, and that
    its answers are right for small numbers, for a number of 128 bits, and for
    a factorization.
-5. On Linux and macOS, when the build is not a cross build, compile the C
+5. Configure and run a second consumer project written only in C, which has
+   no C++ of its own to supply the runtime the static library needs.
+6. On Linux and macOS, when the build is not a cross build, compile the C
    program a second time with the flags that pkg-config reports, and run it
    again. The step is skipped for the ARM targets and on Windows.
 

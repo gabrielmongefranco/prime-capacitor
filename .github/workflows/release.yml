@@ -32,15 +32,18 @@ on:
   push:
     tags:
       - "v*"
-  # A pull request that touches the build, the headers or the packaging files
-  # rebuilds every package, so that a change is caught before a release.
+  # A pull request that touches anything a package contains rebuilds every
+  # package, so that a change is caught before a release. That includes the
+  # library and tool sources, because they become the files inside the archive.
   pull_request:
     paths:
       - "CMakeLists.txt"
       - "cmake/**"
       - "include/**"
+      - "src/**"
+      - "tools/**"
       - "packaging/**"
-      - "tools/CMakeLists.txt"
+      - "data/certificates/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 

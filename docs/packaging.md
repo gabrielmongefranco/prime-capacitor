@@ -93,11 +93,14 @@ It runs these steps, and stops at the first failure:
    through `find_package`, exactly as another project would.
 5. Build a C++ program and a C program against it, and run both. The C program is there
    because a C caller must be able to link a C++ library without naming the C++ runtime.
-6. On Linux and macOS, when the build is not a cross build, compile the C program again
+6. Configure and run a second consumer project that is written only in C. A project with
+   no C++ of its own cannot pick the C++ runtime the static library needs, so this proves
+   the package names that runtime itself.
+7. On Linux and macOS, when the build is not a cross build, compile the C program again
    with the flags pkg-config reports, and run it again. The step is skipped for the two
    ARM targets, whose programs cannot run on the build machine, and on Windows, where
    the runner's `pkg-config` is a different program of the same name.
-7. Write the archive and its SHA-256 checksum.
+8. Write the archive and its SHA-256 checksum.
 
 The workflow adds two checks around the script. On Linux it prints the oldest C library
 each file in the package can run against, and on macOS it confirms with `lipo` that the
@@ -155,29 +158,34 @@ compiler and measuring the result. Run the same measurement yourself:
 packaging/measure-embedded-size.sh cortex-m7 fpv5-d16
 ```
 
-The numbers below were measured on 2026-12-06 with the bare-metal GNU ARM compiler, in a
-build optimized for size, with threads turned off. Program memory is what the code and its
-tables occupy in flash. Static memory is what it reserves in RAM before it runs.
+Read the numbers below as an upper bound on the library, not as the size of a finished
+program. They are the total of every object file in the library archive, measured on
+2026-12-06 with the bare-metal GNU ARM compiler, in a build optimized for size and with
+threads turned off. Nothing was linked, so nothing was dropped.
 
-| Processor | Program memory | Static memory |
+| Processor | Code and constants, all object files | Reserved memory, all object files |
 |---|---|---|
 | Cortex-M7, the processor in the largest boards | 1,027,808 bytes, about 1.0 MB | 78,491 bytes, about 77 KB |
 | Cortex-M4, the processor in the mid-sized boards | 1,028,330 bytes, about 1.0 MB | 78,491 bytes, about 77 KB |
 
-Two things that measurement leaves out pull in opposite directions. A linker drops the
-parts of the library a given program never calls, so a real program would need less. The
-C++ standard library, the startup code and the heap for large numbers are not counted, so
-a real program would also need more. Most of the program memory is one table: the class
-polynomials that the elliptic curve proof needs take about two thirds of it.
+A real program would differ in both directions. A linker keeps only the parts a program
+actually calls, so a program that uses a corner of the library would be smaller, and how
+much smaller depends entirely on which corner. Against that, the figures count the library
+alone: the C++ standard library, the board's startup code, its linker script, the rest of
+the firmware and the heap that large numbers need are all on top. Most of the total is one
+table, the class polynomials the elliptic curve proof uses, which take about two thirds of
+it; a program that never proves a large prime would leave that table behind.
 
-Compare those numbers with your board. The 8-bit boards, such as the Uno R3 and the
-original Nano, are out of reach twice over: their compiler ships no C++ standard library,
-and they have kilobytes of memory rather than megabytes. Among the 32-bit boards, only the
-largest have enough program memory, and they would still need their core rebuilt with
-exceptions turned on. Prime Capacitor therefore does not claim Arduino support, and no
-Arduino package is published. If you want to try it on a board with megabytes of flash and
-external memory, the toolchain file in `packaging/toolchains/bare-metal-arm.cmake` is the
-starting point.
+So treat the table as a ceiling and the two needs above as the real answer. Even at the
+ceiling the comparison is stark. The 8-bit boards, such as the Uno R3 and the original
+Nano, are out of reach twice over: their compiler ships no C++ standard library, and they
+have kilobytes of memory rather than megabytes. Among the 32-bit boards, only the largest
+have program memory in this range at all, and every one of them would still need its core
+rebuilt with exceptions turned on, which is the blocking need and not a size question.
+Prime Capacitor therefore does not claim Arduino support, and no Arduino package is
+published. If you want to try it on a board with megabytes of flash and external memory,
+the toolchain file in `packaging/toolchains/bare-metal-arm.cmake` is the starting point,
+and a linked firmware image for your own board is the only way to learn its real size.
 
 ### Conclusion
 

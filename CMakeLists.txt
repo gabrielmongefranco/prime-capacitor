@@ -220,6 +220,19 @@ else()
     set(PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND static)
 endif()
 
+# The library is written in C++, so a program that links the static copy needs
+# the C++ runtime as well. A project that builds C++ of its own gets it from
+# CMake, but a project written only in C does not, so the package file names it
+# for that case. The Microsoft compiler records the runtime inside the object
+# files, so it needs no name here.
+if(MSVC)
+    set(PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES "")
+elseif(APPLE)
+    set(PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES "c++;m")
+else()
+    set(PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES "stdc++;m")
+endif()
+
 configure_package_config_file(cmake/PrimeCapacitorConfig.cmake.in
     "${CMAKE_CURRENT_BINARY_DIR}/PrimeCapacitorConfig.cmake"
     INSTALL_DESTINATION ${PRIME_CAPACITOR_CMAKE_DIRECTORY})
