@@ -96,10 +96,12 @@ It runs these steps, and stops at the first failure:
 6. Configure and run a second consumer project that is written only in C. A project with
    no C++ of its own cannot pick the C++ runtime the static library needs, so this proves
    the package names that runtime itself.
-7. On Linux and macOS, when the build is not a cross build, compile the C program again
-   with the flags pkg-config reports, and run it again. The step is skipped for the two
-   ARM targets, whose programs cannot run on the build machine, and on Windows, where
-   the runner's `pkg-config` is a different program of the same name.
+7. Compile the C program again with the flags pkg-config reports, and run it again. This
+   step runs only where all four of its conditions hold: the build is not a cross build,
+   the system is not Windows, and both `pkg-config` and a `cc` compiler are on the path.
+   So it is skipped for the two ARM targets, whose programs cannot run on the build
+   machine, on Windows, where the runner's `pkg-config` is a different program of the
+   same name, and on any machine missing one of the two commands.
 8. Write the archive and its SHA-256 checksum.
 
 The workflow adds two checks around the script. On Linux it prints the oldest C library
@@ -122,8 +124,10 @@ disagree, then builds and checks every package, and finally attaches the ten arc
 their checksum files to the release. `CMakeLists.txt` is the one place that states the
 version number, and `pc_version_string()` reports the same value from inside the library.
 
-A pull request that touches the build file, the headers or the packaging folder builds
-every package too, and leaves them as workflow artifacts. Nothing is published from a
+A pull request builds every package too, and leaves them as workflow artifacts, whenever
+it touches a file that ends up inside an archive or inside the checks that guard one: the
+build file, `cmake/`, `include/`, `src/`, `tools/`, `packaging/`, the example certificate,
+the three license and notice files, or the workflow itself. Nothing is published from a
 pull request.
 
 ### Systems without a package

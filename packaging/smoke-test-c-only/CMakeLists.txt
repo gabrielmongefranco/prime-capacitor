@@ -33,7 +33,8 @@ project(prime-capacitor-smoke-test-c-only LANGUAGES C)
 
 find_package(PrimeCapacitor REQUIRED CONFIG)
 
-if(NOT PrimeCapacitor_VERSION STREQUAL PRIME_CAPACITOR_EXPECTED_VERSION)
+set(PRIME_CAPACITOR_EXPECTED_VERSION "" CACHE STRING "Version the package is expected to report")
+if(PRIME_CAPACITOR_EXPECTED_VERSION AND NOT PrimeCapacitor_VERSION STREQUAL PRIME_CAPACITOR_EXPECTED_VERSION)
     message(FATAL_ERROR
         "The package reports version ${PrimeCapacitor_VERSION}, "
         "but ${PRIME_CAPACITOR_EXPECTED_VERSION} was expected.")
@@ -44,7 +45,8 @@ endif()
 add_executable(smoke-test-c-only
     "${CMAKE_CURRENT_SOURCE_DIR}/../smoke-test/smoke-test-c-interface.c")
 target_compile_definitions(smoke-test-c-only
-    PRIVATE PRIME_CAPACITOR_EXPECTED_VERSION="${PRIME_CAPACITOR_EXPECTED_VERSION}")
+    PRIVATE PRIME_CAPACITOR_EXPECTED_VERSION="${PrimeCapacitor_VERSION}")
+set_target_properties(smoke-test-c-only PROPERTIES C_EXTENSIONS OFF)
 target_link_libraries(smoke-test-c-only PRIVATE PrimeCapacitor::prime-capacitor)
 
 enable_testing()

@@ -200,8 +200,9 @@ tier of `test-ifma-arithmetic` caught all of them: 13 with a failing check and
 #### Checks on the release packages
 
 A second workflow builds the packages that a release publishes. It runs when a
-pull request changes the build file, the headers or the packaging folder, when
-a version tag is pushed, and when it is started by hand. It builds the library
+pull request changes a file that ends up inside an archive or inside the checks
+that guard one, when a version tag is pushed, and when it is started by hand.
+The [packaging page](packaging.md) lists those files. It builds the library
 for five targets, each as a static and as a shared library, and checks every
 one of the ten results the same way:
 
@@ -216,9 +217,10 @@ one of the ten results the same way:
    a factorization.
 5. Configure and run a second consumer project written only in C, which has
    no C++ of its own to supply the runtime the static library needs.
-6. On Linux and macOS, when the build is not a cross build, compile the C
-   program a second time with the flags that pkg-config reports, and run it
-   again. The step is skipped for the ARM targets and on Windows.
+6. Compile the C program a second time with the flags that pkg-config reports,
+   and run it again. This step needs a build that is not a cross build, a
+   system that is not Windows, and both `pkg-config` and a `cc` compiler on the
+   path, so it is skipped for the ARM targets and on Windows.
 
 Nothing is uploaded unless those checks pass. The two ARM targets are
 cross-compiled and run their smoke test under the QEMU emulator. The macOS

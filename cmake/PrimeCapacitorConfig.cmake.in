@@ -39,14 +39,28 @@ include("${CMAKE_CURRENT_LIST_DIR}/PrimeCapacitorTargets.cmake")
 # gets the names from here instead, which is what lets a C program link the
 # static library.
 if("@PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND@" STREQUAL "static")
+    # list(FIND) rather than IN_LIST, because IN_LIST needs a policy that a
+    # caller with an older cmake_minimum_required does not have.
     get_property(prime_capacitor_enabled_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
-    if(NOT "CXX" IN_LIST prime_capacitor_enabled_languages)
+    list(FIND prime_capacitor_enabled_languages "CXX" prime_capacitor_cxx_position)
+    if(prime_capacitor_cxx_position EQUAL -1)
+        # find_package reads this file again on every call, so a name is added
+        # only when the target does not already carry it.
+        get_property(prime_capacitor_link_interface
+            TARGET PrimeCapacitor::prime-capacitor PROPERTY INTERFACE_LINK_LIBRARIES)
         foreach(prime_capacitor_runtime_library IN ITEMS @PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES@)
-            set_property(TARGET PrimeCapacitor::prime-capacitor APPEND PROPERTY
-                INTERFACE_LINK_LIBRARIES "${prime_capacitor_runtime_library}")
+            list(FIND prime_capacitor_link_interface
+                "${prime_capacitor_runtime_library}" prime_capacitor_library_position)
+            if(prime_capacitor_library_position EQUAL -1)
+                set_property(TARGET PrimeCapacitor::prime-capacitor APPEND PROPERTY
+                    INTERFACE_LINK_LIBRARIES "${prime_capacitor_runtime_library}")
+            endif()
         endforeach()
+        unset(prime_capacitor_library_position)
         unset(prime_capacitor_runtime_library)
+        unset(prime_capacitor_link_interface)
     endif()
+    unset(prime_capacitor_cxx_position)
     unset(prime_capacitor_enabled_languages)
 endif()
 

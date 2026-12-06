@@ -44,6 +44,9 @@ on:
       - "tools/**"
       - "packaging/**"
       - "data/certificates/**"
+      - "LICENSE"
+      - "NOTICE"
+      - "README.md"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 

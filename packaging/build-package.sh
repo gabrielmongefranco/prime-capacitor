@@ -59,7 +59,7 @@ USAGE
 
 while [ "$#" -gt 0 ]; do
     # An option whose value is missing would otherwise reach the checks below
-    # as an empty string, or stop the script with an unhelpful message.
+    # as an empty string, or take the next option as its value.
     case "$1" in
         --target|--link|--toolchain|--emulator|--cmake-argument|--build-directory|--output-directory)
             if [ "$#" -lt 2 ]; then
@@ -67,6 +67,20 @@ while [ "$#" -gt 0 ]; do
                 usage >&2
                 exit 2
             fi
+            ;;
+    esac
+    # A value of its own that begins with two dashes is almost certainly the
+    # next option. --cmake-argument is left out, because a CMake option can
+    # legitimately look like that.
+    case "$1" in
+        --target|--link|--toolchain|--emulator|--build-directory|--output-directory)
+            case "$2" in
+                --*)
+                    echo "Error: $1 needs a value, and $2 looks like another option." >&2
+                    usage >&2
+                    exit 2
+                    ;;
+            esac
             ;;
     esac
     case "$1" in
@@ -262,14 +276,28 @@ if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
             echo "Error: pkg-config reports version ${REPORTED_VERSION}, not ${PACKAGE_VERSION}." >&2
             exit 1
         fi
-        # pkg-config escapes a space inside a path, which plain word
-        # splitting would lose, so eval reads the flags into a list instead.
-        eval "PKG_CONFIG_FLAGS=( $(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" \
-            pkg-config --cflags --libs --static prime-capacitor) )"
-        if [ "${#PKG_CONFIG_FLAGS[@]}" -eq 0 ]; then
-            echo "Error: pkg-config reported no flags for prime-capacitor." >&2
-            exit 1
-        fi
+        PKG_CONFIG_OUTPUT="$(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" \
+            pkg-config --cflags --libs --static prime-capacitor)"
+        # The flags are read back as shell words below, which is the only way
+        # to keep a space inside a path. Anything a shell would act on instead
+        # of passing through is refused rather than evaluated.
+        case "${PKG_CONFIG_OUTPUT}" in
+            *'$'*|*'`'*|*';'*|*'&'*|*'|'*|*'<'*|*'>'*|*'('*|*')'*|*'*'*|*'?'*|*'['*)
+                echo "Error: pkg-config reported flags holding characters a shell would act on." >&2
+                echo "Build the package somewhere whose path has none of them." >&2
+                exit 1
+                ;;
+        esac
+        eval "PKG_CONFIG_FLAGS=( ${PKG_CONFIG_OUTPUT} )"
+        # pkg-config drops an entry it cannot parse instead of failing, so the
+        # library itself has to be there before the flags are trusted.
+        case " ${PKG_CONFIG_FLAGS[*]} " in
+            *" -lprime-capacitor "*) ;;
+            *)
+                echo "Error: pkg-config did not report the library itself for prime-capacitor." >&2
+                exit 1
+                ;;
+        esac
         # The -rpath option records where the shared library sits, which is
         # what the install guide tells a reader to do and what a static build
         # simply ignores.
