@@ -189,10 +189,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The compiler package alone has no C++ standard library for the
+      # microcontroller, and the library needs one, so the newlib packages
+      # come with it.
       - name: Install the microcontroller compiler
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends gcc-arm-none-eabi
+          sudo apt-get install --yes --no-install-recommends \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
       - name: Measure the Cortex-M7 build, the processor of the largest boards
         run: bash packaging/measure-embedded-size.sh cortex-m7 fpv5-d16
       - name: Measure the Cortex-M4 build, the processor of the mid-sized boards

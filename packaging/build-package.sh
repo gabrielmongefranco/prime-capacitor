@@ -109,7 +109,9 @@ CONFIGURE_ARGUMENTS=(
     # A relocatable archive keeps one library folder on every system, rather
     # than the lib64 or lib/<triple> name a distribution would choose.
     -DCMAKE_INSTALL_LIBDIR=lib
-    -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
+    # Warnings stay warnings here. A release build has to finish on every
+    # compiler a target needs, including ones whose own headers warn, and the
+    # test workflow is where warnings are treated as errors.
     -DPRIME_CAPACITOR_INSTALL_TOOLS=ON
     # The release build ships the library and the two tools. The test and
     # benchmark programs stay out, because the test workflow covers them.
