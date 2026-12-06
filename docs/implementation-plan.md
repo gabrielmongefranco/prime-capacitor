@@ -635,6 +635,12 @@ reason given:
   gives a correct proof, and the tests expect the checker to accept it.
 - The version stays 0.4.0.
 
+On 2026-12-06 the owner reviewed these defaults after pull request 19 merged and
+kept two that change behavior: standard mode goes on using APR-CL from 768 to
+4,096 bits, and the class polynomial table stays at class number 16, so strict
+mode throws `ProofNotFoundError` for most primes from 4,097 to 16,384 bits that
+have no special form.
+
 #### Done when
 
 - [x] APR-CL and ECPP agree with the bounded-base test on random primes and
@@ -728,39 +734,36 @@ during phase 3.
    shows how to extract a modulus with `openssl`, and the tool has no parser
    for PEM or DER files. This was the recommendation.
 
-### Open decisions
+### Decisions from phase 3b
 
-These questions came up while building phase 3b. Each item gives a
-recommendation. The project owner makes the final choice.
+These questions came up while building phase 3b. The project owner decided each
+one on 2026-12-06, in every case the recommendation given during phase 3b.
 
-5. **Brent-Suyama extension.** It is not built, for the reasons under
-   [changes from the plan](#changes-from-the-plan-2). Recommendation: close
-   the item as decided against, not as unfinished work.
-6. **Transform for polynomial products.** Recommendation: accept the
-   measurement above as the need that decision 3 asks for, with the transform
-   kept inside the polynomial module. The other choice is to use the
-   Karatsuba product of the packed coefficients there too. The rows for 30 to
-   40 digits would still be several times faster than before, but the second
-   stage of the rows for 45 to 65 digits would take 3 to 15 times as long as
-   their first stage.
-7. **Larger B2 for the public functions.** The three public methods could
-   accept B2 up to 2^50 when the polynomial second stage has a plan. That
-   change would stay source compatible, but it relaxes a documented rule.
-   Recommendation: keep the current limit in phase 3b, and relax it in a
-   later change of its own if a caller needs it.
-8. **Memory of the second stage.** Recommendation: keep the fixed limit of 256
-   MiB, which every measured peak stayed below. The worst case measured was
-   about 228 MiB, for one curve on a number of 512 bits. A limit that the caller
-   sets would need a new public option.
-9. **Half-gcd.** Recommendation: leave it for later. Lehmer's method met the
-   targets at the capacity, and a half-gcd would only make the largest sizes
-   faster.
-10. **A shorter perfect-power check inside `factor`.** Every part that `factor`
-    checks has no prime factor below the trial-division bound T, 2^20 by
-    default, so it can only be a k-th power for k up to log_T of the part
-    (Bernstein, section 22). A check that takes T into account would try
-    about 20 times fewer exponents. Recommendation: build it later. The full
-    check already takes about 0.2 seconds at the capacity.
+5. **Brent-Suyama extension.** Decided against, not left as unfinished work, for
+   the reasons under [changes from the plan](#changes-from-the-plan-2). It needs
+   5 to 12 percent fewer curves but adds about 20 percent to the second stage
+   and needs Weierstrass arithmetic, so the net gain is close to zero.
+6. **Transform for polynomial products.** Decided. The number-theoretic
+   transform stays inside the polynomial module, and the measurement is taken as
+   the need that decision 3 asks for. The other choice, a Karatsuba product of
+   the packed coefficients, would leave the second stage of the 45 to 65 digit
+   rows 3 to 15 times as slow as their first stage.
+7. **Larger B2 for the public functions.** Decided. The current limit stays. The
+   three public methods could accept B2 up to 2^50 when the polynomial second
+   stage has a plan, which would stay source compatible but relax a documented
+   rule; that change waits for a later change of its own, if a caller needs it.
+8. **Memory of the second stage.** Decided. The fixed limit of 256 MiB stays.
+   Every measured peak stayed below it; the worst case measured was about 228
+   MiB, for one curve on a number of 512 bits. A limit that the caller sets
+   would need a new public option.
+9. **Half-gcd.** Decided. It is left for later. Lehmer's method met the targets
+   at the capacity, and a half-gcd would only make the largest sizes faster.
+10. **A shorter perfect-power check inside `factor`.** Decided. It is left for
+    later. Every part that `factor` checks has no prime factor below the
+    trial-division bound T, 2^20 by default, so it can only be a k-th power for k
+    up to log_T of the part (Bernstein, section 22). A check that takes T into
+    account would try about 20 times fewer exponents, but the full check already
+    takes about 0.2 seconds at the capacity.
 
 ### Status
 
