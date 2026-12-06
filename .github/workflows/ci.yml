@@ -2,12 +2,14 @@
 # ci.yml
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-01
+# Last Modified: 2026-12-02
 # Summary: Builds and tests the library on every pull request and on every push
 #          to main: four compilers, sanitizers, ThreadSanitizer, the portable
 #          multiplication, the Montgomery code without the ADX and IFMA
-#          kernels, a build without threads, a 32-bit build, the fuzz target,
-#          and the test vector file. These jobs run the quick tier of the
+#          kernels, a build without threads, a 32-bit build, the two fuzz
+#          targets, and the files that offline scripts generate: the test
+#          vectors, the proof test vectors, the test certificates and the
+#          table of class polynomials. These jobs run the quick tier of the
 #          tests. Once a week, and when started by hand, the long tier runs
 #          in an optimized build and in a build with sanitizers.
 # Notes: See README file for documentation and full license information.
@@ -292,13 +294,30 @@ jobs:
           -DPRIME_CAPACITOR_BUILD_FUZZERS=ON
           -DPRIME_CAPACITOR_SANITIZERS=address,undefined
       - name: Build the fuzz programs
-        run: cmake --build build --parallel --target prime-capacitor-fuzz prime-capacitor-fuzz-standalone
+        run: >
+          cmake --build build --parallel --target
+          prime-capacitor-fuzz prime-capacitor-fuzz-standalone
+          prime-capacitor-fuzz-certificate prime-capacitor-fuzz-certificate-standalone
       - name: Run the fuzz target for 60 seconds
         run: build/bin/prime-capacitor-fuzz -max_total_time=60 -print_final_stats=1
       - name: Run the standalone fuzz program
         run: build/bin/prime-capacitor-fuzz-standalone
+      # The certificate checker reads untrusted text, so its fuzz target feeds
+      # it inputs that the fuzzer chooses. Inputs above 4,096 bytes are
+      # ignored, which keeps each run well under a second.
+      - name: Run the certificate fuzz target for 60 seconds
+        run: build/bin/prime-capacitor-fuzz-certificate -max_total_time=60 -print_final_stats=1
+      - name: Run the standalone certificate fuzz program
+        run: build/bin/prime-capacitor-fuzz-certificate-standalone
 
-  ### Check The Test Vector File ###
+  ### Check The Files That Offline Scripts Generate ###
+  # Each script uses only the Python standard library, builds its file again
+  # in memory, and compares it byte for byte with the committed one; the C++
+  # tests check the content of each file as well. On one core of a 4-core
+  # cloud computer the proof test vectors took 2.1 minutes, the class
+  # polynomials 34 seconds and the test certificates under a second, after
+  # about 1 and 5 minutes for the two older files, so the job needs about 9
+  # minutes of its 30.
   test-vectors:
     name: Test vector files are up to date
     if: github.event_name != 'schedule'
@@ -313,16 +332,25 @@ jobs:
         run: python3 tools/generate-test-vectors.py --check data/test-vectors.csv
       - name: Compare the large-number file with freshly generated test vectors
         run: python3 tools/generate-big-test-vectors.py --check data/test-vectors-big.csv
+      - name: Compare the proof test vectors with freshly generated ones
+        run: python3 tools/generate-big-test-vectors.py --proof-vectors --check data/test-vectors-proofs.csv
+      - name: Compare the test certificates with freshly generated ones
+        run: python3 tools/generate-test-certificates.py --check data/certificates
+      - name: Compare the table of class polynomials with a freshly generated one
+        run: python3 tools/generate-class-polynomials.py --check src/class-polynomials.cpp
 
   ### Run The Long Tier Of The Tests ###
   long-tests:
     name: Long tier of the tests (${{ matrix.name }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # The tests of the long tier took about 10 minutes of test time in an
-    # optimized build on a computer with four processors. The quick tier took
-    # about 5 times longer with sanitizers than without, so the sanitizer job
-    # can take about an hour of test time.
+    # The tests of the long tier took about 13.5 minutes of test time in an
+    # optimized build on a computer with four processors, and about 63 minutes
+    # with the address and undefined-behavior sanitizers, one test at a time.
+    # The slowest with sanitizers were test-factor-finding at 19 minutes,
+    # test-key-audit at 8, and test-ecpp, test-primality-certificate,
+    # test-primality-proof, test-large-numbers and test-apr-cl at about 4.5 to
+    # 5 each. The build adds a few minutes, which leaves room in the limit.
     timeout-minutes: 120
     strategy:
       fail-fast: false

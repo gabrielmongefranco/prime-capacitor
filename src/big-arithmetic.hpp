@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-arithmetic.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: Arithmetic on numbers stored as arrays of 64-bit words, lowest word
          first: carries, comparison, small remainders, full squares, and
          Montgomery multiplication modulo a large odd number. On x86-64
@@ -386,8 +386,10 @@ inline void square_words(const Word* a, std::size_t count, Word* product, bool u
 /// test uses its own copy.
 class BigMontgomery {
 public:
-    /// Prepares the constants for n, given as k words with a nonzero top word.
-    /// n must be odd and at least 3.
+    /// Prepares the constants for n, given as k words. n must be odd and at
+    /// least 3. The top word is normally nonzero. It may be zero, which makes
+    /// R = 2^(64k) at least 2^64 times n; reduce_wide needs that room to
+    /// reduce a sum of many products at once.
     ///
     /// R mod n is found by doubling 1 a total of 64 * k times, which takes time
     /// that grows with k^2. That is small next to a primality test, which does
@@ -603,6 +605,19 @@ public:
         if (reduce_once) {
             subtract_words(result, modulus_.data(), k);
         }
+    }
+
+    /// result = value / R mod n, for a value of 2k words that is below n * R,
+    /// such as a sum of products of values below n. When the top word of n is
+    /// zero, any sum of fewer than 2^64 such products is below n * R. result
+    /// has k words and may be the same array as value.
+    void reduce_wide(const Word* value, Word* result) const noexcept {
+        const std::size_t k = size();
+        Word* product = scratch_.data();
+        for (std::size_t i = 0; i < 2 * k; ++i) {
+            product[i] = value[i];
+        }
+        reduce(result);
     }
 
 private:

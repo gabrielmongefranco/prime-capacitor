@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 c-interface.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: The C interface. Each function checks its arguments, calls the C++
          library, and turns every C++ exception into a status code.
 Notes: See README file for documentation and full license information.
@@ -149,6 +149,8 @@ pc_status run_decimal_search(const char* text, std::size_t text_length, std::siz
         }
         std::memcpy(buffer, digits.c_str(), digits.size() + 1);
         return PC_OK;
+    } catch (const prime_capacitor::ProofNotFoundError&) {
+        return PC_NO_PROOF;
     } catch (const std::length_error&) {
         return PC_NUMBER_TOO_LARGE;
     } catch (const std::bad_alloc&) {
@@ -194,6 +196,10 @@ const char* pc_status_message(pc_status status) {
     case PC_BUFFER_TOO_SMALL:
         return "The result does not fit in the buffer. Pass a buffer of at least PC_DECIMAL_BUFFER_SIZE (39,458) "
                "characters.";
+    case PC_NO_PROOF:
+        return "No proof that strict mode allows could decide whether the number is prime. Strict mode proves "
+               "most numbers of up to 4,096 bits with APR-CL and tries ECPP up to 16,384 bits, which usually "
+               "fails above about 3,000 bits. Use standard mode for this number, or a number of a special form.";
     case PC_INTERNAL_ERROR:
         return "Prime Capacitor found a defect in itself. Please report it at "
                "https://github.com/gabrielmongefranco/prime-capacitor/issues with the input that caused it.";
@@ -349,6 +355,119 @@ pc_status pc_prev_prime_decimal_threads(const char* text, size_t text_length, si
     return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size, [thread_count](const auto& input) {
         return prime_capacitor::previous_prime(input, prime_capacitor::Mode::standard, thread_count);
     });
+}
+
+pc_status pc_is_prime_strict_decimal(const char* text, size_t text_length, size_t maximum_bits,
+                                     unsigned thread_count, bool* result) {
+    if (result == nullptr || thread_count > PC_MAX_THREAD_COUNT) {
+        return PC_INVALID_ARGUMENT;
+    }
+    prime_capacitor::BigInteger input;
+    const pc_status read_status = read_decimal(text, text_length, maximum_bits, input);
+    if (read_status != PC_OK) {
+        return read_status;
+    }
+    try {
+        *result = prime_capacitor::is_prime(input, prime_capacitor::Mode::strict, thread_count);
+        return PC_OK;
+    } catch (const prime_capacitor::ProofNotFoundError&) {
+        return PC_NO_PROOF;
+    } catch (const std::bad_alloc&) {
+        return PC_OUT_OF_MEMORY;
+    } catch (...) {
+        return PC_INTERNAL_ERROR;
+    }
+}
+
+pc_status pc_next_prime_strict_decimal(const char* text, size_t text_length, size_t maximum_bits,
+                                       unsigned thread_count, char* buffer, size_t buffer_size) {
+    if (thread_count > PC_MAX_THREAD_COUNT) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size, [thread_count](const auto& input) {
+        return std::optional<prime_capacitor::BigInteger>(
+            prime_capacitor::next_prime(input, prime_capacitor::Mode::strict, thread_count));
+    });
+}
+
+pc_status pc_prev_prime_strict_decimal(const char* text, size_t text_length, size_t maximum_bits,
+                                       unsigned thread_count, char* buffer, size_t buffer_size) {
+    if (thread_count > PC_MAX_THREAD_COUNT) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_decimal_search(text, text_length, maximum_bits, buffer, buffer_size, [thread_count](const auto& input) {
+        return prime_capacitor::previous_prime(input, prime_capacitor::Mode::strict, thread_count);
+    });
+}
+
+pc_status pc_prove_prime_apr_cl_decimal(const char* text, size_t text_length, size_t maximum_bits,
+                                        unsigned thread_count, pc_proof_result* result) {
+    if (result == nullptr || thread_count > PC_MAX_THREAD_COUNT) {
+        return PC_INVALID_ARGUMENT;
+    }
+    prime_capacitor::BigInteger input;
+    const pc_status read_status = read_decimal(text, text_length, maximum_bits, input, PC_APR_CL_MAX_BITS);
+    if (read_status != PC_OK) {
+        return read_status;
+    }
+    return run_call([&]() {
+        const prime_capacitor::ProofResult answer = prime_capacitor::prove_prime_apr_cl(input, thread_count);
+        *result = static_cast<pc_proof_result>(answer);
+        return PC_OK;
+    });
+}
+
+pc_status pc_prove_prime_ecpp_decimal(const char* text, size_t text_length, size_t maximum_bits,
+                                      unsigned thread_count, uint64_t seed, pc_text_visitor write_certificate,
+                                      void* user_data, pc_proof_result* result) {
+    if (result == nullptr || thread_count > PC_MAX_THREAD_COUNT) {
+        return PC_INVALID_ARGUMENT;
+    }
+    prime_capacitor::BigInteger input;
+    const pc_status read_status = read_decimal(text, text_length, maximum_bits, input, PC_CERTIFICATE_MAX_BITS);
+    if (read_status != PC_OK) {
+        return read_status;
+    }
+    return run_call([&]() {
+        prime_capacitor::EcppOptions options;
+        options.thread_count = thread_count;
+        options.seed = seed;
+        const prime_capacitor::EcppProof proof = prime_capacitor::prove_prime_ecpp(input, options);
+        if (proof.result == prime_capacitor::ProofResult::prime && write_certificate != nullptr) {
+            write_certificate(proof.certificate.data(), proof.certificate.size(), user_data);
+        }
+        *result = static_cast<pc_proof_result>(proof.result);
+        return PC_OK;
+    });
+}
+
+pc_status pc_check_certificate(const char* certificate, size_t certificate_length, const char* text,
+                               size_t text_length, size_t maximum_bits, bool* valid, pc_certificate_problem* problem,
+                               uint64_t* line) {
+    if (certificate == nullptr || valid == nullptr || problem == nullptr || line == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    prime_capacitor::BigInteger number;
+    const pc_status read_status = read_decimal(text, text_length, maximum_bits, number, PC_CERTIFICATE_MAX_BITS);
+    if (read_status != PC_OK) {
+        return read_status;
+    }
+    return run_call([&]() {
+        const prime_capacitor::CertificateCheck check =
+            prime_capacitor::check_primality_certificate(std::string_view(certificate, certificate_length), number);
+        *valid = check.valid;
+        *problem = static_cast<pc_certificate_problem>(check.problem);
+        *line = check.line;
+        return PC_OK;
+    });
+}
+
+const char* pc_certificate_problem_message(pc_certificate_problem problem) {
+    return prime_capacitor::certificate_problem_message(static_cast<prime_capacitor::CertificateProblem>(problem));
+}
+
+const char* pc_certificate_problem_name(pc_certificate_problem problem) {
+    return prime_capacitor::certificate_problem_name(static_cast<prime_capacitor::CertificateProblem>(problem));
 }
 
 bool pc_threads_supported(void) {

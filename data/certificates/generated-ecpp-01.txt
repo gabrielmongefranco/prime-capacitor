@@ -1,0 +1,18 @@
+Prime Capacitor primality certificate
+version 1
+n 31929286317169943701
+# This file is part of Prime Capacitor.
+# Copyright (C) 2026 Gabriel Mongefranco. Licensed under the GNU Free Documentation License v1.3 or later.
+# See <https://www.gnu.org/licenses/fdl-1.3.html> and the README file for full license information.
+# Generated test certificate for a number of 65 bits: 1 ecpp step, 1 small step.
+step ecpp
+n 31929286317169943701
+a 0
+b 29146348537051669493
+m 31929286309145599941
+q 84451994323
+x 15542765191168936529
+y 1813248891890865545
+step small
+n 84451994323
+end

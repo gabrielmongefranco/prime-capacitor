@@ -2,9 +2,10 @@
 # fuzz/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-11-29
-# Summary: Builds the fuzz target for libFuzzer, and a standalone program that
-#          runs the same checks on pseudo-random inputs with any compiler.
+# Last Modified: 2026-12-02
+# Summary: Builds two fuzz targets for libFuzzer, one for the library's
+#          operations and one for the certificate checker, and for each a
+#          standalone program that runs the same checks with any compiler.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -50,6 +51,24 @@ if(CMAKE_TESTING_ENABLED)
         LABELS "fuzz")
 endif()
 
+### Standalone Certificate Program ###
+
+# Runs the checks of the certificate fuzz target on a fixed sequence of
+# changed copies of a valid certificate. It needs no fuzzing engine.
+set(PRIME_CAPACITOR_FUZZ_CERTIFICATE_INPUT_COUNT 20000)
+add_executable(prime-capacitor-fuzz-certificate-standalone fuzz-certificate.cpp)
+target_compile_definitions(prime-capacitor-fuzz-certificate-standalone PRIVATE PRIME_CAPACITOR_FUZZ_STANDALONE)
+target_link_libraries(prime-capacitor-fuzz-certificate-standalone PRIVATE prime-capacitor
+    prime-capacitor-build-settings)
+set_target_properties(prime-capacitor-fuzz-certificate-standalone PROPERTIES CXX_EXTENSIONS OFF)
+if(CMAKE_TESTING_ENABLED)
+    add_test(NAME prime-capacitor-fuzz-certificate-standalone
+        COMMAND prime-capacitor-fuzz-certificate-standalone ${PRIME_CAPACITOR_FUZZ_CERTIFICATE_INPUT_COUNT})
+    set_tests_properties(prime-capacitor-fuzz-certificate-standalone PROPERTIES
+        TIMEOUT ${PRIME_CAPACITOR_FUZZ_STANDALONE_TIMEOUT_SECONDS}
+        LABELS "fuzz")
+endif()
+
 ### Fuzz Target ###
 
 # libFuzzer ships with Clang only. Apple's Clang and the Clang that imitates
@@ -88,3 +107,18 @@ target_link_libraries(prime-capacitor-fuzz PRIVATE prime-capacitor-build-setting
 target_compile_options(prime-capacitor-fuzz PRIVATE -fsanitize=fuzzer)
 target_link_options(prime-capacitor-fuzz PRIVATE -fsanitize=fuzzer)
 set_target_properties(prime-capacitor-fuzz PROPERTIES CXX_EXTENSIONS OFF)
+
+# The certificate fuzz target gets its own instrumented copy of the library
+# sources in the same way.
+set(PRIME_CAPACITOR_FUZZ_CERTIFICATE_SOURCES ${PRIME_CAPACITOR_FUZZ_SOURCES})
+list(REMOVE_ITEM PRIME_CAPACITOR_FUZZ_CERTIFICATE_SOURCES fuzz-operations.cpp)
+list(INSERT PRIME_CAPACITOR_FUZZ_CERTIFICATE_SOURCES 0 fuzz-certificate.cpp)
+add_executable(prime-capacitor-fuzz-certificate ${PRIME_CAPACITOR_FUZZ_CERTIFICATE_SOURCES})
+target_include_directories(prime-capacitor-fuzz-certificate PRIVATE
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(prime-capacitor-fuzz-certificate PRIVATE prime-capacitor-build-settings
+    prime-capacitor-source-settings)
+target_compile_options(prime-capacitor-fuzz-certificate PRIVATE -fsanitize=fuzzer)
+target_link_options(prime-capacitor-fuzz-certificate PRIVATE -fsanitize=fuzzer)
+set_target_properties(prime-capacitor-fuzz-certificate PROPERTIES CXX_EXTENSIONS OFF)

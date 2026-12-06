@@ -2,7 +2,7 @@
 # CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-01
+# Last Modified: 2026-12-02
 # Summary: Build script for the exact library, its tests, its benchmarks, and
 #          its verification tools.
 # Notes: See README file for documentation and full license information.
@@ -119,6 +119,8 @@ endif()
 ### Library ###
 
 add_library(prime-capacitor
+    src/apr-cl-parameters.cpp
+    src/apr-cl.cpp
     src/batch-gcd.cpp
     src/big-factor.cpp
     src/big-integer.cpp
@@ -127,20 +129,30 @@ add_library(prime-capacitor
     src/big-number-theory.cpp
     src/big-primality.cpp
     src/c-interface.cpp
+    src/certificate-check.cpp
+    src/certificate-writer.cpp
+    src/class-polynomials.cpp
+    src/cyclotomic-ring.cpp
+    src/ecpp.cpp
     src/factor-finding.cpp
     src/factor.cpp
     src/ifma-arithmetic.cpp
+    src/jacobi-sums.cpp
     src/key-audit.cpp
     src/modular.cpp
     src/polynomial-arithmetic.cpp
+    src/polynomial-roots.cpp
     src/power-forms.cpp
+    src/primality-proof.cpp
     src/primality-tests.cpp
     src/prime-count.cpp
     src/prime-table.cpp
+    src/quadratic-forms.cpp
     src/search.cpp
     src/special-forms.cpp
     src/structured-numbers.cpp
-    src/valuations.cpp)
+    src/valuations.cpp
+    src/weierstrass-curve.cpp)
 add_library(PrimeCapacitor::prime-capacitor ALIAS prime-capacitor)
 
 target_include_directories(prime-capacitor

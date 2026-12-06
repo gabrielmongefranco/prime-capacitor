@@ -3,11 +3,12 @@ This file is part of Prime Capacitor
 test-big-arithmetic.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-02
 Summary: Tests of the arithmetic on natural numbers held as vectors of
          words: addition, subtraction, shifts, the schoolbook and Karatsuba
          products and squares, division, greatest common divisors, inverses,
-         integer roots, powers modulo a number, and the Montgomery helpers.
+         integer roots, powers modulo a number, and the Montgomery helpers,
+         including the reduction of a sum of many products at once.
          Each result is checked against slow arithmetic written for the
          tests, or by the identity that defines it.
 Notes: See README file for documentation and full license information.
@@ -857,6 +858,99 @@ void check_montgomery_helpers() {
     }
 }
 
+/// A random value below modulus, padded with zero words to count words.
+/// About one value in four is modulus - 1, the largest value allowed.
+Words random_value_below(RandomGenerator& random, const Words& modulus, std::size_t count) {
+    Words value = random.next_below(4) == 0 ? detail::subtract(modulus, Words{1})
+                                            : reference_divide(random_words(random, modulus.size() + 1), modulus).second;
+    value.resize(count, 0);
+    return value;
+}
+
+/// Fails unless result is below modulus and result * radix = value modulo
+/// modulus, which is what result = value / radix mod modulus means.
+void check_divided_by_radix(const Words& result, const ReferenceWords& value, const Words& modulus,
+                            std::size_t radix_bits, const std::string& label) {
+    Words normalized = result;
+    remove_top_zero_words(normalized);
+    CHECK_AT(label, reference_compare(normalized, modulus) < 0);
+    CHECK_WORDS(label,
+                reference_divide(test_support::multiply_words(normalized, reference_power_of_two(radix_bits)), modulus)
+                    .second,
+                reference_divide(value, modulus).second);
+}
+
+// A modulus with one extra zero word on top leaves room to add many products
+// before one reduction. Each modulus shape is checked for products and for
+// the reduction of P + C - Q, where P and Q are sums of 64 products and
+// C = 64 * n^2 keeps the value from going below zero.
+void check_wide_reduction() {
+    RandomGenerator random(0x5A17C0DE00000009u);
+    constexpr unsigned products_in_each_sum = 64;
+    for (std::size_t count = 1; count <= 6; ++count) {
+        for (unsigned shape = 0; shape < 6; ++shape) {
+            Words modulus = shaped_words(random, count, shape);
+            modulus[0] |= 1;
+            if (modulus == Words{1}) {
+                modulus[0] = 3;
+            }
+            const std::size_t wide_count = count + 1;
+            Words wide_modulus = modulus;
+            wide_modulus.push_back(0);
+            const detail::BigMontgomery arithmetic(wide_modulus.data(), wide_count);
+            const std::size_t radix_bits = 64 * wide_count;
+            const std::string label = std::to_string(count) + " words and a zero word, shape " + std::to_string(shape);
+
+            for (int trial = 0; trial < 4; ++trial) {
+                const Words a = random_value_below(random, modulus, wide_count);
+                const Words b = random_value_below(random, modulus, wide_count);
+                Words product(wide_count);
+                arithmetic.multiply(a.data(), b.data(), product.data());
+                check_divided_by_radix(product, test_support::multiply_words(a, b), modulus, radix_bits,
+                                       label + ", multiply");
+            }
+
+            for (int trial = 0; trial < 3; ++trial) {
+                ReferenceWords positive_sum;
+                ReferenceWords negative_sum;
+                for (unsigned index = 0; index < products_in_each_sum; ++index) {
+                    Words a = random_value_below(random, modulus, wide_count);
+                    Words b = random_value_below(random, modulus, wide_count);
+                    Words c = random_value_below(random, modulus, wide_count);
+                    Words d = random_value_below(random, modulus, wide_count);
+                    ReferenceWords ab = test_support::multiply_words(a, b);
+                    ReferenceWords cd = test_support::multiply_words(c, d);
+                    remove_top_zero_words(ab);
+                    remove_top_zero_words(cd);
+                    positive_sum = test_support::add_words(positive_sum, ab);
+                    negative_sum = test_support::add_words(negative_sum, cd);
+                    remove_top_zero_words(positive_sum);
+                    remove_top_zero_words(negative_sum);
+                }
+                ReferenceWords offset =
+                    test_support::multiply_words(test_support::multiply_words(modulus, modulus),
+                                                 ReferenceWords{products_in_each_sum});
+                remove_top_zero_words(offset);
+                ReferenceWords value = test_support::add_words(positive_sum, offset);
+                remove_top_zero_words(value);
+                reference_subtract_in_place(value, negative_sum);
+                CHECK_AT(label, value.size() <= 2 * wide_count);
+
+                Words padded = value;
+                padded.resize(2 * wide_count, 0);
+                Words result(wide_count);
+                arithmetic.reduce_wide(padded.data(), result.data());
+                check_divided_by_radix(result, value, modulus, radix_bits, label + ", reduce_wide");
+
+                // The result may also be written over the first words of the value.
+                arithmetic.reduce_wide(padded.data(), padded.data());
+                padded.resize(wide_count);
+                CHECK_WORDS(label + ", reduce_wide in place", padded, result);
+            }
+        }
+    }
+}
+
 void run_tests() {
     check_addition_and_subtraction();
     check_shifts();
@@ -866,6 +960,7 @@ void run_tests() {
     check_roots();
     check_powers_modulo();
     check_montgomery_helpers();
+    check_wide_reduction();
 }
 
 } // namespace
