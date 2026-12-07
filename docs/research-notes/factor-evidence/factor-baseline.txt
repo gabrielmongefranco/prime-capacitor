@@ -1,0 +1,57 @@
+This file is part of Prime Capacitor
+Copyright © 2026 Gabriel Mongefranco
+Licensed under the GNU Free Documentation License v1.3 or later.
+See <https://www.gnu.org/licenses/fdl-1.3.html> and ../../../README.md.
+
+Prime Capacitor
+C interface baseline for the factor evidence examples
+
+This run checks the difference between a standalone primality answer and
+the parts returned by the factoring interface. All inputs are synthetic.
+
+Reproduction
+
+From the repository root, pass the path of the shared library to the probe.
+
+    python3 docs/research-notes/factor-evidence/factor-baseline.py SHARED_LIBRARY
+
+The checked library was built from clean main at commit
+b4341a6b8fca82a14298eb451000bf624de26d46 with CMake 3.31.6 and GCC 14.2.0
+(Debian 14.2.0-19). This was a Release shared build with -O3 and -DNDEBUG,
+thread support enabled, and the default arithmetic selection. The host
+was a shared x86-64 Linux virtual machine with an AMD EPYC 9V74 processor,
+five visible virtual CPUs, and a quota equivalent to four CPUs.
+
+The probe times each library call once, apart from the three standalone
+primality calls for M9941. It uses the process CPU clock and the monotonic
+wall clock. Decimal input preparation is outside the timed calls. The
+timed factor calls include delivery of their parts to the visitor. These
+measurements come from one process with one library thread and no CPU
+affinity setting.
+
+Reproduced output
+
+Prime Capacitor 0.5.0
+Library SHA-256 37708a297b662b4f1d2cfac4d04234a9d1e7ae9d70a7112e111a6db4fbc05467
+Python 3.12.14 on Linux x86_64
+M9941 is prime, sample 1. CPU 0.088164728 s, wall 0.089249652 s
+M9941 is prime, sample 2. CPU 0.099785262 s, wall 0.099823604 s
+M9941 is prime, sample 3. CPU 0.090868124 s, wall 0.090874814 s
+M9941 standalone median CPU 0.090868124 s
+Factor options for 3 * M9941. Trial bound 1048576, search digits 20, proof bits 9941, threads 1.
+Factor 3 * M9941. CPU 0.032698469 s, wall 0.032866009 s
+  3, exponent 1, prime
+  M9941, exponent 1, unknown
+The 121-bit fixture is composite. CPU 0.000014461 s, wall 0.000015012 s
+Factor options for the 121-bit fixture. Trial bound 1048576, search digits 0, proof bits 1024, threads 1.
+Factor the 121-bit fixture. CPU 0.002026344 s, wall 0.002027957 s
+  1772303994379887830538409413707126101, exponent 1, composite
+Base-2 residue before squaring to 1 modulo the fixture = 2305843009213693952
+Exact factors from the residue = 2305843009213693951 * 768614336404564651
+All result checks passed.
+
+Original standalone timing samples
+
+An earlier run of the M9941 primality call reported CPU times of
+0.07207614000000001 s, 0.072524173 s, and 0.06601330200000002 s.
+Its median was 0.07207614 s. Those samples belong to the earlier run.

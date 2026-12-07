@@ -1,0 +1,4 @@
+cohort	prime_count	pair_count	current_splits	replacement_splits	lost_splits	gained_splits
+all_primes	68906	2373983965	647819334	653333298	27710976	33224940
+one_mod_60	4279	9152781	3689736	3977001	109725	396990
+one_mod_60_p_plus_1_divides_M	89	3916	1240	2520	0	1280
