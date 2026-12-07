@@ -1577,9 +1577,10 @@ IFMA.
   and the helpers modulo a large prime accept up to 131,072 bits. Arithmetic
   and factoring accept up to 2,097,152 bits. Negative numbers are not accepted
   as large numbers.
-- The prime exponents and the functions for b^n + c take unsigned 64-bit
-  inputs, and n in b^n + c can be any 64-bit value. The key audit accepts
-  moduli of up to 16,384 bits.
+- The prime exponent functions take unsigned 64-bit inputs. For the remainder
+  and divisibility functions on b^n + c, `b`, `n`, and `m` are unsigned 64-bit
+  integers, and `c` is a signed 64-bit integer. The exponent `n` can be any
+  unsigned 64-bit value. The key audit accepts moduli of up to 16,384 bits.
 - APR-CL accepts up to 4,096 bits and ECPP up to 16,384 bits. A certificate
   may have at most 32 MiB, lines of at most 5,000 bytes, numbers of at most
   4,933 digits, and at most 2^28 units of work, as the

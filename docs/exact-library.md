@@ -20,10 +20,13 @@ the C interface. It is written for people who build on the library or review it.
 ### The three operations
 
 Every answer is exact. The library never returns a "probably prime" guess.
+The 64-bit C++ functions take `std::uint64_t`. If you pass a negative integer,
+C++ converts it to an unsigned value before the call. The decimal functions in
+the C interface return `PC_INVALID_NUMBER` for text with a leading minus sign.
 
 | Operation | Result | Special cases |
 |---|---|---|
-| Is prime | True when n is prime | 0, 1, and negative numbers are not prime. |
+| Is prime | True when n is prime | 0 and 1 give false. |
 | Next prime | The smallest prime greater than n | For n below 2 the result is 2. The 64-bit version reports "no result" for n of 18,446,744,073,709,551,557 or more, because the next prime does not fit in 64 bits. |
 | Previous prime | The largest prime less than n | There is no result for n of 2 or less. |
 
@@ -44,7 +47,8 @@ The prime table is a bitmap of the primes below a table limit. It stores one byt
 integers, where each bit stands for one of the 8 numbers in that block that are not divisible
 by 2, 3, or 5.
 
-- A small table is always present. Its limit is 2^20, which takes about 35 KB.
+- The built-in table has a limit of 1,048,590, which is 2^20 rounded up to a
+  multiple of 30. It covers values below that limit and takes about 35 KB.
 - A larger table is optional, and the caller chooses its limit. A limit of 10^9 takes 33 MB,
   and a limit of 2^32 takes 143 MB.
 - A sieve builds the table in memory the first time it is needed. The library ships no table
@@ -53,7 +57,7 @@ by 2, 3, or 5.
 
 #### Fixed-base test for inputs below 2^64
 
-Above the table limit, inputs below 2^64 use the Miller-Rabin test with seven fixed bases: 2,
+At or above the table limit, the standard 64-bit test uses seven fixed Miller-Rabin bases: 2,
 325, 9375, 28178, 450775, 9780504, and 1795265022. This set gives the correct answer for every
 input below 2^64.
 
