@@ -26,10 +26,14 @@
 
 set -euo pipefail
 
-REPOSITORY_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# CDPATH is unset for the move, because a search path would send cd to a
+# folder of the same name elsewhere and print the path it chose.
+REPOSITORY_DIRECTORY="$(unset CDPATH; cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # The checks that keep a build folder safe to empty are shared with the
 # measurement script, so they live in one file.
 . "${REPOSITORY_DIRECTORY}/packaging/build-folder.sh"
+# So does the split of pkg-config's flags into separate arguments.
+. "${REPOSITORY_DIRECTORY}/packaging/pkg-config-flags.sh"
 
 ### Read The Arguments ###
 
@@ -109,6 +113,11 @@ if [ -z "${TARGET_NAME}" ]; then
     usage >&2
     exit 2
 fi
+# The target name becomes part of the archive name and of the default build
+# folder path, and that folder is deleted before the build, so a name holding
+# a slash or a pair of dots would write and delete somewhere the caller never
+# named.
+prime_capacitor_require_plain_name "${TARGET_NAME}" "target name" "linux-x86_64"
 if [ "${LINK_KIND}" != "static" ] && [ "${LINK_KIND}" != "shared" ]; then
     echo "Error: --link takes static or shared, not ${LINK_KIND}." >&2
     exit 2
@@ -120,7 +129,8 @@ if [ -n "${TOOLCHAIN_FILE}" ]; then
         echo "Error: no toolchain file at ${TOOLCHAIN_FILE}." >&2
         exit 2
     fi
-    TOOLCHAIN_FILE="$(cd "$(dirname "${TOOLCHAIN_FILE}")" && pwd)/$(basename "${TOOLCHAIN_FILE}")"
+    TOOLCHAIN_DIRECTORY="$(prime_capacitor_resolve_directory "$(dirname -- "${TOOLCHAIN_FILE}")")" || exit 2
+    TOOLCHAIN_FILE="${TOOLCHAIN_DIRECTORY}/$(basename -- "${TOOLCHAIN_FILE}")"
 fi
 
 PACKAGE_SUFFIX="${TARGET_NAME}-${LINK_KIND}"
@@ -290,26 +300,27 @@ if [ "${RUN_SMOKE_TEST}" = "yes" ]; then
         fi
         PKG_CONFIG_OUTPUT="$(PKG_CONFIG_PATH="${STAGING_DIRECTORY}/lib/pkgconfig" \
             pkg-config --cflags --libs --static prime-capacitor)"
-        # The flags are read back as shell words below, which is the only way
-        # to keep a space inside a path. Anything a shell would act on instead
-        # of passing through is refused rather than evaluated.
-        case "${PKG_CONFIG_OUTPUT}" in
-            *'$'*|*'`'*|*';'*|*'&'*|*'|'*|*'<'*|*'>'*|*'('*|*')'*|*'*'*|*'?'*|*'['*)
-                echo "Error: pkg-config reported flags holding characters a shell would act on." >&2
-                echo "Build the package somewhere whose path has none of them." >&2
-                exit 1
-                ;;
-        esac
-        eval "PKG_CONFIG_FLAGS=( ${PKG_CONFIG_OUTPUT} )"
+        # The flags become separate arguments here rather than shell words, so
+        # that a folder name holding spaces, parentheses or any other ordinary
+        # character reaches the compiler as it was written.
+        prime_capacitor_split_pkg_config_flags "${PKG_CONFIG_OUTPUT}"
+        if [ "${#PKG_CONFIG_FLAGS[@]}" -eq 0 ]; then
+            echo "Error: pkg-config reported no flags for prime-capacitor." >&2
+            exit 1
+        fi
         # pkg-config drops an entry it cannot parse instead of failing, so the
         # library itself has to be there before the flags are trusted.
-        case " ${PKG_CONFIG_FLAGS[*]} " in
-            *" -lprime-capacitor "*) ;;
-            *)
-                echo "Error: pkg-config did not report the library itself for prime-capacitor." >&2
-                exit 1
-                ;;
-        esac
+        REPORTED_THE_LIBRARY="no"
+        for PKG_CONFIG_FLAG in "${PKG_CONFIG_FLAGS[@]}"; do
+            if [ "${PKG_CONFIG_FLAG}" = "-lprime-capacitor" ]; then
+                REPORTED_THE_LIBRARY="yes"
+                break
+            fi
+        done
+        if [ "${REPORTED_THE_LIBRARY}" = "no" ]; then
+            echo "Error: pkg-config did not report the library itself for prime-capacitor." >&2
+            exit 1
+        fi
         # The -rpath option records where the shared library sits, which is
         # what the install guide tells a reader to do and what a static build
         # simply ignores.
@@ -325,7 +336,10 @@ fi
 ### Write The Archive And Its Checksum ###
 
 echo "==> Writing the archive"
-mkdir -p "${OUTPUT_DIRECTORY}"
+# The archive is written from inside the output folder, so a relative path the
+# caller gave becomes one absolute path here.
+mkdir -p -- "${OUTPUT_DIRECTORY}"
+OUTPUT_DIRECTORY="$(prime_capacitor_resolve_directory "${OUTPUT_DIRECTORY}")"
 ARCHIVE_ROOT="${BUILD_DIRECTORY}/archive"
 rm -rf "${ARCHIVE_ROOT}"
 mkdir -p "${ARCHIVE_ROOT}"

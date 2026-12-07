@@ -8,8 +8,9 @@
 #          Windows on x64, as a static and as a shared library. Each package is
 #          checked with a consumer smoke test before it is uploaded. A push of
 #          a version tag publishes the packages as a release, and a manual run
-#          builds them without publishing. A separate job
-#          measures what the library would need on an ARM microcontroller.
+#          builds them without publishing. One job checks how the packaging
+#          scripts read the names they are given, and another measures what
+#          the library would need on an ARM microcontroller.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -79,6 +80,23 @@ jobs:
             exit 1
           fi
 
+  ### Check How The Packaging Scripts Read Their Arguments ###
+  # The packaging scripts take folder names and a target name from whoever
+  # runs them, and every package below goes through the same scripts. These
+  # checks compile one small C file and build no library, so they finish in
+  # seconds and run before an hour of package builds.
+  check-packaging-scripts:
+    name: Packaging scripts handle the names they are given
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the handling of paths, flags and target names
+        run: bash packaging/check-packaging-scripts.sh
+
   ### Build The Linux Packages ###
   # The Linux jobs run inside Debian 12, whose C library is older than the one
   # on the runner image. A program keeps working on any system whose C library
@@ -88,7 +106,7 @@ jobs:
   # are cross-compiled, and their smoke test runs under the QEMU emulator.
   package-linux:
     name: Package (${{ matrix.name }}, ${{ matrix.link }} library)
-    needs: check-version
+    needs: [check-version, check-packaging-scripts]
     runs-on: ubuntu-latest
     container: debian:12
     timeout-minutes: 60
@@ -158,7 +176,7 @@ jobs:
   ### Build The macOS And Windows Packages ###
   package-desktop:
     name: Package (${{ matrix.name }}, ${{ matrix.link }} library)
-    needs: check-version
+    needs: [check-version, check-packaging-scripts]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:

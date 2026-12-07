@@ -113,6 +113,12 @@ The workflow adds two checks around the script. On Linux it prints the oldest C 
 each file in the package can run against, and on macOS it confirms with `lipo` that the
 library really holds both processor families.
 
+Before any of that, the workflow runs `packaging/check-packaging-scripts.sh`, which checks
+how the scripts read the names you give them: a build folder whose path holds spaces and
+parentheses, a path that begins with a hyphen, a relative path read while `CDPATH` is set,
+and a target name that is a path rather than a name. It builds no library and takes a few
+seconds, so you can run it yourself after changing a packaging script.
+
 The smoke test checks that the library reports the version its package claims, and then
 checks answers it knows: 97 is prime, 91 is not, the next prime after 7 is 11, there are
 25 primes up to 100, the 1,000th prime is 7,919, the next prime after 2^128 is

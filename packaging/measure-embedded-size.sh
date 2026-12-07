@@ -25,7 +25,9 @@
 
 set -euo pipefail
 
-REPOSITORY_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# CDPATH is unset for the move, because a search path would send cd to a
+# folder of the same name elsewhere and print the path it chose.
+REPOSITORY_DIRECTORY="$(unset CDPATH; cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # The checks that keep a build folder safe to empty are shared with the
 # packaging script, so they live in one file.
 . "${REPOSITORY_DIRECTORY}/packaging/build-folder.sh"
@@ -39,8 +41,8 @@ FLOATING_POINT_UNIT="${2:-fpv5-d16}"
 # deleted below, so a name holding a slash or a pair of dots would delete a
 # folder somewhere else. Both names are also handed to the compiler, which
 # takes a plain name and nothing more.
-prime_capacitor_require_plain_name "${PROCESSOR}" "processor name"
-prime_capacitor_require_plain_name "${FLOATING_POINT_UNIT}" "floating-point unit name"
+prime_capacitor_require_plain_name "${PROCESSOR}" "processor name" "cortex-m7"
+prime_capacitor_require_plain_name "${FLOATING_POINT_UNIT}" "floating-point unit name" "fpv5-d16"
 
 BUILD_DIRECTORY="$(prime_capacitor_claim_build_folder \
     "${REPOSITORY_DIRECTORY}" "${REPOSITORY_DIRECTORY}/build/embedded-${PROCESSOR}" \
