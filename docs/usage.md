@@ -1216,7 +1216,7 @@ int main() {
 
 | Function | Result |
 |---|---|
-| `read_moduli(text)` | The moduli in the text, one per line, each with its line number, and an error for each line that could not be read |
+| `read_moduli(text)` | The moduli in the text, one per line, each with its line number, a message for each of the first 100 lines that could not be read, and a count of all the lines that could not be read |
 | `parse_modulus(text)` | One modulus from the text of one line |
 | `audit_moduli(moduli, options)` | One entry for each modulus, in the order of the list, with its findings. Without options it uses the defaults. |
 | `batch_gcd(numbers)` | For each number, the greatest common divisor of it and the product of all the other numbers |
@@ -1228,11 +1228,19 @@ Each line of the text holds one modulus in decimal digits, or `0x` or `0X`
 followed by hexadecimal digits. Spaces and tabs around the number are allowed,
 and lines that are blank or start with `#` are skipped. The value must be at
 least 3. A line that cannot be read adds an error of the form "line N: reason",
-and reading goes on, so one pass reports every bad line. No message holds any
-part of the line.
+and reading goes on, so one pass reaches every bad line. `ModulusList::errors`
+keeps the first `maximum_audit_stored_errors` messages, which is 100, and
+`ModulusList::error_count` counts every bad line. No message holds any part of
+the line.
 
 A finding is a weakness that the library proved or recognized. A modulus with no
 finding is not proven safe, because only the listed weaknesses are checked.
+
+`KeyFinding::factor`, when the check set it, holds a divisor of the modulus
+above 1 and below the modulus itself. It is not always prime. The `close_primes`
+check returns the square root of a perfect square, so 81 gives 9, and the factor
+of a `shared_prime` finding is a batch greatest common divisor, which is a
+multiple of every prime the two moduli share. The moduli 105 and 165 give 15.
 
 `KeyAuditOptions` sets which checks run and how much work each one does.
 
@@ -1266,10 +1274,16 @@ The bounds of the three searches follow the rules of
   answer.
 - `parse_modulus` throws `InvalidNumberError` for text that is not a modulus or
   a value below 3, and `std::length_error` for a line or a value above its limit.
-- `audit_moduli` checks every option before it starts. It throws
+- `audit_moduli` checks its options before it starts. It throws
   `std::invalid_argument` for an option outside its range, whose message names
   the option, or for a modulus below 3, and `std::length_error` when the list
   breaks a limit. It also passes on whatever the progress function throws.
+- The settings of the p - 1, p + 1, and elliptic curve searches are checked
+  only when that search is on, which means that its `b1` is not 0. Their bounds,
+  `p_plus_1_seeds`, `ecm_curves`, and `ecm_first_sigma` are all in that group.
+  With the default options and `p_plus_1_seeds` set to 0,
+  `audit_moduli({BigInteger(15)}, options)` returns one entry and throws
+  nothing, because the p + 1 method is off.
 - Every factor is checked to divide its modulus before it is returned.
   `InternalError` means a defect in the library.
 
