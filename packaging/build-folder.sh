@@ -3,9 +3,10 @@
 # Author(s): Gabriel Mongefranco
 # Created: 2026-12-07
 # Last Modified: 2026-12-07
-# Summary: Checks that a folder is safe to empty, for the packaging scripts
-#          that delete their build folder before they build in it. Sourced by
-#          those scripts; running this file on its own does nothing.
+# Summary: Resolves a folder a caller named and checks that it is safe to
+#          empty, for the packaging scripts that delete their build folder
+#          before they build in it. Sourced by those scripts; running this file
+#          on its own does nothing.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -28,16 +29,37 @@
 # A slash or a pair of dots in it would move the folder somewhere the caller
 # never meant, and that folder is deleted.
 #
-# Arguments: the name, and what it names, which appears in the message.
+# Arguments: the name, what it names, which appears in the message, and an
+# example of a name that is accepted, which appears there too.
 prime_capacitor_require_plain_name() {
     case "$1" in
         ""|-*|*[!a-zA-Z0-9.+_-]*|*..*)
             echo "Error: \"$1\" is not a $2 this script accepts." >&2
             echo "Use a plain name of letters, digits, dots, plus signs, underscores and" >&2
-            echo "hyphens, such as cortex-m7." >&2
+            echo "hyphens, such as $3." >&2
             return 2
             ;;
     esac
+}
+
+### Resolve A Folder The Caller Named ###
+
+# A relative folder name is read against the folder the caller is in, and the
+# rest of a script needs one absolute path. CDPATH is unset for the move,
+# because a search path makes cd look for a relative name in the folders it
+# lists, move to the first match it finds there, and print where it went. That
+# would resolve a folder the caller never named, and add a second line to the
+# answer. The name is passed as an operand, so a leading hyphen stays part of
+# it instead of reading as an option.
+#
+# Argument: the folder, which has to exist already. It prints the folder,
+# resolved through any symbolic link, and returns 2 when it cannot.
+prime_capacitor_resolve_directory() {
+    # An empty name would send cd to the home folder.
+    if [ -z "$1" ]; then
+        return 2
+    fi
+    (unset CDPATH; cd -- "$1" && pwd -P) || return 2
 }
 
 ### Record A Folder As A Build Folder ###
@@ -80,20 +102,20 @@ prime_capacitor_claim_build_folder() {
     # The folder has to exist before its path can be resolved, so one that
     # does not is created here and removed again if a check below refuses it.
     if [ ! -d "${build_directory}" ]; then
-        mkdir -p "${build_directory}" || return 2
+        mkdir -p -- "${build_directory}" || return 2
         was_created="yes"
     fi
     # A symbolic link is followed to the folder it names, so that a link to the
     # repository is recognized as the repository, and so that the delete empties
     # the folder rather than removing the link and leaving the folder behind
     # under a name nothing points to.
-    build_directory="$(cd "${build_directory}" && pwd -P)" || return 2
+    build_directory="$(prime_capacitor_resolve_directory "${build_directory}")" || return 2
     marker_file="${build_directory}/.prime-capacitor-build"
 
     # The repository and each folder above it are compared by what they are
     # rather than by how they are spelled, because one folder can have several
     # names: a symbolic link, a mounted copy, or a path through either of those.
-    ancestor="$(cd "${repository_directory}" && pwd -P)" || return 2
+    ancestor="$(prime_capacitor_resolve_directory "${repository_directory}")" || return 2
     while : ; do
         if [ "${build_directory}" -ef "${ancestor}" ]; then
             if [ "${as_given}" = "${build_directory}" ]; then
