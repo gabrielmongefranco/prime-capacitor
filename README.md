@@ -95,7 +95,8 @@ tar -xzf prime-capacitor-0.5.0-linux-x86_64-static.tar.gz
 Point your build at the folder it creates:
 
 ```sh
-cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/prime-capacitor-0.5.0-linux-x86_64-static
+cmake -S . -B build \
+    -DCMAKE_PREFIX_PATH="$PWD/prime-capacitor-0.5.0-linux-x86_64-static"
 ```
 
 Then link it in two lines:

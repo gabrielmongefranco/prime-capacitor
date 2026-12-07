@@ -83,10 +83,12 @@ find_package(PrimeCapacitor 0.5 REQUIRED)
 target_link_libraries(your-program PRIVATE PrimeCapacitor::prime-capacitor)
 ```
 
-Then configure your project with the folder on the search path:
+Then configure your project with the folder on the search path. Keep the quotes
+so the path can contain spaces.
 
 ```sh
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/prime-capacitor-0.5.0-linux-x86_64-static
+PACKAGE="/path/to/your libraries/prime-capacitor-0.5.0-linux-x86_64-static"
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$PACKAGE"
 ```
 
 The package also sets two variables you can read: `PrimeCapacitor_LIBRARY_KIND`, which is
@@ -95,30 +97,35 @@ spread a test across threads.
 
 ### Use from a build that is not CMake
 
-The `lib/pkgconfig` folder holds a pkg-config file, so a makefile can ask for the flags:
+Set `PACKAGE` to the unpacked folder. The `lib/pkgconfig` folder tells `pkg-config`
+which compiler flags to use. The command uses `xargs` to pass each path with spaces
+as one compiler argument.
 
 ```sh
-export PKG_CONFIG_PATH=/path/to/prime-capacitor-0.5.0-linux-x86_64-static/lib/pkgconfig
-cc your-program.c $(pkg-config --cflags --libs --static prime-capacitor)
+PACKAGE="/path/to/your libraries/prime-capacitor-0.5.0-linux-x86_64-static"
+export PKG_CONFIG_PATH="$PACKAGE/lib/pkgconfig"
+flags=$(pkg-config --cflags --libs --static prime-capacitor) &&
+    printf '%s\n' "$flags" | xargs cc your-program.c
 ```
 
 Without pkg-config, name the folders yourself. A C program that links the static library
 also needs the C++ runtime and the math library, because the library is written in C++:
 
 ```sh
-PACKAGE=/path/to/prime-capacitor-0.5.0-linux-x86_64-static
-cc your-program.c -I$PACKAGE/include -L$PACKAGE/lib -lprime-capacitor -lstdc++ -lm -lpthread
+PACKAGE="/path/to/your libraries/prime-capacitor-0.5.0-linux-x86_64-static"
+cc your-program.c -I"$PACKAGE/include" -L"$PACKAGE/lib" \
+    -lprime-capacitor -lstdc++ -lm -lpthread
 ```
 
 A C++ program needs neither `-lstdc++` nor `-lm`, because the C++ compiler adds both. With
-a shared archive, add `-Wl,-rpath,$PACKAGE/lib` as well, so your program can find the
+a shared archive, add `-Wl,-rpath,"$PACKAGE/lib"` as well, so your program can find the
 library file when it runs.
 
 ### Notes for each system
 
 - **Linux and macOS, shared archive.** Your program looks for the library file when it
   starts, and it has to be told where to look. The simplest way is to record the folder
-  when you link, with `-Wl,-rpath,/path/to/the/package/lib`. If you would rather keep the
+  when you link, with `-Wl,-rpath,"$PACKAGE/lib"`. If you would rather keep the
   library beside your program, copy `lib/libprime-capacitor.*` there and link with
   `-Wl,-rpath,'$ORIGIN'` on Linux or `-Wl,-rpath,@loader_path` on macOS. CMake does this
   for you when you use `find_package`.
