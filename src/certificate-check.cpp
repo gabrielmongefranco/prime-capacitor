@@ -3,16 +3,16 @@ This file is part of Prime Capacitor
 certificate-check.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-07
 Summary: The checker of primality certificates of version 1. It reads the
          certificate text as untrusted input, checks its size, its lines and
          its grammar before it converts any number, bounds the work, and then
          checks every step with exact arithmetic on public BigInteger
          operations. It reports the first problem in the order that the
-         certificate format page defines. The checker may include only the
-         public headers and the standard headers that
-         tests/check-certificate-includes.cmake allows, so it shares no code
-         with the prover.
+         certificate format page defines. It implements the proof checks
+         itself, on the public BigInteger operations, and may include only
+         the public headers and the standard headers that
+         tests/check-certificate-includes.cmake allows.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco

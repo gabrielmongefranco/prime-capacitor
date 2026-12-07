@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-primality.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-02
+Last Modified: 2026-12-07
 Summary: Is prime, next prime, and previous prime for numbers of up to
          131,072 bits. Numbers of 2^64 and above are proven prime with the
          tests for Mersenne and Proth numbers when they have one of those
@@ -657,7 +657,7 @@ bool is_prime_strict(const std::vector<Word>& n, unsigned thread_count, StrictRo
     }
 
     // ### ECPP With A Checked Certificate ###
-    // prove_prime_ecpp returns prime only after the independent checker has
+    // prove_prime_ecpp returns prime only after the library's checker has
     // accepted its certificate.
     if (bits <= maximum_certificate_bits) {
         ProofResult answer = ProofResult::unknown;

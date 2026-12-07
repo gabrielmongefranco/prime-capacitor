@@ -3,11 +3,11 @@ This file is part of Prime Capacitor
 test-primality-proof.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-07
 Summary: Tests of the public primality proofs for large numbers and of
          strict mode, which uses them: the thread counts they accept and
          refuse; the answers below 2^64; ECPP certificates, which the
-         independent checker must accept, and the committed prover
+         library's checker must accept, and the committed prover
          certificates, which the prover must write again byte for byte; the
          routing of strict mode through the special forms, APR-CL and ECPP,
          at and beyond their size limits, and the ProofNotFoundError that it

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 ecpp.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-07
 Summary: Internal interface of elliptic curve primality proving (ECPP): the
          prover that finds the chain of curves, before its certificate is
          written and checked, and the checks of the prover's answers that
@@ -114,8 +114,8 @@ EcppRun prove_ecpp_unchecked(const std::vector<Word>& n, const EcppOptions& opti
                              const EcppTestHooks* hooks);
 
 /// Writes the certificate for n with these steps and checks it with the
-/// independent checker. A certificate that passes gives prime, with the
-/// certificate text. A check that cannot finish within its work limit gives
+/// library's certificate checker. A certificate that passes gives prime,
+/// with the certificate text. A check that cannot finish within its work limit gives
 /// unknown, because the proof could not be confirmed. Any other rejection
 /// means that the prover and the checker disagree, which is a defect, so it
 /// throws InternalError. Defined in primality-proof.cpp, which uses it for
