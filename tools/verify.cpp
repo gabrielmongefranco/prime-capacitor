@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 verify.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-30
+Last Modified: 2026-12-06
 Summary: The full verification tool. It runs the long checks of the library:
          every small input against a sieve, the two primality tests against
          each other, the published list of base-2 pseudoprimes, the largest
@@ -2617,10 +2617,9 @@ bool factoring_matches(const BuiltFactorization& built, bool& complete) {
     return std::find(used.begin(), used.end(), false) == used.end();
 }
 
-/// Compares the BigInteger product, quotient, and remainder with the
-/// independent arithmetic on pseudo-random pairs, and checks that factor for
-/// BigInteger returns exactly the primes that each pseudo-random input was
-/// built from.
+/// Compares BigInteger products, quotients, and remainders with independent
+/// arithmetic. Checks that the reported prime and unsplit composite parts
+/// account for the expected prime factors and their exponents.
 bool check_big_factor(std::uint64_t seed, unsigned thread_count) {
     const std::string_view check_name = "big-factor";
     const Stopwatch stopwatch;
@@ -2804,9 +2803,10 @@ void print_help() {
            "                threads.\n"
            "  big-factor    Compares BigInteger products, quotients, and remainders with\n"
            "                arithmetic written separately from the library on 20,000 pairs\n"
-           "                of up to 4,096 bits, and checks that factor for BigInteger\n"
-           "                returns exactly the primes that each of 200 numbers was built\n"
-           "                from. It takes under 10 seconds on four threads.\n"
+           "                of up to 4,096 bits. It checks that the prime and unsplit\n"
+           "                composite parts returned by factor account for the known prime\n"
+           "                factors and their exponents in 200 numbers. It takes under\n"
+           "                10 seconds on four threads.\n"
            "\n"
            "Options:\n"
            "  --limit N     The limit for exhaustive and bounded, from 1 to 68,719,476,736.\n"
