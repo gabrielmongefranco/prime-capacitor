@@ -70,9 +70,13 @@ proof of GRH for Dirichlet L-functions removes that condition.
   above 3 and a and q share no factor, by their Corollary 1.2. Here phi(q) is
   the count of integers from 1 to q that share no factor with q.
 
-The library searches directly. Both progression functions require a positive
-q and no common factor between a and q. A progression can have primes beyond
-the 64-bit range. Both functions return `std::nullopt` when no answer fits.
+The bounds limit how far the searches need to look. Correctness comes from
+testing each candidate directly. The tests check both bounds where they apply.
+The paper gives no limit for primitive roots, so this documentation claims none.
+
+Both progression functions require a positive q and no common factor between
+a and q. A progression can have primes beyond the 64-bit range. Both
+functions return `std::nullopt` when no answer fits.
 For example, `least_prime_in_progression(6, 5)` returns 11, and
 `least_prime_in_progression(1, UINT64_MAX)` returns `std::nullopt`.
 
