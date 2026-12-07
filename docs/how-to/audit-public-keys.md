@@ -93,8 +93,17 @@ hexadecimal digits. Write `0x` in place of `Modulus=` to make a line that the
 tool reads:
 
 ```sh
-openssl x509 -in certificate.pem -noout -modulus | sed 's/^Modulus=/0x/' > moduli.txt
+modulus="$(openssl x509 -in certificate.pem -noout -modulus)" &&
+    printf '0x%s\n' "${modulus#Modulus=}" > moduli.txt
 ```
+
+Keep the `&&`. A pipeline into `sed` would report success and overwrite
+`moduli.txt` with nothing when OpenSSL cannot read the certificate. Here the
+file is written only after OpenSSL succeeds. A certificate whose key has no
+modulus, such as an elliptic curve key, is read without error, and OpenSSL
+prints `Modulus=No modulus for this public key type`. That text is not a
+modulus, so check what the command wrote before you audit it. The script below
+handles that case for you.
 
 To collect the moduli of every certificate in a folder, save this script as
 `collect-moduli.sh` and run it with `sh collect-moduli.sh` from the folder that
@@ -142,9 +151,11 @@ leaves the earlier `moduli.txt` untouched and writes no partial file.
 A certificate whose key has no modulus, such as an elliptic curve key, is a
 different case. OpenSSL reads it and prints
 `Modulus=No modulus for this public key type`, so the script names the file it
-skipped and goes on. The run also stops with status 1 when the folder holds no
-`.pem` file, because OpenSSL is then asked to read a file name that does not
-exist.
+skipped and goes on. If every certificate in the folder is skipped, the run
+ends with status 0 and writes an empty `moduli.txt`; the audit tool then
+reports that the input holds no moduli and exits with status 2. The run stops
+with status 1 when the folder holds no `.pem` file, because OpenSSL is then
+asked to read a file name that does not exist.
 
 Use the public key or the certificate. Both hold the modulus, so you never need
 to open a private key file for the audit.
@@ -158,7 +169,12 @@ build/bin/prime-capacitor-audit-keys moduli.txt
 ```
 
 Without a file, or with `-` in its place, the tool reads standard input, so you
-can also send the output of the loop above straight to it.
+can also send one modulus straight to it:
+
+```sh
+modulus="$(openssl x509 -in certificate.pem -noout -modulus)" &&
+    printf '0x%s\n' "${modulus#Modulus=}" | build/bin/prime-capacitor-audit-keys -
+```
 
 The repository has a file of synthetic moduli, `tools/audit-keys-example.txt`,
 with one group each for shared primes, close primes, the fingerprint of ROCA (the
@@ -262,7 +278,7 @@ checks only these weaknesses.
 | `small_factor` | A prime factor up to the trial division bound, 65,536 by default. Any composite modulus below 2^64 gets this finding, because it is factored completely. |
 | `not_proven_composite` | The modulus is prime, or it passed the strong probable-prime test to base 2. Moduli of more than 8,192 bits are not tested. Almost every product of two primes fails that test, but a few pass it, so this can also mark a valid modulus, such as 769,602,407,941 * 1,539,204,815,881 = 1,184,575,732,616,401,157,311,021. |
 | `shared_prime` | The modulus has a factor in common with another modulus in the input. Batch greatest common divisors find it, by the method of Heninger, Durumeric, Wustrow, and Halderman, "Mining Your Ps and Qs" (USENIX Security 2012). The factor of the finding is that greatest common divisor, when it is below the modulus. It is a multiple of every prime the two moduli share, so it can be composite. The inputs 105 and 165 give 15. Keys made by a device with too little randomness can share a prime, and a shared prime reveals both private keys. |
-| `close_primes` | The two largest factors of the modulus are close enough together for Fermat's method or the exponent window to split it. The factor of the finding is a divisor of the modulus and is not always a prime. The check returns the square root of a perfect square, so the input 81 gives 9. Fermat's method finds n = p * q when the difference q - p is below about sqrt(8 * steps) * n^(1/4). The exponent window finds them when the difference is below 2^(W/2 + 1) * n^(1/4), for a window of W bits. Böck found such keys in real devices, as "Fermat Factorization in the Wild" (CVE-2022-26320, its number in the Common Vulnerabilities and Exposures list) describes. |
+| `close_primes` | The modulus splits into two factors near its square root, close enough together for Fermat's method or the exponent window to find them. They are not the largest divisors of the modulus. The factor of the finding is a divisor of the modulus and is not always a prime. The check returns the square root of a perfect square, so the input 81 gives 9. Fermat's method finds n = p * q when the difference q - p is below about sqrt(8 * steps) * n^(1/4). The exponent window finds them when the difference is below 2^(W/2 + 1) * n^(1/4), for a window of W bits. Böck found such keys in real devices, as "Fermat Factorization in the Wild" (CVE-2022-26320, its number in the Common Vulnerabilities and Exposures list) describes. |
 | `p_minus_1`, `p_plus_1`, `ecm` | A factor found by Pollard's p - 1 method, Williams' p + 1 method, or the elliptic curve method. These run only when you give them bounds, and only on odd moduli that no earlier check found a factor of. |
 | `roca_fingerprint` | The fingerprint of the ROCA weakness (CVE-2017-15361), for moduli of 512 bits or more. A widely used public-key library made each prime from a power of 65537 modulo a product of small primes, as Nemec and others describe in "The Return of Coppersmith's Attack" (ACM CCS 2017). The test is exact. It checks whether some exponent a makes the modulus congruent to 65537^a modulo the product of the primes from 2 to 167. |
 
