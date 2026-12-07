@@ -82,27 +82,31 @@ packaging/build-package.sh --target linux-x86_64 --link static
 
 It runs these steps, and stops at the first failure:
 
-1. Configure and build an optimized library, with the tools, and with no test or
+1. Empty the build folder. Everything in it goes, so the script first refuses a folder
+   that holds the repository and a folder holding files it did not create. It leaves an
+   empty marker file named `.prime-capacitor-build` behind, which is how a later run
+   knows the folder is its own.
+2. Configure and build an optimized library, with the tools, and with no test or
    benchmark programs.
-2. Install the result into a staging folder, with one `lib` folder on every system so
+3. Install the result into a staging folder, with one `lib` folder on every system so
    that the archive is the same shape everywhere.
-3. Run the certificate checker from the staging folder on the example certificate. A
+4. Run the certificate checker from the staging folder on the example certificate. A
    program in the package is the only file that has to find the shared library on its
    own, so this step proves the package records where the library sits.
-4. Configure the consumer project in `packaging/smoke-test/` against the staging folder,
+5. Configure the consumer project in `packaging/smoke-test/` against the staging folder,
    through `find_package`, exactly as another project would.
-5. Build a C++ program and a C program against it, and run both. The C program is there
+6. Build a C++ program and a C program against it, and run both. The C program is there
    because a C caller must be able to link a C++ library without naming the C++ runtime.
-6. Configure and run a second consumer project that is written only in C. A project with
+7. Configure and run a second consumer project that is written only in C. A project with
    no C++ of its own cannot pick the C++ runtime the static library needs, so this proves
    the package names that runtime itself.
-7. Compile the C program again with the flags pkg-config reports, and run it again. This
+8. Compile the C program again with the flags pkg-config reports, and run it again. This
    step runs only where all four of its conditions hold: the build is not a cross build,
    the system is not Windows, and both `pkg-config` and a `cc` compiler are on the path.
    So it is skipped for the two ARM targets, whose programs cannot run on the build
    machine, on Windows, where the runner's `pkg-config` is a different program of the
    same name, and on any machine missing one of the two commands.
-8. Write the archive and its SHA-256 checksum.
+9. Write the archive and its SHA-256 checksum.
 
 The workflow adds two checks around the script. On Linux it prints the oldest C library
 each file in the package can run against, and on macOS it confirms with `lipo` that the
@@ -114,7 +118,9 @@ checks answers it knows: 97 is prime, 91 is not, the next prime after 7 is 11, t
 2^128 + 51, and 600851475143 is 71 times 839 times 1471 times 6857.
 
 You can run the same script on your own computer. It writes into `build/` and
-`packages/`, and both are left out of version control.
+`packages/`, and both are left out of version control. Pass `--build-directory` only for
+a folder you are happy to lose, because the script empties it before every build. Do not
+name `build/` itself if you keep your own build of the library there.
 
 ### Publication of a release
 

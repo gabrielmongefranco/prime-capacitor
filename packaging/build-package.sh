@@ -3,10 +3,11 @@
 # packaging/build-package.sh
 # Author(s): Gabriel Mongefranco
 # Created: 2026-12-06
-# Last Modified: 2026-12-06
-# Summary: Builds the library for one target, installs it into a staging
-#          folder, checks the result with a consumer smoke test, and writes a
-#          release archive with a checksum beside it.
+# Last Modified: 2026-12-07
+# Summary: Empties a build folder that it is allowed to delete, builds the
+#          library for one target in it, installs the result into a staging
+#          folder, checks that with a consumer smoke test, and writes a release
+#          archive with a checksum beside it.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -50,7 +51,10 @@ Options:
   --emulator COMMAND        Command that runs a program built for the target,
                             such as qemu-aarch64-static, for a cross build.
   --cmake-argument ARG      One more argument for the configure step. Repeatable.
-  --build-directory DIR     Where to build. The default is under build/.
+  --build-directory DIR     Where to build. The default is under build/. This
+                            folder is deleted before every build, so name a
+                            folder of its own, not one holding anything you
+                            want to keep.
   --output-directory DIR    Where to write the archive. The default is packages/.
   --skip-smoke-test         Build and archive without running the smoke test.
   --help                    Print this message.
@@ -127,28 +131,43 @@ BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd)"
 # Everything in the build folder is deleted before the build starts, so the
 # folder has to be one that can be thrown away. The two checks below refuse a
 # folder that holds the repository, which would take the checkout with it, and
-# a folder holding files this script did not write.
+# a folder holding files this script did not create.
+#
+# A symbolic link is followed to the folder it names, so that a link to the
+# repository is recognized as the repository, and so that the delete below
+# empties the folder rather than removing the link and leaving the folder
+# behind under a name nothing points to.
+BUILD_DIRECTORY_LINK="${BUILD_DIRECTORY}"
+BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd -P)"
 BUILD_MARKER_FILE="${BUILD_DIRECTORY}/.prime-capacitor-build"
-# Symbolic links are followed first, so that a link to the repository is
-# recognized as the repository.
-BUILD_DIRECTORY_REAL="$(cd "${BUILD_DIRECTORY}" && pwd -P)"
 REPOSITORY_DIRECTORY_REAL="$(cd "${REPOSITORY_DIRECTORY}" && pwd -P)"
 case "${REPOSITORY_DIRECTORY_REAL%/}/" in
-    "${BUILD_DIRECTORY_REAL%/}"/*)
-        echo "Error: ${BUILD_DIRECTORY} is the repository itself, or a folder that holds it." >&2
+    "${BUILD_DIRECTORY%/}"/*)
+        if [ "${BUILD_DIRECTORY_LINK}" = "${BUILD_DIRECTORY}" ]; then
+            echo "Error: ${BUILD_DIRECTORY} is the repository itself, or a folder that holds it." >&2
+        else
+            echo "Error: ${BUILD_DIRECTORY_LINK} leads to ${BUILD_DIRECTORY}, which is the" >&2
+            echo "repository itself, or a folder that holds it." >&2
+        fi
         echo "The build folder is deleted before each build. Name a folder of its own," >&2
         echo "such as build/package-${PACKAGE_SUFFIX}." >&2
         exit 2
         ;;
 esac
-if [ -n "$(ls -A "${BUILD_DIRECTORY}")" ] \
-    && [ ! -f "${BUILD_DIRECTORY}/CMakeCache.txt" ] \
-    && [ ! -f "${BUILD_MARKER_FILE}" ]; then
-    echo "Error: ${BUILD_DIRECTORY} already holds files, and none of them came from a build." >&2
-    echo "The build folder is deleted before each build. Name an empty folder, or one" >&2
-    echo "this script has built in before." >&2
+# Only the marker file this script leaves behind counts as permission to
+# delete the folder. A CMake cache is not enough, because a folder holding
+# somebody's own build of this library has one too, and that build is the
+# folder the project's own instructions tell a reader to create.
+if [ -n "$(ls -A "${BUILD_DIRECTORY}")" ] && [ ! -f "${BUILD_MARKER_FILE}" ]; then
+    echo "Error: ${BUILD_DIRECTORY} holds files that this script did not create." >&2
+    echo "It deletes the whole build folder before each build, so it uses only an empty" >&2
+    echo "folder or one it has used before. Name a folder of its own, such as" >&2
+    echo "build/package-${PACKAGE_SUFFIX}, or empty this one yourself first." >&2
     exit 2
 fi
+# The folder is recorded as this script's own before anything is deleted, so
+# that a delete stopped halfway still leaves a folder a later run accepts.
+: > "${BUILD_MARKER_FILE}"
 STAGING_DIRECTORY="${BUILD_DIRECTORY}/staging"
 SMOKE_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test"
 C_ONLY_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test-c-only"
@@ -194,8 +213,6 @@ if [ "${#EXTRA_CMAKE_ARGUMENTS[@]}" -gt 0 ]; then
 fi
 
 rm -rf "${BUILD_DIRECTORY}"
-# The marker lets a later run delete this folder without inspecting what is in
-# it, because the folder is then known to be one this script owns.
 mkdir -p "${BUILD_DIRECTORY}"
 : > "${BUILD_MARKER_FILE}"
 

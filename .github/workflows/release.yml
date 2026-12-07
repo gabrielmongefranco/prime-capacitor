@@ -54,8 +54,8 @@ jobs:
   ### Check The Tag ###
   # A release tag has to agree with the version in the build file, because the
   # file names inside every archive carry that version. The check runs before
-  # any package is built, so a mistyped tag fails in under a minute. On a pull
-  # manual run there is no tag, and the job ends at once.
+  # any package is built, so a mistyped tag fails in under a minute. A manual
+  # run has no tag, so the job ends at once.
   check-version:
     name: Tag matches the version in the build file
     runs-on: ubuntu-latest
