@@ -119,9 +119,10 @@ each file in the package can run against, and on macOS it confirms with `lipo` t
 library really holds both processor families.
 
 Before any of that, the workflow runs `packaging/check-packaging-scripts.sh`, which checks
-how the scripts read the names you give them: a build folder whose path holds spaces and
-parentheses, a path that begins with a hyphen, a relative path read while `CDPATH` is set,
-and a target name that is a path rather than a name. It builds no library and takes a few
+how the scripts read the names you give them: the compiler flags reported for a folder
+whose path holds spaces and parentheses, a build folder whose name begins with a hyphen, a
+relative build folder name read while `CDPATH` is set, and a target name that is a path
+rather than a name. It builds no library and takes a few
 seconds, so you can run it yourself after changing a packaging script.
 
 The smoke test checks that the library reports the version its package claims, and then

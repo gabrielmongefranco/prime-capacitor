@@ -114,11 +114,15 @@ fi
 echo "==> Checking the handling of build folder names"
 
 # A folder name that begins with a hyphen is a name, not an option, and every
-# command that receives it has to read it as one.
-HYPHEN_DIRECTORY="$(prime_capacitor_claim_build_folder \
-    "${REPOSITORY_DIRECTORY}" "${WORK_DIRECTORY}/-check-build" "build/example")"
+# command that receives it has to read it as one. The name is passed bare and
+# from inside the folder that holds it, because a hyphen only looks like an
+# option when it is the first character of the argument.
+mkdir -p "${WORK_DIRECTORY}/hyphen"
+HYPHEN_DIRECTORY="$(cd "${WORK_DIRECTORY}/hyphen" \
+    && prime_capacitor_claim_build_folder \
+        "${REPOSITORY_DIRECTORY}" "-check-build" "build/example")"
 expect_equal "a folder name beginning with a hyphen is claimed" \
-    "${HYPHEN_DIRECTORY##*/}" "-check-build"
+    "${HYPHEN_DIRECTORY}" "$(cd "${WORK_DIRECTORY}/hyphen" && pwd -P)/-check-build"
 
 # A search path for cd must not change which folder a relative name means.
 mkdir -p "${WORK_DIRECTORY}/elsewhere/candidate" "${WORK_DIRECTORY}/here"
