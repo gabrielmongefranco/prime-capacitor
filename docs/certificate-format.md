@@ -313,7 +313,10 @@ never rejects a valid certificate.
 One elliptic curve step whose number has w words costs about w^3 work units:
 m/q and q have about 64w bits together, each bit takes about 1.5 point
 additions, and each addition is dominated by one modular inverse, whose cost
-grows with w^2. A Pocklington step is one modular power of the same order.
+grows with w^2. A Pocklington step that passes evaluates two modular powers,
+a^(n - 1) and a^((n - 1)/q) modulo n, and one greatest common divisor. Each
+exponent has at most as many bits as n, so the step costs work of the same
+order. A step whose first power is wrong stops there.
 
 The work limit was measured on a 4-core cloud computer with the AVX-512 IFMA
 (integer fused multiply-add) instructions (GCC 13.3, optimized build), with one elliptic curve step whose
@@ -334,8 +337,10 @@ that power of two, so the q of the next step is at least one bit shorter. A
 certificate therefore has at most two steps of each size. Two steps at
 every size below 2,048 bits need only about 35 million units, and by the
 growth of time with size in the table, those steps would take about three
-minutes more. The worst case is therefore about 19 minutes, which is below
-the 30 minutes that the design allowed, so the limit stays at 2^28 units. A typical valid certificate is far
+minutes more. The worst case on that computer is therefore about 19 minutes,
+which is below the 30 minutes that the design allowed, so the limit stays at
+2^28 units. The checker counts work units and has no time limit of its own,
+so every time here is an estimate for the computer that was measured. A typical valid certificate is far
 below the limit: the prover's 2,048-bit certificates took 3.2 to 3.8 seconds
 to check. The `test-primality-certificate` program repeats this measurement
 with `--extended`.
@@ -417,7 +422,9 @@ instead of the copyright sign, which the grammar does not allow:
   bits, chains that mix both, and small steps.
 - **`prover-256.txt`, `prover-512.txt` and `prover-1024.txt`**, written by
   `prove_prime_ecpp` with seed 1 for the largest primes below 2^256, 2^512
-  and 2^1024. The tests check that the prover still writes the same steps.
+  and 2^1024. The checker must accept all three on every build. The tests
+  also check that the prover still writes the same steps: for
+  `prover-256.txt` on every build, and for the other two in the long tier.
 
 ### Problem names and messages
 

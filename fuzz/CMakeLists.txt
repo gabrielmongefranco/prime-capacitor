@@ -2,7 +2,7 @@
 # fuzz/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-02
+# Last Modified: 2026-12-07
 # Summary: Builds two fuzz targets for libFuzzer, one for the library's
 #          operations and one for the certificate checker, and for each a
 #          standalone program that runs the same checks with any compiler.
@@ -75,9 +75,11 @@ endif()
 # the Microsoft compiler do not include it.
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC)
     message(WARNING
-        "The fuzz target prime-capacitor-fuzz was left out because it needs Clang with libFuzzer, "
-        "and this build uses ${CMAKE_CXX_COMPILER_ID}. Only prime-capacitor-fuzz-standalone will be built. "
-        "To build the fuzz target, configure again with -DCMAKE_CXX_COMPILER=clang++.")
+        "The fuzz targets prime-capacitor-fuzz and prime-capacitor-fuzz-certificate were left out because "
+        "they need Clang with libFuzzer, and this build uses ${CMAKE_CXX_COMPILER_ID}. The standalone "
+        "programs prime-capacitor-fuzz-standalone and prime-capacitor-fuzz-certificate-standalone are still "
+        "built, and they run the same checks on fixed inputs. To build the fuzz targets as well, configure "
+        "again with -DCMAKE_CXX_COMPILER=clang++.")
     return()
 endif()
 
