@@ -133,7 +133,6 @@ fi
 # whole folder is deleted below.
 BUILD_DIRECTORY="$(prime_capacitor_claim_build_folder \
     "${REPOSITORY_DIRECTORY}" "${BUILD_DIRECTORY}" "build/package-${PACKAGE_SUFFIX}")"
-BUILD_MARKER_FILE="${BUILD_DIRECTORY}/.prime-capacitor-build"
 STAGING_DIRECTORY="${BUILD_DIRECTORY}/staging"
 SMOKE_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test"
 C_ONLY_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test-c-only"
@@ -180,7 +179,7 @@ fi
 
 rm -rf "${BUILD_DIRECTORY}"
 mkdir -p "${BUILD_DIRECTORY}"
-: > "${BUILD_MARKER_FILE}"
+prime_capacitor_write_build_marker "${BUILD_DIRECTORY}"
 
 echo "==> Configuring ${PACKAGE_SUFFIX}"
 cmake "${CONFIGURE_ARGUMENTS[@]}"

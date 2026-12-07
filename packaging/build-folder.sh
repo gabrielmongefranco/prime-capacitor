@@ -40,6 +40,22 @@ prime_capacitor_require_plain_name() {
     esac
 }
 
+### Record A Folder As A Build Folder ###
+
+# The marker says what the folder is for, in words, because it is the one file
+# that tells these scripts they may empty the folder. It names the folder it
+# was written for, so that a copy of it somewhere else means nothing.
+#
+# Argument: the folder, already resolved.
+prime_capacitor_write_build_marker() {
+    cat > "$1/.prime-capacitor-build" <<MARKER
+This folder is a build folder of the Prime Capacitor packaging scripts.
+They empty it completely before every build. Delete this file, or the folder,
+if you want to keep anything in it.
+folder: $1
+MARKER
+}
+
 ### Claim A Folder That May Be Emptied ###
 
 # Everything in a build folder is deleted before a build starts, so the folder
@@ -114,14 +130,16 @@ prime_capacitor_claim_build_folder() {
     # Only the marker file counts as permission to delete the folder. A CMake
     # cache is not enough, because a folder holding somebody's own build of
     # this library has one too, and that build is the folder the project's own
-    # instructions tell a reader to create.
-    if [ -n "${contents}" ] && [ ! -f "${marker_file}" ]; then
+    # instructions tell a reader to create. The marker names the folder it was
+    # written for, so a copy of it that arrives with restored or unpacked files
+    # does not hand over a different folder.
+    if [ -n "${contents}" ] && ! grep -qxF "folder: ${build_directory}" "${marker_file}" 2>/dev/null; then
         echo "Error: ${build_directory} holds files that these scripts did not create." >&2
         echo "The whole build folder is deleted before each build, so only an empty folder" >&2
         echo "or one these scripts have used before is accepted. Name a folder of its own," >&2
         echo "such as ${suggestion}, or empty this one yourself first." >&2
         return 2
     fi
-    : > "${marker_file}" || return 2
+    prime_capacitor_write_build_marker "${build_directory}" || return 2
     echo "${build_directory}"
 }

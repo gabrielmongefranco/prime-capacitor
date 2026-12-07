@@ -83,9 +83,10 @@ packaging/build-package.sh --target linux-x86_64 --link static
 It runs these steps, and stops at the first failure:
 
 1. Empty the build folder. Everything in it goes, so the script first refuses a folder
-   that holds the repository and a folder holding files it did not create. It leaves an
-   empty marker file named `.prime-capacitor-build` behind, which is how a later run
-   knows the folder is its own.
+   that holds the repository and a folder holding files it did not create. It leaves a
+   file named `.prime-capacitor-build` behind, which says what the folder is for and
+   names the folder itself, and that file is how a later run knows the folder is its
+   own. Delete it, and the folder is no longer one the scripts will empty.
 2. Configure and build an optimized library, with the tools, and with no test or
    benchmark programs.
 3. Install the result into a staging folder, with one `lib` folder on every system so

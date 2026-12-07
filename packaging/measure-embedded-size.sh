@@ -45,7 +45,6 @@ prime_capacitor_require_plain_name "${FLOATING_POINT_UNIT}" "floating-point unit
 BUILD_DIRECTORY="$(prime_capacitor_claim_build_folder \
     "${REPOSITORY_DIRECTORY}" "${REPOSITORY_DIRECTORY}/build/embedded-${PROCESSOR}" \
     "build/embedded-cortex-m7")"
-BUILD_MARKER_FILE="${BUILD_DIRECTORY}/.prime-capacitor-build"
 
 ### Compile The Library For The Microcontroller ###
 
@@ -53,7 +52,7 @@ BUILD_MARKER_FILE="${BUILD_DIRECTORY}/.prime-capacitor-build"
 # supplies its own startup code and linker script.
 rm -rf "${BUILD_DIRECTORY}"
 mkdir -p "${BUILD_DIRECTORY}"
-: > "${BUILD_MARKER_FILE}"
+prime_capacitor_write_build_marker "${BUILD_DIRECTORY}"
 cmake -S "${REPOSITORY_DIRECTORY}" -B "${BUILD_DIRECTORY}" \
     -DCMAKE_BUILD_TYPE=MinSizeRel \
     -DCMAKE_TOOLCHAIN_FILE="${REPOSITORY_DIRECTORY}/packaging/toolchains/bare-metal-arm.cmake" \
