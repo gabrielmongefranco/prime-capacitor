@@ -124,8 +124,12 @@ Both primality tests are Miller-Rabin tests. They differ only in the bases.
 
 To test an odd number n, write n - 1 as d * 2^s with d odd. The number n passes
 for a base a when a^d leaves a remainder of 1 or n - 1, or when squaring that
-value up to s - 1 times gives n - 1. Every prime passes for every base. A
-number that fails for one base is composite, and the failure is a proof.
+value up to s - 1 times gives n - 1. A prime passes for every base that it
+does not divide. A base that n divides leaves a remainder of 0 and fails the
+test, so 7 does not pass for base 7. A number that fails for a base it does
+not divide is composite, and the failure is a proof. The bounded-base test
+uses only bases smaller than n, and the checker of the certificates skips a
+base that leaves 0.
 
 #### Fixed-base test
 
@@ -900,22 +904,44 @@ flowchart TD
 6. Strict mode throws `ProofNotFoundError`, and the message names the methods
    it tried. In C the strict decimal functions return `PC_NO_PROOF`.
 
-With the current table of class polynomials, ECPP usually answers unknown
-above about 3,000 bits, so strict mode throws there after it has spent the
-time of the attempt, unless the number has a special form. The
+Step 4 decides most large numbers, because APR-CL has answered every number
+of up to 4,096 bits in the tests. For the 3,072-bit prime 2^3072 - 47, strict
+mode returns true, and APR-CL gives that answer. A number only reaches ECPP
+when it has more than 4,096 bits or APR-CL answers unknown. With the current
+table of class polynomials, ECPP usually answers unknown above about 3,000
+bits, so a number that reaches step 5 above that size usually ends at step 6,
+after the time of the attempt. The
 [usage page](usage.md#strict-mode-for-large-numbers) gives the measured times.
 
 #### APR-CL
 
 APR-CL is the test of Adleman, Pomerance and Rumely in the form of Cohen and
-Lenstra, which uses Jacobi sums. It picks two numbers: t, from a fixed list of
-26 values from 60 to 21,621,600, and s, the product of the primes q for which
-q - 1 divides t, with s^2 > n. For each pair of a prime p dividing t and a
-prime q dividing s, it checks a power of a Jacobi sum in the ring of
-p^k-th roots of unity modulo n. A composite n fails one of these checks,
-fails condition L_p, or shows a factor in the final trial division by the
-numbers n^i mod s. The answer for a prime rests on the theorems of Cohen and
-Lenstra (1984) and needs no unproven hypothesis.
+Lenstra, which uses Jacobi sums. It picks two numbers, t and s, and it needs
+s^2 > n. The number t comes from a fixed list of 26 values from 60 to
+21,621,600. Section 4 of the Cohen and Lenstra paper defines e(t) as 2 times
+the product of q^(v_q(t) + 1) over the primes q for which q - 1 divides t,
+where v_q(t) counts how many times q divides t. The leading 2 raises the
+exponent of the prime 2 to v_2(t) + 2. The test takes the first listed t whose
+e(t) squared is larger than n and starts from s = e(t). It then removes whole
+odd prime powers from s, in order of their estimated cost per bit of size,
+most expensive first. It removes a power only while s^2 > n still holds, and
+it always keeps the power of 2. The t that the test works with afterwards is
+the smallest t for which s divides e(t), computed from the prime powers that
+are left.
+
+For n = 2^64 + 13 the chosen t is 60 and
+e(60) = 2^4 * 3^2 * 5^2 * 7 * 11 * 13 * 31 * 61 = 6,814,407,600. Nothing can
+be removed there, because dividing s by any of its odd primes would bring s^2
+below n, so s stays 6,814,407,600. The product of the distinct primes alone is
+56,786,730, and its square is smaller than n, so that product would not serve
+as s.
+
+For each pair of a prime p dividing t and a prime q dividing s, it checks a
+power of a Jacobi sum in the ring of p^k-th roots of unity modulo n. A
+composite n fails one of these checks, fails condition L_p, or shows a factor
+in the final trial division by the numbers n^i mod s. The answer for a prime
+rests on the theorems of Cohen and Lenstra (1984) and needs no unproven
+hypothesis.
 
 - **Unknown.** Condition L_p can need an extra prime q, which the test
   searches for. The search stops after 50 candidates, and then the answer is
@@ -960,9 +986,16 @@ same certificate for every thread count.
   the number of points are not part of the proof, so an error in any of them
   can only make a step fail, never prove a composite number prime.
 - **Answers.** Prime comes with a certificate that the checker has accepted.
-  Composite comes with a factor or a base to which n fails the strong test,
-  both checked again before the function returns. Unknown means that the
-  down-run ran out of discriminants, backtracks or work.
+  Composite comes with an empty certificate, because `EcppProof` holds only
+  the answer and the certificate. A number below 2^64 gets the exact answer of
+  the fixed-base test, and a larger even number or one that fails the strong
+  test to base 2 is composite from that test alone. When the chain of curves
+  reports a composite number instead,
+  `confirmed_ecpp_composite` checks its evidence before the function returns:
+  a reported factor must be a proper divisor of n, and a reported base must be
+  one to which n fails the strong test. A missing or wrong one throws
+  `InternalError`. Unknown means that the down-run ran out of discriminants,
+  backtracks or work.
 
 #### Certificates and the checker
 

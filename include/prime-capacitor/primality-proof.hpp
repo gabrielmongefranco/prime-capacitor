@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 primality-proof.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-07
 Summary: C++17 interface for the primality proofs of large numbers: the APR-CL
          test, elliptic curve primality proving (ECPP) with a certificate, and
          the certificate checker.
@@ -98,7 +98,8 @@ struct EcppOptions {
     std::uint64_t seed = 1;
 };
 
-/// The result of prove_prime_ecpp.
+/// The result of prove_prime_ecpp. These two members are the whole answer, so
+/// a composite result gives the caller no factor and no base.
 struct EcppProof {
     ProofResult result = ProofResult::unknown;
     /// The certificate when result is prime, and empty otherwise. It has
@@ -108,12 +109,15 @@ struct EcppProof {
 
 /// Proves n prime with elliptic curve primality proving and writes a
 /// certificate that check_primality_certificate accepts. Returns prime only
-/// after its own certificate passes that check. Returns composite only with
-/// a factor of n or a base to which n fails the strong test, both checked
-/// again before the function returns. Returns unknown when it cannot finish
-/// within its built-in limits. With the built-in table of class polynomials
-/// this is the usual answer above about 3,000 bits, and it can come after
-/// minutes of work; the documentation gives measured times.
+/// after its own certificate passes that check. A composite result holds no
+/// evidence: a number below 2^64 gets the answer of the fixed-base test, and
+/// a larger even number or one that fails the strong test to base 2 is
+/// composite from that test alone. When the chain of curves reports a
+/// composite number, the library checks its factor, or the base to which n
+/// fails the strong test, before the function returns. Returns unknown when
+/// it cannot finish within its built-in limits. With the built-in table of
+/// class polynomials this is the usual answer above about 3,000 bits, and it
+/// can come after minutes of work; the documentation gives measured times.
 ///
 /// Throws std::invalid_argument when options.thread_count is above
 /// maximum_thread_count, std::length_error when n has more than
