@@ -105,8 +105,9 @@ measured speed.
   instructions, the bounded-base test for large numbers runs 8 bases at once
   in 512-bit registers. The library checks the processor and the
   operating system when it runs, and uses the 64-bit arithmetic otherwise. On
-  the test computer, primes of 128 to 2,048 bits were proven 5 to 6.4 times as
-  fast. The [architecture page](architecture.md#arithmetic-with-avx-512-ifma)
+  the test computer, the bounded-base test ran 5 to 6.4 times as fast with
+  IFMA for the measured primes of 128 to 2,048 bits. The
+  [architecture page](architecture.md#arithmetic-with-avx-512-ifma)
   describes it, and the [benchmarks page](benchmarks.md#effect-of-ifma) has the
   measurements.
 - The tests have a quick tier that runs on every commit and a long tier that

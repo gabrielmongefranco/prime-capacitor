@@ -484,11 +484,11 @@ std::uint64_t hundredth = prime_capacitor::nth_prime(100);                   // 
 
 | Call | Time | Memory |
 |---|---|---|
-| `count_primes(10^12)` | 0.59 s | 12 MB |
-| `count_primes(10^13)` | 2.8 s | 38 MB |
-| `count_primes(10^14)` | 22 s | 120 MB |
-| `nth_prime(10^11)` | 1.2 s | under 40 MB |
-| `nth_prime(10^12)` | 7.1 s | under 120 MB |
+| `count_primes(1'000'000'000'000)` | 0.59 s | 12 MB |
+| `count_primes(10'000'000'000'000)` | 2.8 s | 38 MB |
+| `count_primes(100'000'000'000'000)` | 22 s | 120 MB |
+| `nth_prime(100'000'000'000)` | 1.2 s | under 40 MB |
+| `nth_prime(1'000'000'000'000)` | 7.1 s | under 120 MB |
 | `count_primes_between` over 10^9 numbers near 10^12 | 1.7 s | under 10 MB |
 | `count_primes_between` over 10^9 numbers just below 2^64 | 15 s | about 400 MB |
 
