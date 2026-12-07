@@ -26,7 +26,8 @@ IFMA (integer fused multiply-add) instructions let the bounded-base test
 check 8 bases at once. The [IFMA measurements](#effect-of-ifma) compare that
 test with and without the instructions. With IFMA disabled, those runs took
 5 to 6.4 times as long. Each row uses one core unless it lists several
-threads. To measure your own computer, build and run the benchmark.
+threads. Your numbers will differ. To measure your own computer, build the
+library and run:
 
 ```sh
 build/bin/prime-capacitor-benchmark
