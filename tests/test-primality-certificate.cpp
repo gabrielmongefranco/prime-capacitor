@@ -3,10 +3,11 @@ This file is part of Prime Capacitor
 test-primality-certificate.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-07
 Summary: Tests of the certificate checker: its limits; the name and the
          message of every problem; the committed certificates in
-         data/certificates, which it must accept, and the forged one, which
+         data/certificates, which it must accept, including the prover's
+         certificates of 256, 512 and 1,024 bits, and the forged one, which
          it must reject; one hand-built certificate for each problem, with
          the expected problem and line; every single change to the committed
          certificates, which it must reject unless the changed value is
@@ -551,6 +552,35 @@ void check_committed_certificates() {
         // The small step of the forged certificate is valid on its own.
         const std::string q = layout.numbers.back().value.to_decimal();
         expect_valid("the small step of the forged certificate", small_step_certificate(q), q);
+    }
+}
+
+// ### The Prover's Certificates ###
+
+/// The checker must accept the three certificates that `prove_prime_ecpp`
+/// wrote for the largest primes below 2^256, 2^512 and 2^1024. They are kept
+/// out of valid_certificate_names, because every change of the tampering
+/// suite would then be checked against them as well, which takes far longer
+/// than the smaller certificates. Checking all three with both overloads
+/// takes about 1.2 seconds in an optimized build.
+void check_prover_certificates() {
+    for (const int bits : {256, 512, 1024}) {
+        const std::string name = "prover-" + std::to_string(bits) + ".txt";
+        const std::string text = read_certificate(name);
+        if (text.empty()) {
+            continue;
+        }
+        const Layout layout = layout_of(text);
+        const BigInteger& number = layout.numbers.front().value;
+        CHECK_AT(name, number.bit_length() == static_cast<std::size_t>(bits));
+        expect_valid(name, text, number.to_decimal());
+
+        // The overload with n accepts the certificate for its own number only.
+        const CertificateCheck same = prime_capacitor::check_primality_certificate(text, number);
+        CHECK_AT(name, same.valid);
+        CHECK_AT(name, same.n == number);
+        const BigInteger other = number.plus(2);
+        expect_problem(name + " for another number", text, CertificateProblem::wrong_number, 3, &other);
     }
 }
 
@@ -1441,6 +1471,7 @@ void run_tests() {
         return;
     }
     check_committed_certificates();
+    check_prover_certificates();
     check_one_case_per_problem(example);
     check_order_between_steps();
     check_malformed_input(example);

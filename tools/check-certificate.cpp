@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 check-certificate.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-07
 Summary: The command-line checker of primality certificates. It reads one
          certificate from a file or from standard input in binary mode,
          checks it with the library's certificate checker, and prints the
@@ -110,9 +110,11 @@ void print_help() {
                  "Usage:\n"
                  "  prime-capacitor-check-certificate [--number DECIMAL] FILE\n"
                  "\n"
-                 "FILE holds the certificate. With -, the tool reads standard input. The tool\n"
-                 "reads at most 33,554,432 bytes (32 MiB), the most a certificate may have.\n"
-                 "The certificate must use line feeds only, without carriage returns.\n"
+                 "FILE holds the certificate. With -, the tool reads standard input. A\n"
+                 "certificate may have at most 33,554,432 bytes (32 MiB). The tool reads one\n"
+                 "byte more than that, so that it can tell a file above the limit from a file\n"
+                 "at the limit. The certificate must use line feeds only, without carriage\n"
+                 "returns.\n"
                  "\n"
                  "Options:\n"
                  "  --number DECIMAL  Check that the certificate proves this number prime,\n"
@@ -132,8 +134,8 @@ void print_help() {
                  "  0  The certificate proves that its number is prime.\n"
                  "  1  The certificate was checked and does not prove it.\n"
                  "  2  The command line has an error, or the file could not be read.\n"
-                 "  3  The check could not finish, because memory ran out or because of a\n"
-                 "     defect in the program.\n";
+                 "  3  The check could not finish, because the verdict could not be written,\n"
+                 "     because memory ran out, or because of a defect in the program.\n";
 }
 
 // ### Command Line ###

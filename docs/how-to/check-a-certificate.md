@@ -124,19 +124,23 @@ lists every problem name and the order in which the checks run.
 | 0 | The certificate proves that its number is prime. | Nothing. |
 | 1 | The certificate was checked and does not prove it. | Read the problem and its line. Ask whoever made the certificate for a new one. |
 | 2 | The command line has an error, or the file could not be read. | Check the options and the path, and run the tool again. |
-| 3 | The check could not finish, because memory ran out or because of a defect in the tool. | Free memory and try again. If it happens again, report it as a GitHub issue. |
+| 3 | The check could not finish. The verdict could not be written, memory ran out, or the tool has a defect. | If you sent the output to a file or to another program, check that the disk has free space and that the other program is still reading. Otherwise free memory and run the tool again. If it happens again, report it as a GitHub issue. |
 
 ### Cost and limits
 
-- The tool reads at most 32 MiB. A larger file gets `too_large` without being
-  read further.
+- A certificate may have at most 33,554,432 bytes (32 MiB). The tool reads one
+  byte more than that, so that it can tell a file above the limit from a file
+  at the limit. A file above the limit gets `too_large`, and the rest of it is
+  not read.
 - A line may have at most 5,000 bytes, and a number at most 4,933 digits,
   which allows numbers of up to 16,384 bits.
 - The work of a certificate is limited. A certificate that needs more work
-  than the limit allows gets `too_much_work` before any arithmetic, so no file
-  can keep the tool busy for more than about a quarter of an hour. The
-  [format page](../certificate-format.md#work-and-time) gives the measured
-  times.
+  than the limit allows gets `too_much_work` before any arithmetic. The limit
+  counts units of arithmetic rather than seconds, so the tool has no time
+  limit of its own. On the computer that the
+  [format page](../certificate-format.md#work-and-time) measured, a
+  certificate that uses the whole limit takes at most about 19 minutes, and
+  that page gives the measured times for each size.
 - On one core of a 4-core cloud computer, checking a certificate took about
   0.013 seconds at 256 bits, 0.07 seconds at 512 bits, 0.47 seconds at 1,024
   bits and 3.6 seconds at 2,048 bits.

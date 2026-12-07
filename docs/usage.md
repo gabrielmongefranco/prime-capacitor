@@ -75,7 +75,7 @@ program names end in `.exe`. To build a shared library, add
 | `PRIME_CAPACITOR_BUILD_BENCHMARKS` | `ON` | Builds the benchmark program. |
 | `PRIME_CAPACITOR_BUILD_TOOLS` | `ON` | Builds the full verification tool and the key audit tool, `prime-capacitor-audit-keys`. |
 | `PRIME_CAPACITOR_LONG_TESTS` | `OFF` | Makes the tests that have a long tier run it, and adds a longer run of the verification tool. The long tier does every quick check and adds the large sweeps. |
-| `PRIME_CAPACITOR_BUILD_FUZZERS` | `OFF` | Builds the fuzz target. It needs Clang. |
+| `PRIME_CAPACITOR_BUILD_FUZZERS` | `OFF` | Builds the fuzz programs. The two libFuzzer targets, `prime-capacitor-fuzz` and `prime-capacitor-fuzz-certificate`, need Clang with libFuzzer. The two standalone programs, `prime-capacitor-fuzz-standalone` and `prime-capacitor-fuzz-certificate-standalone`, run the same checks on fixed inputs and build with any compiler. |
 | `PRIME_CAPACITOR_SANITIZERS` | empty | Builds with the listed sanitizers, such as `address,undefined`. GCC and Clang only. |
 | `PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY` | `OFF` | Uses the portable 128-bit multiplication on every compiler, and leaves out the MULX, ADCX, and ADOX loop and the AVX-512 IFMA code described below, so you can test the code that a compiler without a 128-bit type would run. |
 | `PRIME_CAPACITOR_WARNINGS_AS_ERRORS` | `OFF` | Stops the build on any compiler warning. |

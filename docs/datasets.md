@@ -150,8 +150,11 @@ The run takes about 2 minutes.
 certificate for a composite number that the checker must reject, certificates
 written by `tools/generate-test-certificates.py` for numbers of 65 to 256 bits,
 and certificates that `prove_prime_ecpp` wrote for the largest primes below
-2^256, 2^512 and 2^1024. The tests check every one of them on every build. To
-confirm that the generated ones match what the script produces, run:
+2^256, 2^512 and 2^1024. The tests check every one of them on every build:
+the checker must accept all of them except the forged one, which it must
+reject. The prover writes the 256-bit certificate again on
+every build, and the 512-bit and 1,024-bit ones in the long tier. To confirm
+that the generated ones match what the script produces, run:
 
 ```sh
 python3 tools/generate-test-certificates.py --check data/certificates
