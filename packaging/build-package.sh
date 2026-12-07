@@ -124,6 +124,31 @@ fi
 # relative build path would point somewhere else by the time they read it.
 mkdir -p "${BUILD_DIRECTORY}"
 BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd)"
+# Everything in the build folder is deleted before the build starts, so the
+# folder has to be one that can be thrown away. The two checks below refuse a
+# folder that holds the repository, which would take the checkout with it, and
+# a folder holding files this script did not write.
+BUILD_MARKER_FILE="${BUILD_DIRECTORY}/.prime-capacitor-build"
+# Symbolic links are followed first, so that a link to the repository is
+# recognized as the repository.
+BUILD_DIRECTORY_REAL="$(cd "${BUILD_DIRECTORY}" && pwd -P)"
+REPOSITORY_DIRECTORY_REAL="$(cd "${REPOSITORY_DIRECTORY}" && pwd -P)"
+case "${REPOSITORY_DIRECTORY_REAL%/}/" in
+    "${BUILD_DIRECTORY_REAL%/}"/*)
+        echo "Error: ${BUILD_DIRECTORY} is the repository itself, or a folder that holds it." >&2
+        echo "The build folder is deleted before each build. Name a folder of its own," >&2
+        echo "such as build/package-${PACKAGE_SUFFIX}." >&2
+        exit 2
+        ;;
+esac
+if [ -n "$(ls -A "${BUILD_DIRECTORY}")" ] \
+    && [ ! -f "${BUILD_DIRECTORY}/CMakeCache.txt" ] \
+    && [ ! -f "${BUILD_MARKER_FILE}" ]; then
+    echo "Error: ${BUILD_DIRECTORY} already holds files, and none of them came from a build." >&2
+    echo "The build folder is deleted before each build. Name an empty folder, or one" >&2
+    echo "this script has built in before." >&2
+    exit 2
+fi
 STAGING_DIRECTORY="${BUILD_DIRECTORY}/staging"
 SMOKE_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test"
 C_ONLY_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test-c-only"
@@ -169,6 +194,11 @@ if [ "${#EXTRA_CMAKE_ARGUMENTS[@]}" -gt 0 ]; then
 fi
 
 rm -rf "${BUILD_DIRECTORY}"
+# The marker lets a later run delete this folder without inspecting what is in
+# it, because the folder is then known to be one this script owns.
+mkdir -p "${BUILD_DIRECTORY}"
+: > "${BUILD_MARKER_FILE}"
+
 echo "==> Configuring ${PACKAGE_SUFFIX}"
 cmake "${CONFIGURE_ARGUMENTS[@]}"
 
