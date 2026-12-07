@@ -139,8 +139,8 @@ lists every problem name and the order in which the checks run.
   counts units of arithmetic rather than seconds, so the tool has no time
   limit of its own. On the computer that the
   [format page](../certificate-format.md#work-and-time) measured, a
-  certificate that uses the whole limit takes about 19 minutes, and that page
-  gives the measured times.
+  certificate that uses the whole limit takes at most about 19 minutes, and
+  that page gives the measured times for each size.
 - On one core of a 4-core cloud computer, checking a certificate took about
   0.013 seconds at 256 bits, 0.07 seconds at 512 bits, 0.47 seconds at 1,024
   bits and 3.6 seconds at 2,048 bits.
