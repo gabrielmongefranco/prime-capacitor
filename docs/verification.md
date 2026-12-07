@@ -200,10 +200,10 @@ tier of `test-ifma-arithmetic` caught all of them: 13 with a failing check and
 #### Checks on the release packages
 
 A second workflow builds the packages that a release publishes. It runs when a
-pull request changes a file that ends up inside an archive or inside the checks
-that guard one, when a version tag is pushed, and when it is started by hand.
-The [packaging page](packaging.md) lists those files. It builds the library
-for five targets, each as a static and as a shared library, and checks every
+version tag is pushed, and when someone starts it by hand from the Actions page
+of the repository. It does not run for every change, because the ten builds take
+far longer than the tests above. The [packaging page](packaging.md) says when to
+start it by hand. It builds the library for five targets, each as a static and as a shared library, and checks every
 one of the ten results the same way:
 
 1. Install the build into a staging folder.

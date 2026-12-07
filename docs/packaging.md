@@ -124,11 +124,12 @@ disagree, then builds and checks every package, and finally attaches the ten arc
 their checksum files to the release. `CMakeLists.txt` is the one place that states the
 version number, and `pc_version_string()` reports the same value from inside the library.
 
-A pull request builds every package too, and leaves them as workflow artifacts, whenever
-it touches a file that ends up inside an archive or inside the checks that guard one: the
-build file, `cmake/`, `include/`, `src/`, `tools/`, `packaging/`, the example certificate,
-the three license and notice files, or the workflow itself. Nothing is published from a
-pull request.
+The packages are not rebuilt for every change. Ten builds, three of them cross-compiled
+and checked under an emulator, take far longer than the test workflow that guards each
+change, so they run only for a release or when someone asks for them. Start the Packages
+workflow by hand from the Actions page of the repository to build and check all ten and
+keep them as workflow artifacts, without publishing anything. That is the check to run
+after you change something a package contains, and before you tag a release.
 
 ### Systems without a package
 

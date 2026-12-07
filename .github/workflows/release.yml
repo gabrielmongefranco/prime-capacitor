@@ -2,12 +2,13 @@
 # release.yml
 # Author(s): Gabriel Mongefranco
 # Created: 2026-12-06
-# Last Modified: 2026-12-06
+# Last Modified: 2026-12-07
 # Summary: Builds ready-to-use library packages for Linux on x86-64, 64-bit ARM
 #          and 32-bit ARM, for macOS on Intel and Apple silicon, and for
 #          Windows on x64, as a static and as a shared library. Each package is
 #          checked with a consumer smoke test before it is uploaded. A push of
-#          a version tag publishes the packages as a release. A separate job
+#          a version tag publishes the packages as a release, and a manual run
+#          builds them without publishing. A separate job
 #          measures what the library would need on an ARM microcontroller.
 # Notes: See README file for documentation and full license information.
 #
@@ -32,22 +33,11 @@ on:
   push:
     tags:
       - "v*"
-  # A pull request that touches anything a package contains rebuilds every
-  # package, so that a change is caught before a release. That includes the
-  # library and tool sources, because they become the files inside the archive.
-  pull_request:
-    paths:
-      - "CMakeLists.txt"
-      - "cmake/**"
-      - "include/**"
-      - "src/**"
-      - "tools/**"
-      - "packaging/**"
-      - "data/certificates/**"
-      - "LICENSE"
-      - "NOTICE"
-      - "README.md"
-      - ".github/workflows/release.yml"
+  # Ten packages, three of them cross-compiled and checked under an emulator,
+  # take far longer than the test workflow that guards every change, so they
+  # are not built for a change on its own. Start this workflow by hand from the
+  # Actions page to build every package without publishing anything, which is
+  # how a packaging change is checked before a release is tagged.
   workflow_dispatch:
 
 # Only the job that publishes a release needs more than read access, and it
@@ -64,7 +54,7 @@ jobs:
   # A release tag has to agree with the version in the build file, because the
   # file names inside every archive carry that version. The check runs before
   # any package is built, so a mistyped tag fails in under a minute. On a pull
-  # request and on a manual run there is no tag, and the job ends at once.
+  # manual run there is no tag, and the job ends at once.
   check-version:
     name: Tag matches the version in the build file
     runs-on: ubuntu-latest
