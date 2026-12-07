@@ -66,11 +66,17 @@ if(CMAKE_TESTING_ENABLED)
 
     # Registers one run of TOOL with ARGUMENTS, which must end with the exit
     # code STATUS and print text that matches OUTPUT.
+    #
+    # CTest puts the emulator of a cross build in front of a test whose
+    # command is a target, but not in front of this script, which receives
+    # the program as a path. The emulator of the target is therefore passed
+    # on so that the script can run the program the same way.
     function(prime_capacitor_add_tool_test TEST_NAME)
         cmake_parse_arguments(PARSE_ARGV 1 RUN "" "TOOL;STATUS;OUTPUT;TIMEOUT;LABEL" "ARGUMENTS")
         add_test(NAME ${TEST_NAME}
             COMMAND ${CMAKE_COMMAND}
                 "-DTOOL=$<TARGET_FILE:${RUN_TOOL}>"
+                "-DTOOL_EMULATOR=$<TARGET_PROPERTY:${RUN_TOOL},CROSSCOMPILING_EMULATOR>"
                 "-DTOOL_ARGUMENTS=${RUN_ARGUMENTS}"
                 "-DEXPECTED_STATUS=${RUN_STATUS}"
                 "-DEXPECTED_OUTPUT=${RUN_OUTPUT}"

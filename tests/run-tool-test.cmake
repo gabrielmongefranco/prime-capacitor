@@ -9,7 +9,8 @@
 #          script instead. Run it with cmake -DTOOL=<the program>
 #          -DTOOL_ARGUMENTS=<the arguments> -DEXPECTED_STATUS=<the exit code>
 #          -DEXPECTED_OUTPUT=<a regular expression> [-DFORBIDDEN_OUTPUT=<a
-#          regular expression>] -P on this file.
+#          regular expression>] [-DTOOL_EMULATOR=<the emulator of a cross
+#          build>] -P on this file.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -36,10 +37,18 @@ endforeach()
 
 ### Run The Tool ###
 
+# In a cross build the program is for another processor, so it runs under the
+# emulator the toolchain names. The emulator is empty for an ordinary build.
+set(RUN_COMMAND "")
+if(DEFINED TOOL_EMULATOR AND NOT TOOL_EMULATOR STREQUAL "")
+    list(APPEND RUN_COMMAND ${TOOL_EMULATOR})
+endif()
+list(APPEND RUN_COMMAND "${TOOL}" ${TOOL_ARGUMENTS})
+
 # Standard output and standard error are kept apart so that the report below
 # can name the one that holds a problem, and both are searched.
 execute_process(
-    COMMAND "${TOOL}" ${TOOL_ARGUMENTS}
+    COMMAND ${RUN_COMMAND}
     RESULT_VARIABLE RUN_STATUS
     OUTPUT_VARIABLE RUN_OUTPUT
     ERROR_VARIABLE RUN_ERRORS)
