@@ -694,7 +694,7 @@ The `cofactor_kind` says what is known about the part left over.
 |---|---|
 | `CofactorKind::one` | The cofactor is 1, so the factors are the whole factorization. |
 | `CofactorKind::composite` | The cofactor failed the strong probable-prime test to base 2, so it is proven composite. All its prime factors are above the bound. |
-| `CofactorKind::unknown` | The cofactor passed that test, so it is very likely prime but not proven, or it has more than 8,192 bits and was not tested. Pass it to `is_prime` for an exact answer. |
+| `CofactorKind::unknown` | The cofactor passed the base-2 test or exceeded the 8,192-bit limit for that test. You can call `is_prime` if it has at most 131,072 bits. |
 | `CofactorKind::prime` | A proven prime. With the bounds that the library accepts, such a cofactor is below 2^64 and is factored completely instead, so this kind is not returned. |
 
 - Any n below 2^64 is factored completely with the 64-bit `factor`, whatever
@@ -739,7 +739,7 @@ const std::vector<FactorPart> parts = prime_capacitor::factor(m67, options);
 |---|---|
 | `PartStatus::prime` | The part is proven prime. |
 | `PartStatus::composite` | The part is proven composite, but the search did not split it. |
-| `PartStatus::unknown` | The part was not proven prime or composite, so it can be either. Either it has more than 8,192 bits and was not tested, or it passed the tests to bases 2 and 3 but is larger than `maximum_proof_bits` and was not proven. It is not searched. Pass it to `is_prime` for an exact answer. |
+| `PartStatus::unknown` | The part can be prime or composite. It is above the 8,192-bit screening limit, or it passed the tests to bases 2 and 3 and exceeds `maximum_proof_bits`. The factor search skips it. You can call `is_prime` if it has at most 131,072 bits. |
 
 Only the `prime` and `composite` statuses are proven. `FactorOptions` sets how
 much work `factor` does.
@@ -1495,10 +1495,12 @@ thread library for you.
 | `PC_INTERNAL_ERROR` | The library found a defect in itself. | Report it as a GitHub issue with the input. |
 | `PC_INVALID_NUMBER` | The text is not a decimal integer. | Pass only the digits 0 to 9, with no sign, spaces, or separators. |
 | `PC_NUMBER_TOO_LARGE` | The number has more bits than the maximum you passed, or the next prime has more than 131,072 bits. | Use a smaller number, or a larger maximum if your program allows it. |
-| `PC_BUFFER_TOO_SMALL` | The result does not fit in your buffer. | Pass a buffer of `PC_DECIMAL_BUFFER_SIZE` characters. |
+| `PC_BUFFER_TOO_SMALL` | The result does not fit in your buffer. | For decimal text, pass a buffer of `PC_DECIMAL_BUFFER_SIZE` characters. For `pc_factor_u64`, pass an array with the number of `pc_prime_factor` entries reported in `*count`. |
 | `PC_NO_PROOF` | Only from the three strict decimal functions: no proof that strict mode allows decided the number. | Use the function without `_strict` for an exact answer from standard mode, or accept that this number has no strict answer. |
 
-A result variable is changed only when the status is `PC_OK`.
+Read the result variables on `PC_OK`. On `PC_BUFFER_TOO_SMALL`, `pc_factor_u64`
+also sets `*count` to the number of factor entries needed. You can query that
+count by passing a null factor array and zero capacity.
 
 In C++, `prime_capacitor::ProofNotFoundError` maps to `PC_NO_PROOF`. Strict
 mode throws it for a `BigInteger` of 2^64 and above when neither APR-CL nor

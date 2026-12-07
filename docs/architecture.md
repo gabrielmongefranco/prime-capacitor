@@ -1053,7 +1053,9 @@ tested. It is not a formal proof of the C++ code. The
   search that passed the largest gap between 64-bit primes, or IFMA results
   that differ from the 64-bit arithmetic. A correct build on a working
   processor never throws it.
-- "Is prime" cannot fail and allocates no memory.
+- The 64-bit `is_prime` overload allocates no memory and never throws. The
+  `BigInteger` overload throws `std::length_error` for an input above
+  131,072 bits. In strict mode it can also throw `ProofNotFoundError`.
 - The library keeps no state that changes after the built-in table is built.
   The C++ language guarantees that the table is built once even if several
   threads make the first call together.
