@@ -3,7 +3,7 @@
 # packaging/measure-embedded-size.sh
 # Author(s): Gabriel Mongefranco
 # Created: 2026-12-06
-# Last Modified: 2026-12-06
+# Last Modified: 2026-12-07
 # Summary: Compiles the library for an ARM microcontroller and prints how much
 #          program memory and how much static memory it would need, which is
 #          the measurement behind the guidance for Arduino boards.
@@ -26,15 +26,34 @@
 set -euo pipefail
 
 REPOSITORY_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The checks that keep a build folder safe to empty are shared with the
+# packaging script, so they live in one file.
+. "${REPOSITORY_DIRECTORY}/packaging/build-folder.sh"
+
 PROCESSOR="${1:-cortex-m7}"
 FLOATING_POINT_UNIT="${2:-fpv5-d16}"
-BUILD_DIRECTORY="${REPOSITORY_DIRECTORY}/build/embedded-${PROCESSOR}"
+
+### Check The Arguments ###
+
+# The processor name becomes part of the build folder path, and that folder is
+# deleted below, so a name holding a slash or a pair of dots would delete a
+# folder somewhere else. Both names are also handed to the compiler, which
+# takes a plain name and nothing more.
+prime_capacitor_require_plain_name "${PROCESSOR}" "processor name"
+prime_capacitor_require_plain_name "${FLOATING_POINT_UNIT}" "floating-point unit name"
+
+BUILD_DIRECTORY="$(prime_capacitor_claim_build_folder \
+    "${REPOSITORY_DIRECTORY}" "${REPOSITORY_DIRECTORY}/build/embedded-${PROCESSOR}" \
+    "build/embedded-cortex-m7")"
+BUILD_MARKER_FILE="${BUILD_DIRECTORY}/.prime-capacitor-build"
 
 ### Compile The Library For The Microcontroller ###
 
 # Nothing links here. The measurement needs object code only, and a board
 # supplies its own startup code and linker script.
 rm -rf "${BUILD_DIRECTORY}"
+mkdir -p "${BUILD_DIRECTORY}"
+: > "${BUILD_MARKER_FILE}"
 cmake -S "${REPOSITORY_DIRECTORY}" -B "${BUILD_DIRECTORY}" \
     -DCMAKE_BUILD_TYPE=MinSizeRel \
     -DCMAKE_TOOLCHAIN_FILE="${REPOSITORY_DIRECTORY}/packaging/toolchains/bare-metal-arm.cmake" \

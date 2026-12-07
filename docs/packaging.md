@@ -174,6 +174,10 @@ compiler and measuring the result. Run the same measurement yourself:
 packaging/measure-embedded-size.sh cortex-m7 fpv5-d16
 ```
 
+It takes a processor name and a floating-point unit name, each a plain name that the
+compiler accepts, and it builds in `build/embedded-<processor>`. That folder is emptied
+first, under the same rules as the packaging script above.
+
 Read the numbers below as an upper bound on the library, not as the size of a finished
 program. They are the total of every object file in the library archive, measured on
 2026-12-06 with the bare-metal GNU ARM compiler, in a build optimized for size and with

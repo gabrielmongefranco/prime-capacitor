@@ -27,6 +27,9 @@
 set -euo pipefail
 
 REPOSITORY_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The checks that keep a build folder safe to empty are shared with the
+# measurement script, so they live in one file.
+. "${REPOSITORY_DIRECTORY}/packaging/build-folder.sh"
 
 ### Read The Arguments ###
 
@@ -126,80 +129,11 @@ if [ -z "${BUILD_DIRECTORY}" ]; then
 fi
 # The consumer projects are configured from their own source folders, so a
 # relative build path would point somewhere else by the time they read it. The
-# folder has to exist before its path can be resolved, so one that does not is
-# created here and removed again if a check below refuses it.
-BUILD_DIRECTORY_WAS_CREATED="no"
-if [ ! -d "${BUILD_DIRECTORY}" ]; then
-    mkdir -p "${BUILD_DIRECTORY}"
-    BUILD_DIRECTORY_WAS_CREATED="yes"
-fi
-# Everything in the build folder is deleted before the build starts, so the
-# folder has to be one that can be thrown away. The two checks below refuse a
-# folder that holds the repository, which would take the checkout with it, and
-# a folder holding files this script did not create.
-#
-# A symbolic link is followed to the folder it names, so that a link to the
-# repository is recognized as the repository, and so that the delete below
-# empties the folder rather than removing the link and leaving the folder
-# behind under a name nothing points to.
-BUILD_DIRECTORY_AS_GIVEN="${BUILD_DIRECTORY}"
-BUILD_DIRECTORY="$(cd "${BUILD_DIRECTORY}" && pwd -P)"
+# shared check also refuses a folder that is not safe to empty, because the
+# whole folder is deleted below.
+BUILD_DIRECTORY="$(prime_capacitor_claim_build_folder \
+    "${REPOSITORY_DIRECTORY}" "${BUILD_DIRECTORY}" "build/package-${PACKAGE_SUFFIX}")"
 BUILD_MARKER_FILE="${BUILD_DIRECTORY}/.prime-capacitor-build"
-
-# A refused folder that this script created leaves nothing behind.
-undo_created_build_directory() {
-    if [ "${BUILD_DIRECTORY_WAS_CREATED}" = "yes" ]; then
-        rmdir "${BUILD_DIRECTORY}" 2>/dev/null || true
-    fi
-}
-
-# The repository and each folder above it are compared by what they are rather
-# than by how they are spelled, because one folder can have several names: a
-# symbolic link, a mounted copy, or a path through either of those.
-REPOSITORY_ANCESTOR="$(cd "${REPOSITORY_DIRECTORY}" && pwd -P)"
-while : ; do
-    if [ "${BUILD_DIRECTORY}" -ef "${REPOSITORY_ANCESTOR}" ]; then
-        if [ "${BUILD_DIRECTORY_AS_GIVEN}" = "${BUILD_DIRECTORY}" ]; then
-            echo "Error: ${BUILD_DIRECTORY} is the repository itself, or a folder that holds it." >&2
-        else
-            echo "Error: ${BUILD_DIRECTORY_AS_GIVEN} leads to ${BUILD_DIRECTORY}, which is the" >&2
-            echo "repository itself, or a folder that holds it." >&2
-        fi
-        echo "The build folder is deleted before each build. Name a folder of its own," >&2
-        echo "such as build/package-${PACKAGE_SUFFIX}." >&2
-        undo_created_build_directory
-        exit 2
-    fi
-    REPOSITORY_PARENT="$(dirname "${REPOSITORY_ANCESTOR}")"
-    if [ "${REPOSITORY_PARENT}" = "${REPOSITORY_ANCESTOR}" ]; then
-        break
-    fi
-    REPOSITORY_ANCESTOR="${REPOSITORY_PARENT}"
-done
-
-# A folder whose contents cannot be read is treated as a folder holding
-# something, because the alternative is deleting what could not be seen.
-if ! BUILD_DIRECTORY_CONTENTS="$(ls -A "${BUILD_DIRECTORY}" 2>/dev/null)"; then
-    echo "Error: ${BUILD_DIRECTORY} cannot be read, so there is no telling what is in it." >&2
-    echo "The build folder is deleted before each build. Name a folder you can read," >&2
-    echo "such as build/package-${PACKAGE_SUFFIX}." >&2
-    undo_created_build_directory
-    exit 2
-fi
-# Only the marker file this script leaves behind counts as permission to
-# delete the folder. A CMake cache is not enough, because a folder holding
-# somebody's own build of this library has one too, and that build is the
-# folder the project's own instructions tell a reader to create.
-if [ -n "${BUILD_DIRECTORY_CONTENTS}" ] && [ ! -f "${BUILD_MARKER_FILE}" ]; then
-    echo "Error: ${BUILD_DIRECTORY} holds files that this script did not create." >&2
-    echo "It deletes the whole build folder before each build, so it uses only an empty" >&2
-    echo "folder or one it has used before. Name a folder of its own, such as" >&2
-    echo "build/package-${PACKAGE_SUFFIX}, or empty this one yourself first." >&2
-    exit 2
-fi
-# The folder is recorded as this script's own before anything is deleted, so
-# that a delete stopped halfway still leaves a folder a later run accepts.
-: > "${BUILD_MARKER_FILE}"
 STAGING_DIRECTORY="${BUILD_DIRECTORY}/staging"
 SMOKE_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test"
 C_ONLY_TEST_DIRECTORY="${BUILD_DIRECTORY}/smoke-test-c-only"
