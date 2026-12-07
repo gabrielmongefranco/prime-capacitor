@@ -13,9 +13,8 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 This page shows how to make a primality certificate and check it with the
 tool `prime-capacitor-check-certificate`. A certificate is a text file that
-proves that one number is prime, step by step, so that anyone can check the
-proof later without trusting the program that found it. The page is for
-anyone who wants to keep or share a proof that a large number is prime.
+records the steps that prove a number is prime. The page is for anyone who
+wants to keep or share a proof that a large number is prime.
 
 ### Before you start
 
@@ -32,9 +31,9 @@ generator that builds several configurations, such as Visual Studio, use
 `build/bin/Release/prime-capacitor-check-certificate`. On Windows, add `.exe`
 to the program name. Run the tool with `--help` to see the usage.
 
-The tool uses only the library's certificate checker. The checker shares no
-code with the program that writes certificates, so a mistake in that program
-cannot make the checker accept a wrong proof.
+The tool calls the library's checker, which uses the library's arithmetic to
+verify each proof step. The [primality certificate format](../certificate-format.md)
+gives you the rules to write a checker with its own arithmetic.
 
 ### Step 1: Get a certificate
 

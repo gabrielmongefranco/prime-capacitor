@@ -238,9 +238,9 @@ A certificate uses the project's own versioned text format, described on the
 and defines the order of the checks, so two checkers report the same problem on the same line.
 
 `check_primality_certificate` and the tool `prime-capacitor-check-certificate` check
-certificates of version 1. The checker shares no code with the prover, and a test enforces
-that, so a certificate is evidence that does not rest on trusting the prover. `prove_prime_ecpp`
-returns prime only after the checker has accepted the certificate it wrote.
+certificates of version 1. The checker implements its own proof checks using the library's
+arithmetic. The format also lets you write a checker with its own arithmetic. `prove_prime_ecpp`
+returns prime only after the library's checker has accepted the certificate it wrote.
 
 The checker treats a certificate as untrusted input. It enforces the size, line, digit, and
 work limits before it converts a number, never echoes input bytes, and maps every arithmetic
