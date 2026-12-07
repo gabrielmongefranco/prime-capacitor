@@ -2,9 +2,10 @@
 # CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-02
-# Summary: Build script for the exact library, its tests, its benchmarks, and
-#          its verification tools.
+# Last Modified: 2026-12-06
+# Summary: Build script for the exact library, its tests, its benchmarks, its
+#          verification tools, and the installed package that other projects
+#          build against.
 # Notes: See README file for documentation and full license information.
 #
 # Copyright © 2026 Gabriel Mongefranco
@@ -25,7 +26,7 @@ cmake_minimum_required(VERSION 3.16)
 
 # This is the one place that states the version number.
 project(PrimeCapacitor
-    VERSION 0.4.0
+    VERSION 0.5.0
     DESCRIPTION "Exact primality testing and neighboring-prime search for integers of up to 131,072 bits"
     HOMEPAGE_URL "https://github.com/gabrielmongefranco/prime-capacitor"
     LANGUAGES C CXX)
@@ -48,6 +49,9 @@ option(PRIME_CAPACITOR_LONG_TESTS "Run the long tier of the tests, with the larg
 option(PRIME_CAPACITOR_BUILD_BENCHMARKS "Build the benchmark program" ${PRIME_CAPACITOR_IS_TOP_LEVEL})
 option(PRIME_CAPACITOR_BUILD_TOOLS "Build the full verification tool" ${PRIME_CAPACITOR_IS_TOP_LEVEL})
 option(PRIME_CAPACITOR_BUILD_FUZZERS "Build the fuzz target (needs Clang with libFuzzer)" OFF)
+# The command-line tools are not part of the library interface, so an install
+# ships them only when asked. The release packages turn this on.
+option(PRIME_CAPACITOR_INSTALL_TOOLS "Install the certificate checker and the key audit tool" OFF)
 option(PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY "Use the portable 128-bit multiplication on every compiler" OFF)
 option(PRIME_CAPACITOR_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 set(PRIME_CAPACITOR_SANITIZERS "" CACHE STRING "Sanitizers to build with, such as address,undefined (GCC and Clang)")
@@ -118,6 +122,10 @@ endif()
 
 ### Library ###
 
+# Included before the library, so that the folder names in the exported
+# interface match the folders the install step writes to.
+include(GNUInstallDirs)
+
 add_library(prime-capacitor
     src/apr-cl-parameters.cpp
     src/apr-cl.cpp
@@ -158,7 +166,7 @@ add_library(PrimeCapacitor::prime-capacitor ALIAS prime-capacitor)
 target_include_directories(prime-capacitor
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(prime-capacitor PUBLIC cxx_std_17)
@@ -187,12 +195,93 @@ endif()
 
 ### Install ###
 
-include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+set(PRIME_CAPACITOR_CMAKE_DIRECTORY "${CMAKE_INSTALL_LIBDIR}/cmake/PrimeCapacitor")
+
 install(TARGETS prime-capacitor
+    EXPORT PrimeCapacitorTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY include/prime-capacitor DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+# find_package(PrimeCapacitor) reads these two files. The namespace matches the
+# alias target, so a project can link PrimeCapacitor::prime-capacitor whether it
+# found an installed copy or added this folder with add_subdirectory.
+install(EXPORT PrimeCapacitorTargets
+    FILE PrimeCapacitorTargets.cmake
+    NAMESPACE PrimeCapacitor::
+    DESTINATION ${PRIME_CAPACITOR_CMAKE_DIRECTORY})
+
+if(PRIME_CAPACITOR_LIBRARY_TYPE STREQUAL "SHARED_LIBRARY")
+    set(PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND shared)
+else()
+    set(PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND static)
+endif()
+
+# The library is written in C++, so a program that links the static copy needs
+# the C++ runtime as well. A project that builds C++ of its own gets it from
+# CMake, but a project written only in C does not, so the package file names it
+# for that case. The Microsoft compiler records the runtime inside the object
+# files, so it needs no name here.
+if(MSVC)
+    set(PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES "")
+elseif(APPLE)
+    set(PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES "c++;m")
+else()
+    set(PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES "stdc++;m")
+endif()
+
+configure_package_config_file(cmake/PrimeCapacitorConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/PrimeCapacitorConfig.cmake"
+    INSTALL_DESTINATION ${PRIME_CAPACITOR_CMAKE_DIRECTORY})
+# The version number is below 1.0, so a copy matches only when its major and
+# minor numbers are the same.
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/PrimeCapacitorConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMinorVersion)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/PrimeCapacitorConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/PrimeCapacitorConfigVersion.cmake"
+    DESTINATION ${PRIME_CAPACITOR_CMAKE_DIRECTORY})
+
+# A build system that does not use CMake reads the pkg-config file instead.
+# Linking the static library pulls in the C++ runtime and the math library,
+# which a C program would otherwise leave out, and the thread library when
+# thread support is built in. Apple's compiler has its own C++ runtime, and
+# the Microsoft compiler links its runtime without being told.
+if(MSVC)
+    set(PRIME_CAPACITOR_PRIVATE_LIBRARIES "")
+else()
+    if(APPLE)
+        set(PRIME_CAPACITOR_PRIVATE_LIBRARIES "-lc++ -lm")
+    else()
+        set(PRIME_CAPACITOR_PRIVATE_LIBRARIES "-lstdc++ -lm")
+    endif()
+    if(PRIME_CAPACITOR_ENABLE_THREADS)
+        string(APPEND PRIME_CAPACITOR_PRIVATE_LIBRARIES " -lpthread")
+    endif()
+endif()
+# The file states its own folders relative to where it sits, so the package
+# works wherever it is unpacked. The number of steps back depends on how deep
+# the library folder is, which a distribution can set to more than one level.
+file(RELATIVE_PATH PRIME_CAPACITOR_PC_PREFIX
+    "${CMAKE_INSTALL_FULL_LIBDIR}/pkgconfig" "${CMAKE_INSTALL_PREFIX}")
+string(REGEX REPLACE "/+$" "" PRIME_CAPACITOR_PC_PREFIX "${PRIME_CAPACITOR_PC_PREFIX}")
+if(NOT PRIME_CAPACITOR_PC_PREFIX)
+    set(PRIME_CAPACITOR_PC_PREFIX ".")
+endif()
+configure_file(cmake/prime-capacitor.pc.in
+    "${CMAKE_CURRENT_BINARY_DIR}/prime-capacitor.pc" @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/prime-capacitor.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+
+# The license terms travel with every copy of the library. The folder is named
+# after the library rather than after the CMake project, which is PrimeCapacitor.
+install(FILES LICENSE NOTICE README.md
+    DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/prime-capacitor")
 
 ### Tests, Benchmarks, And Tools ###
 

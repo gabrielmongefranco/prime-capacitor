@@ -23,6 +23,12 @@ The guides below cover the library, the project plan, and the repository documen
   factoring and helpers modulo a prime, arithmetic on and factoring of large numbers,
   combinatorial numbers, prime exponents, numbers of the form b^n + c, the key
   audit, the larger prime table, and errors.
+- [Prebuilt packages and supported targets](packaging.md): which systems have a
+  ready-made package, what is inside one, how each is built and checked, which
+  systems are not covered, and what an ARM microcontroller would need.
+- [Installing a prebuilt package](how-to/install-a-prebuilt-package.md): how to pick
+  an archive, check it, unpack it, and link it from CMake, from pkg-config, or from
+  plain compiler flags.
 - [Auditing public keys](how-to/audit-public-keys.md): how to extract moduli with
   OpenSSL, run the key audit tool, and read its output, exit codes, and checks.
 - [Checking a primality certificate](how-to/check-a-certificate.md): how to make a

@@ -1,0 +1,72 @@
+# This file is part of Prime Capacitor
+# PrimeCapacitorConfig.cmake.in
+# Author(s): Gabriel Mongefranco
+# Created: 2026-12-06
+# Last Modified: 2026-12-06
+# Summary: Template for the CMake package file that an installed copy of the
+#          library ships, so that another project can call find_package.
+# Notes: See README file for documentation and full license information.
+#
+# Copyright © 2026 Gabriel Mongefranco
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+
+@PACKAGE_INIT@
+
+# The static library carries the thread library in its link interface, so a
+# project that links it has to find the same library again.
+if(@PRIME_CAPACITOR_ENABLE_THREADS@)
+    include(CMakeFindDependencyMacro)
+    set(THREADS_PREFER_PTHREAD_FLAG ON)
+    find_dependency(Threads)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/PrimeCapacitorTargets.cmake")
+
+# A shared library records the C++ runtime inside itself, but a static one
+# cannot, so whoever links it has to name that runtime. CMake does that by
+# itself only for a project that has enabled C++. A project written only in C
+# gets the names from here instead, which is what lets a C program link the
+# static library.
+if("@PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND@" STREQUAL "static")
+    # list(FIND) rather than IN_LIST, because IN_LIST needs a policy that a
+    # caller with an older cmake_minimum_required does not have.
+    get_property(prime_capacitor_enabled_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+    list(FIND prime_capacitor_enabled_languages "CXX" prime_capacitor_cxx_position)
+    if(prime_capacitor_cxx_position EQUAL -1)
+        # find_package reads this file again on every call, so a name is added
+        # only when the target does not already carry it.
+        get_property(prime_capacitor_link_interface
+            TARGET PrimeCapacitor::prime-capacitor PROPERTY INTERFACE_LINK_LIBRARIES)
+        foreach(prime_capacitor_runtime_library IN ITEMS @PRIME_CAPACITOR_CXX_RUNTIME_LIBRARIES@)
+            list(FIND prime_capacitor_link_interface
+                "${prime_capacitor_runtime_library}" prime_capacitor_library_position)
+            if(prime_capacitor_library_position EQUAL -1)
+                set_property(TARGET PrimeCapacitor::prime-capacitor APPEND PROPERTY
+                    INTERFACE_LINK_LIBRARIES "${prime_capacitor_runtime_library}")
+            endif()
+        endforeach()
+        unset(prime_capacitor_library_position)
+        unset(prime_capacitor_runtime_library)
+        unset(prime_capacitor_link_interface)
+    endif()
+    unset(prime_capacitor_cxx_position)
+    unset(prime_capacitor_enabled_languages)
+endif()
+
+# Tells the caller whether this copy is a static or a shared library, and
+# whether its thread support is built in.
+set(PrimeCapacitor_LIBRARY_KIND "@PRIME_CAPACITOR_INSTALLED_LIBRARY_KIND@")
+set(PrimeCapacitor_HAS_THREADS @PRIME_CAPACITOR_ENABLE_THREADS@)
+
+check_required_components(PrimeCapacitor)

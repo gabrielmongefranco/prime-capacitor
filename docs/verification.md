@@ -197,6 +197,40 @@ the same way. The quick
 tier of `test-ifma-arithmetic` caught all of them: 13 with a failing check and
 1 with a check at compile time.
 
+#### Checks on the release packages
+
+A second workflow builds the packages that a release publishes. It runs when a
+version tag is pushed, and when someone starts it by hand from the Actions page
+of the repository. It does not run for every change, because the ten builds take
+far longer than the tests above. A pull request that touches a file a package
+contains builds one package instead, the static library for Linux on x86-64, and
+runs the same checks on it. The [packaging page](packaging.md) says when to start
+the full workflow by hand. It builds the library for five targets, each as a static and as a shared library, and checks every
+one of the ten results the same way:
+
+1. Install the build into a staging folder.
+2. Run the certificate checker from that folder on the example certificate, so
+   that a program in the package has to find the library on its own.
+3. Configure a separate consumer project, `packaging/smoke-test/`, that finds
+   the staging folder with `find_package` the way another project would.
+4. Build a C++ program and a C program against it, and run both. They check
+   that the library reports the version of the package it came from, and that
+   its answers are right for small numbers, for a number of 128 bits, and for
+   a factorization.
+5. Configure and run a second consumer project written only in C, which has
+   no C++ of its own to supply the runtime the static library needs.
+6. Compile the C program a second time with the flags that pkg-config reports,
+   and run it again. This step needs a build that is not a cross build, a
+   system that is not Windows, and both `pkg-config` and a `cc` compiler on the
+   path, so it is skipped for the ARM targets and on Windows.
+
+Nothing is uploaded unless those checks pass. The two ARM targets are
+cross-compiled and run their smoke test under the QEMU emulator. The macOS
+target holds both processor families in one file, and a step confirms with
+`lipo` that both are present. A further job compiles the library for two ARM
+microcontrollers and reports the memory it would need. The
+[packaging page](packaging.md) lists the targets and what each one covers.
+
 ### Full verification
 
 The program `prime-capacitor-verify` runs the long checks. Build it with the

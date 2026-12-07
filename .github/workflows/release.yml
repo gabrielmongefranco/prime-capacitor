@@ -1,0 +1,283 @@
+# This file is part of Prime Capacitor
+# release.yml
+# Author(s): Gabriel Mongefranco
+# Created: 2026-12-06
+# Last Modified: 2026-12-07
+# Summary: Builds ready-to-use library packages for Linux on x86-64, 64-bit ARM
+#          and 32-bit ARM, for macOS on Intel and Apple silicon, and for
+#          Windows on x64, as a static and as a shared library. Each package is
+#          checked with a consumer smoke test before it is uploaded. A push of
+#          a version tag publishes the packages as a release, and a manual run
+#          builds them without publishing. A separate job
+#          measures what the library would need on an ARM microcontroller.
+# Notes: See README file for documentation and full license information.
+#
+# Copyright © 2026 Gabriel Mongefranco
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+
+name: Packages
+
+on:
+  # A tag that starts with v, such as v0.5.0, publishes a release.
+  push:
+    tags:
+      - "v*"
+  # Ten packages, three of them cross-compiled and checked under an emulator,
+  # take far longer than the test workflow that guards every change, so they
+  # are not built for a change on its own: a pull request builds the one package
+  # in package-check.yml instead. Start this workflow by hand from the Actions
+  # page to build every package without publishing anything, which is how a
+  # packaging change is checked before a release is tagged.
+  workflow_dispatch:
+
+# Only the job that publishes a release needs more than read access, and it
+# asks for it on its own.
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ### Check The Tag ###
+  # A release tag has to agree with the version in the build file, because the
+  # file names inside every archive carry that version. The check runs before
+  # any package is built, so a mistyped tag fails in under a minute. A manual
+  # run has no tag, so the job ends at once.
+  check-version:
+    name: Tag matches the version in the build file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the version in the build file
+        run: |
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            echo "This run has no tag, so there is nothing to compare."
+            exit 0
+          fi
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PROJECT_VERSION="$(sed -n 's/^[[:space:]]*VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)"
+          echo "Tag ${GITHUB_REF_NAME} against project version ${PROJECT_VERSION}."
+          if [ "${TAG_VERSION}" != "${PROJECT_VERSION}" ]; then
+            echo "Error: the tag says ${TAG_VERSION}, but CMakeLists.txt says ${PROJECT_VERSION}." >&2
+            exit 1
+          fi
+
+  ### Build The Linux Packages ###
+  # The Linux jobs run inside Debian 12, whose C library is older than the one
+  # on the runner image. A program keeps working on any system whose C library
+  # is at least as new as the one it was built against, so building here
+  # widens the set of distributions the packages run on. One step reports the
+  # version each binary actually asks for. The 64-bit and 32-bit ARM packages
+  # are cross-compiled, and their smoke test runs under the QEMU emulator.
+  package-linux:
+    name: Package (${{ matrix.name }}, ${{ matrix.link }} library)
+    needs: check-version
+    runs-on: ubuntu-latest
+    container: debian:12
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x86_64, linux-aarch64, linux-armv7]
+        link: [static, shared]
+        include:
+          - target: linux-x86_64
+            name: Linux, x86-64
+            packages: ""
+            toolchain: ""
+            emulator: ""
+          - target: linux-aarch64
+            name: Linux, 64-bit ARM
+            packages: g++-aarch64-linux-gnu qemu-user-static
+            toolchain: packaging/toolchains/linux-aarch64.cmake
+            emulator: qemu-aarch64-static -L /usr/aarch64-linux-gnu
+          - target: linux-armv7
+            name: Linux, 32-bit ARM
+            packages: g++-arm-linux-gnueabihf qemu-user-static
+            toolchain: packaging/toolchains/linux-armv7.cmake
+            emulator: qemu-arm-static -L /usr/arm-linux-gnueabihf
+    steps:
+      # The container starts without a compiler, so the tools come first and
+      # the checkout follows.
+      - name: Install the build tools
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends \
+            build-essential ca-certificates cmake git pkg-config ${{ matrix.packages }}
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, check and archive the package
+        run: |
+          CROSS_ARGUMENTS=""
+          if [ -n "${{ matrix.toolchain }}" ]; then
+            CROSS_ARGUMENTS="--toolchain ${{ matrix.toolchain }}"
+          fi
+          # CROSS_ARGUMENTS is left unquoted so that it splits into separate arguments.
+          bash packaging/build-package.sh \
+            --target "${{ matrix.target }}" \
+            --link "${{ matrix.link }}" \
+            $CROSS_ARGUMENTS \
+            ${{ matrix.emulator && format('--emulator "{0}"', matrix.emulator) || '' }}
+      # A binary asks for the newest C library symbol it uses, which is often
+      # older than the C library it was built against. The packaging page
+      # quotes the versions this step prints.
+      - name: Report the C library version the package needs
+        run: |
+          STAGING="build/package-${{ matrix.target }}-${{ matrix.link }}/staging"
+          for BINARY in "${STAGING}"/bin/* "${STAGING}"/lib/*.so.*; do
+            [ -f "${BINARY}" ] || continue
+            NEEDED="$(readelf --dyn-syms --wide "${BINARY}" | grep -o 'GLIBC_[0-9.]*' | sort -u -V | tail -1)"
+            echo "${BINARY}: ${NEEDED:-none}"
+          done
+      - name: Upload the package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package-${{ matrix.target }}-${{ matrix.link }}
+          path: packages/
+          if-no-files-found: error
+
+  ### Build The macOS And Windows Packages ###
+  package-desktop:
+    name: Package (${{ matrix.name }}, ${{ matrix.link }} library)
+    needs: check-version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [macos-universal, windows-x86_64]
+        link: [static, shared]
+        include:
+          - target: macos-universal
+            name: macOS, Intel and Apple silicon
+            os: macos-latest
+            # One binary holds both processor families, and macOS 11 is the
+            # oldest release that runs on Apple silicon.
+            cmake-arguments: --cmake-argument "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64" --cmake-argument -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          - target: windows-x86_64
+            name: Windows, x64
+            os: windows-latest
+            cmake-arguments: ""
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, check and archive the package
+        # The macOS arguments are left unquoted so that they split into separate arguments.
+        run: >
+          bash packaging/build-package.sh
+          --target "${{ matrix.target }}"
+          --link "${{ matrix.link }}"
+          ${{ matrix.cmake-arguments }}
+      - name: Check that the macOS library holds both processor families
+        if: matrix.target == 'macos-universal'
+        run: |
+          LIBRARY_FILE="$(find build/package-${{ matrix.target }}-${{ matrix.link }}/staging/lib -name 'libprime-capacitor.*' -type f -print -quit)"
+          echo "Architectures in ${LIBRARY_FILE}:"
+          lipo -archs "${LIBRARY_FILE}"
+          lipo -archs "${LIBRARY_FILE}" | grep -q x86_64
+          lipo -archs "${LIBRARY_FILE}" | grep -q arm64
+      - name: Upload the package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package-${{ matrix.target }}-${{ matrix.link }}
+          path: packages/
+          if-no-files-found: error
+
+  ### Measure What An ARM Microcontroller Would Need ###
+  # This job publishes no package. It compiles the library for two Arduino
+  # processors and prints the program and static memory it would occupy, which
+  # is the evidence behind the Arduino guidance on the packaging page.
+  embedded-feasibility:
+    name: Memory needed on an ARM microcontroller
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The compiler package alone has no C++ standard library for the
+      # microcontroller, and the library needs one, so the newlib packages
+      # come with it.
+      - name: Install the microcontroller compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+      - name: Measure the Cortex-M7 build, the processor of the largest boards
+        run: bash packaging/measure-embedded-size.sh cortex-m7 fpv5-d16
+      - name: Measure the Cortex-M4 build, the processor of the mid-sized boards
+        run: bash packaging/measure-embedded-size.sh cortex-m4 fpv4-sp-d16
+
+  ### Publish The Release ###
+  publish:
+    name: Publish the release
+    needs: [check-version, package-linux, package-desktop]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Creating a release writes to the repository.
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect every package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: packages
+      - name: Write the release notes
+        run: |
+          {
+            echo "Prebuilt libraries for ${GITHUB_REF_NAME}."
+            echo
+            echo "Pick the archive for your system and link kind. The static archives need no"
+            echo "runtime file; the shared archives carry a library that has to travel with your"
+            echo "program. The install guide in docs/how-to/install-a-prebuilt-package.md has the"
+            echo "steps, and docs/packaging.md lists what each target covers."
+            echo
+            echo "### Checksums (SHA-256)"
+            echo
+            echo '```'
+            cat packages/*.sha256
+            echo '```'
+          } > release-notes.md
+          cat release-notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Prime Capacitor ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            --verify-tag \
+            packages/*
