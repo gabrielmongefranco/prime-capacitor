@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 primality-tests.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-29
+Last Modified: 2026-12-07
 Summary: The two exact primality tests for 64-bit integers: the fixed-base test
          and the bounded-base test. Both are Miller-Rabin tests that differ
          only in the bases they try.
@@ -37,7 +37,9 @@ namespace {
 // A Miller-Rabin test of an odd number n writes n - 1 as odd_part * 2^twos.
 // n passes the test for a base when base^odd_part is 1 or -1 modulo n, or when
 // squaring that value up to twos - 1 times reaches -1. A prime passes for
-// every base. A composite number that fails for one base is proven composite.
+// every base that it does not divide; a base that n divides leaves 0 and
+// fails. A composite number that fails for a base it does not divide is
+// proven composite.
 
 // The bases of the fixed-base test after base 2. Together with base 2, the
 // first set is exact below three_base_limit and the second below 2^64.
