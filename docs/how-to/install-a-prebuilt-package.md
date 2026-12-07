@@ -137,8 +137,11 @@ library file when it runs.
   your program, or add that `bin` folder to `PATH`. A program finds a `.dll` in its own
   folder or on `PATH`, and nowhere else.
 - **Raspberry Pi.** Use the `linux-aarch64` archive with the 64-bit Raspberry Pi OS and
-  the `linux-armv7` archive with the 32-bit one. Run `uname -m` if you are unsure:
-  `aarch64` means the first, `armv7l` means the second.
+  the `linux-armv7` archive with the 32-bit one. Run `dpkg --print-architecture` if you
+  are unsure: `arm64` means the first, `armhf` means the second. Do not use `uname -m`
+  here, because a 32-bit Raspberry Pi OS can boot a 64-bit kernel, and `uname -m` then
+  reports `aarch64` for a system whose programs are all 32-bit. The 64-bit archive would
+  not run on it.
 
 ### Steps when nothing fits
 

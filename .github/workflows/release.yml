@@ -34,7 +34,7 @@ on:
   push:
     tags:
       - "v*"
-  # Ten packages, three of them cross-compiled and checked under an emulator,
+  # Ten packages, four of them cross-compiled and checked under an emulator,
   # take far longer than the test workflow that guards every change, so they
   # are not built for a change on its own: a pull request builds the one package
   # in package-check.yml instead. Start this workflow by hand from the Actions

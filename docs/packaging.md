@@ -37,8 +37,13 @@ for: the shared library asks for 2.32, and the two programs beside it ask for 2.
 2.34 is the floor for the package as a whole. Debian 12, Ubuntu 22.04 and Raspberry Pi
 OS based on Debian 12 all meet it.
 
-The two Linux ARM targets are what a Raspberry Pi needs. Run `uname -m` on the board:
-`aarch64` means `linux-aarch64`, and `armv7l` means `linux-armv7`.
+The two Linux ARM targets are what a Raspberry Pi needs. Choose by the system installed
+on the board rather than by the kernel it booted, because a 32-bit Raspberry Pi OS can run
+a 64-bit kernel, and `uname -m` then reports `aarch64` on a board whose programs and
+libraries are all 32-bit. Run `dpkg --print-architecture` instead: `arm64` means
+`linux-aarch64`, and `armhf` means `linux-armv7` on a Raspberry Pi 2 or later. The two
+packages are built with different GNU compilers and load through different system
+libraries, so the wrong one does not run at all.
 
 ### Contents of a package
 
@@ -137,9 +142,10 @@ disagree, then builds and checks every package, and finally attaches the ten arc
 their checksum files to the release. `CMakeLists.txt` is the one place that states the
 version number, and `pc_version_string()` reports the same value from inside the library.
 
-The packages are not rebuilt for every change. Ten builds, three of them cross-compiled
+The packages are not rebuilt for every change. Ten builds, four of them cross-compiled
 and checked under an emulator, take far longer than the test workflow that guards each
-change, so they run only for a release or when someone asks for them. Start the Packages
+change, so they run only for a release or when someone asks for them. The four are the
+static and the shared build of each of the two Linux ARM targets. Start the Packages
 workflow by hand from the Actions page of the repository to build and check all ten and
 keep them as workflow artifacts, without publishing anything. That is the check to run
 after you change something a package contains, and before you tag a release.
