@@ -24,11 +24,13 @@ repository on its own. Run these commands from the repository folder:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
+cmake --build build --config Release --parallel
 ```
 
-The tool is then `build/bin/prime-capacitor-check-certificate`. Run it with
-`--help` to see the usage.
+The examples below use `build/bin/prime-capacitor-check-certificate`. With a
+generator that builds several configurations, such as Visual Studio, use
+`build/bin/Release/prime-capacitor-check-certificate`. On Windows, add `.exe`
+to the program name. Run the tool with `--help` to see the usage.
 
 The tool uses only the library's certificate checker. The checker shares no
 code with the program that writes certificates, so a mistake in that program

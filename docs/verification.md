@@ -103,17 +103,23 @@ To run the long tier, configure the build with the option
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPRIME_CAPACITOR_LONG_TESTS=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+cmake --build build --config Release --parallel
+cmake -E chdir build ctest -C Release --output-on-failure
 ```
 
-In that build, the tests with a long tier carry the CTest label `long`, so
-`ctest --test-dir build -L long` runs only them. You can also run one test
-program by hand. With no argument it runs its quick tier, and with `--long` it
-runs its long tier, for example `build/bin/test-prime-count --long`.
+In that build, the tests with a long tier carry the CTest label `long`. To
+run only those tests or only the three key audit tests, use the matching label.
 
-To run only the three runs of the key audit tool, use
-`ctest --test-dir build -L audit`.
+```sh
+cmake -E chdir build ctest -C Release -L long --output-on-failure
+cmake -E chdir build ctest -C Release -L audit --output-on-failure
+```
+
+You can also run a test program by hand. With no argument it runs its quick
+tier. To run its long tier, use `build/bin/test-prime-count --long`. The
+examples that use `build/bin` show a build that uses one configuration at a
+time. With a generator such as Visual Studio, use `build/bin/Release`. On
+Windows, add `.exe` to each program name.
 
 #### Extended tier
 

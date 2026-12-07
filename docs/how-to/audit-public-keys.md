@@ -32,11 +32,13 @@ repository on its own. Run these commands from the repository folder:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
+cmake --build build --config Release --parallel
 ```
 
-The tool is then `build/bin/prime-capacitor-audit-keys`. Run it with `--help` to
-see every option.
+The examples below use `build/bin/prime-capacitor-audit-keys`. With a generator
+that builds several configurations, such as Visual Studio, use
+`build/bin/Release/prime-capacitor-audit-keys`. On Windows, add `.exe` to the
+program name. Run the tool with `--help` to see every option.
 
 ### Step 1: Write the moduli to a file
 

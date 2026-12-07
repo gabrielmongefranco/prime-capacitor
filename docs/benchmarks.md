@@ -33,6 +33,10 @@ computer, build the library and run:
 build/bin/prime-capacitor-benchmark
 ```
 
+With a generator that builds several configurations, such as Visual Studio,
+use `build/bin/Release/prime-capacitor-benchmark`. On Windows, add `.exe` to
+the program name.
+
 The whole run took 12 minutes on that computer and 34 minutes in a build
 without IFMA, most of it in the [primality proofs](#primality-proofs) of
 1,536 and 2,048 bits. Add `--maximum-proof-bits 1024` to stop the proofs at

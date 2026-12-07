@@ -45,13 +45,13 @@ Run these commands from the repository folder.
    key audit tool.
 
    ```sh
-   cmake --build build --parallel
+   cmake --build build --config Release --parallel
    ```
 
 3. Run the tests.
 
    ```sh
-   ctest --test-dir build --output-on-failure
+   cmake -E chdir build ctest -C Release --output-on-failure
    ```
 
 The tests run their quick tier by default. In an optimized build on a computer
@@ -60,8 +60,12 @@ with `ctest -j4`, measured on 2026-12-01. To run the long tier, which adds the
 large sweeps, configure with `-DPRIME_CAPACITOR_LONG_TESTS=ON`. The
 [verification page](verification.md#quick-and-long-tiers) describes both tiers.
 
-The library file is `build/libprime-capacitor.a` on Linux and macOS. To build a
-shared library instead, add `-DBUILD_SHARED_LIBS=ON` to the first command.
+With a generator that builds one configuration at a time, the static library
+file on Linux and macOS is `build/libprime-capacitor.a` and the programs are
+in `build/bin`. With a generator that builds several configurations, such as
+Visual Studio, the programs are in `build/bin/Release`. On Windows, the
+program names end in `.exe`. To build a shared library, add
+`-DBUILD_SHARED_LIBS=ON` to the first command.
 
 ### Build options
 

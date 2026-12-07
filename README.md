@@ -114,8 +114,8 @@ one.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+cmake --build build --config Release --parallel
+cmake -E chdir build ctest -C Release --output-on-failure
 ```
 
 ### Call it from your own code

@@ -141,8 +141,8 @@ third-party libraries at all:
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_LIBDIR=lib -DPRIME_CAPACITOR_INSTALL_TOOLS=ON
-cmake --build build --parallel
-cmake --install build --prefix /path/to/install
+cmake --build build --config Release --parallel
+cmake --install build --config Release --prefix /path/to/install
 ```
 
 The two extra settings are what make the result match a package: the first puts the
