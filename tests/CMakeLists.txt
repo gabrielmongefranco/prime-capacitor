@@ -2,7 +2,7 @@
 # tests/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-02
+# Last Modified: 2026-12-07
 # Summary: Builds the test programs and registers each one with CTest, with
 #          the quick tier of checks by default and the long tier when
 #          PRIME_CAPACITOR_LONG_TESTS is ON.
@@ -59,11 +59,12 @@ set(PRIME_CAPACITOR_TEST_DATA_DIRECTORY "${PROJECT_SOURCE_DIR}/data")
 # test-apr-cl 55 seconds and test-primality-certificate 21 seconds. With the
 # sanitizers it took about 63 minutes one test at a time. Run it with:
 #
-#   cmake -S . -B build -DPRIME_CAPACITOR_LONG_TESTS=ON
-#   cmake --build build
-#   ctest --test-dir build --output-on-failure
+#   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPRIME_CAPACITOR_LONG_TESTS=ON
+#   cmake --build build --config Release --parallel
+#   cmake -E chdir build ctest -C Release --output-on-failure
 #
-# ctest -L long runs only the tests with the label "long".
+# Adding -L long to the ctest command runs only the tests with the label
+# "long".
 #
 # test-apr-cl, test-ecpp, test-primality-certificate and test-primality-proof
 # also have an extended tier with the slowest proofs, such as APR-CL at 4,096

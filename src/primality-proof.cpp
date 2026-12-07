@@ -3,11 +3,11 @@ This file is part of Prime Capacitor
 primality-proof.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-07
 Summary: The public primality proofs for large numbers. prove_prime_apr_cl
          runs the APR-CL test, and prove_prime_ecpp runs elliptic curve
          primality proving, then writes its certificate and accepts it only
-         after the independent checker does. Also holds the names and the
+         after the library's checker does. Also holds the names and the
          messages of the problems that the checker reports.
 Notes: See README file for documentation and full license information.
 

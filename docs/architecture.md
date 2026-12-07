@@ -37,8 +37,8 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Primality proofs | `include/prime-capacitor/primality-proof.hpp`, `src/primality-proof.cpp` | The public APR-CL and ECPP functions. The ECPP function writes a certificate and returns prime only after the checker accepts it. |
 | APR-CL | `src/apr-cl.cpp`, `src/apr-cl-parameters.cpp`, `src/cyclotomic-ring.cpp`, `src/jacobi-sums.cpp` and their headers | The Jacobi sum test of Cohen and Lenstra: the choice of t and s, the Jacobi sums, the arithmetic in the rings of roots of unity, condition L_p, and the final trial division |
 | ECPP | `src/ecpp.cpp`, `src/weierstrass-curve.cpp`, `src/quadratic-forms.cpp`, `src/polynomial-roots.cpp`, `src/class-polynomials.cpp`, `src/modular-context.hpp`, `src/certificate-writer.cpp` and their headers | Elliptic curve primality proving by the method of Atkin and Morain, its table of class polynomials, and the writer of certificates |
-| Certificate checker | `src/certificate-check.cpp` | Reads a certificate of version 1 as untrusted input and checks every step. It shares no code with the prover. |
-| Certificate tool | `tools/check-certificate.cpp` | The command-line tool `prime-capacitor-check-certificate`. It uses only the public checker. |
+| Certificate checker | `src/certificate-check.cpp` | Reads a certificate of version 1 as untrusted input and checks every step using the library's arithmetic. |
+| Certificate tool | `tools/check-certificate.cpp` | The command-line tool `prime-capacitor-check-certificate`. It links to the library and calls its public checker. |
 | IFMA arithmetic | `src/ifma-arithmetic.cpp`, `src/ifma-arithmetic.hpp` | Montgomery arithmetic that uses the AVX-512 IFMA instructions to test 8 bases at once, and the choice between it and the 64-bit arithmetic |
 | Special forms | `src/special-forms.cpp`, `src/special-forms.hpp` | The Lucas-Lehmer test for Mersenne numbers and Proth's theorem for Proth numbers |
 | Prime counts | `src/prime-count.cpp` | The count of primes up to x, the count in a range, the n-th prime, and the proven bounds on both |
@@ -895,7 +895,7 @@ flowchart TD
 4. A number of at most 4,096 bits goes to APR-CL. A prime or composite answer
    is final. Unknown moves on to step 5.
 5. A number of at most 16,384 bits goes to ECPP. ECPP returns prime only after
-   the independent checker has accepted its certificate. A prime or composite
+   the library's checker has accepted its certificate. A prime or composite
    answer is final. Unknown moves on to step 6.
 6. Strict mode throws `ProofNotFoundError`, and the message names the methods
    it tried. In C the strict decimal functions return `PC_NO_PROOF`.
@@ -971,10 +971,12 @@ version 1, and is normative. The checker in `src/certificate-check.cpp`
 treats a certificate as untrusted input: it enforces the size, line, digit and
 work limits before it converts any number, it reports a problem name and a
 line instead of echoing bytes, and any arithmetic error counts as a failed
-check. It may include only the public headers and a fixed list of standard
-headers, and it may not call the prover or any primality test; the CTest test
-`test-certificate-check-includes` enforces this. The command-line tool
-`prime-capacitor-check-certificate` calls only this checker.
+check.
+
+The checker implements its own proof checks and uses the library's public
+`BigInteger` arithmetic. The CTest test `test-certificate-check-includes`
+checks its source against lists of allowed headers and forbidden text. The
+format page gives the rules for a checker that uses its own arithmetic.
 
 #### Decisions for the proofs
 
@@ -1006,7 +1008,8 @@ This section lists the main design choices for the proofs, each with its reason.
    32 MiB and at most 2^28 units of work, so that a valid certificate cannot
    keep the checker busy for hours. `FactorOptions::maximum_proof_bits` stays
    1,024.
-9. **The checker ships as a separate tool**, `prime-capacitor-check-certificate`.
+9. **Certificate checking from the command line.** The tool
+   `prime-capacitor-check-certificate` uses the library's checker.
 10. **Changed certificates.** "Rejects changed certificates" means that the
     checker rejects every change to what a certificate proves and to every
     value that is not interchangeable. Replacing y by n - y, x by another
@@ -1022,7 +1025,7 @@ This section lists the main design choices for the proofs, each with its reason.
 | Fixed-base test | Prime answers below 2^64 in standard mode | The list of every base-2 pseudoprime below 2^64, computed by Jan Feitsma and arranged by William Galway. The [verification page](verification.md) describes this project's own run against that list. |
 | Bounded-base test | Prime answers in strict mode below 2^64, and prime answers of 2^64 and above in standard mode below 768 bits, above 4,096 bits, and when APR-CL answers unknown | The theorem of Lamzouri, Li, and Soundararajan (Bach's theorem below 3,000) and the 2026 proof of the generalized Riemann hypothesis |
 | APR-CL | Prime and composite answers of 2^64 and above in strict mode up to 4,096 bits, and in standard mode from 768 to 4,096 bits | The Jacobi sum theorems of Cohen and Lenstra (1984), which need no unproven hypothesis. The hypothesis affects only how long the search for an extra prime takes, and that search has a fixed limit. |
-| ECPP and its certificates | Prime answers of `prove_prime_ecpp`, and strict-mode answers that APR-CL leaves open, up to 16,384 bits | The theorem of Goldwasser and Kilian as refined by Atkin and Morain, Pocklington's theorem, and the fixed-base test below 2^64, checked step by step by the independent checker |
+| ECPP and its certificates | Prime answers of `prove_prime_ecpp`, and strict-mode answers that APR-CL leaves open, up to 16,384 bits | The theorem of Goldwasser and Kilian as refined by Atkin and Morain, Pocklington's theorem, and the fixed-base test below 2^64, checked step by step by the library's checker |
 | Lucas-Lehmer test and Proth's theorem | Mersenne numbers and Proth numbers of 2^64 and above | Proven theorems that need no unproven hypothesis |
 | Search limit of 1,550 | Both searches below 2^64 | An exhaustive search by others for prime gaps below 2^64 |
 | Prime counts and the n-th prime | All three counting functions | Exact counting and sieving. The proven limit on the error of li(x) affects only where the search for the n-th prime starts. |

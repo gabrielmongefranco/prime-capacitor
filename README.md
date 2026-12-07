@@ -40,9 +40,10 @@ What you can do with it:
 + **Prove a large number prime instead of guessing.** The library proves a 1,024-bit prime in
   1.3 seconds and a 2,048-bit prime in 17 seconds, and it never reports a "probably prime"
   result.
-+ **Give someone a proof they can check without trusting this library.** For a large prime the
-  library writes a certificate, and the separate checker in this repository verifies it on its
-  own. A 2,048-bit certificate is 154 KB and checks in 3.6 seconds.
++ **Share a proof that a large number is prime.** The library writes a certificate. The bundled
+  tool checks it using the library's arithmetic. A 2,048-bit certificate is 154 KB and checks in
+  3.6 seconds. You can also write a checker with its own arithmetic using the
+  [certificate format](./docs/certificate-format.md).
 + **Use the width of a modern processor.** On chips with the AVX-512 IFMA instructions the
   bounded-base test checks 8 bases at once, which is 5 to 6 times faster for numbers of 128 to
   2,048 bits. Four threads cut the time by a further 3.8 times, and the answer never depends on
@@ -76,7 +77,7 @@ The exact library is written in C++17 and comes with a C interface. It answers t
 questions for unsigned 64-bit integers and for larger numbers up to 131,072 bits. It also
 counts primes, finds the n-th prime, factors 64-bit numbers, and does arithmetic on and finds
 small factors of numbers up to 2,097,152 bits. For large primes it can write a primality
-certificate that a separate checker, included here, verifies on its own. The library has no
+certificate that the bundled checker verifies using the library's arithmetic. The library has no
 dependencies. Take a ready-made package if your system has one, or build it from source
 with a C++17 compiler and CMake 3.16 or later.
 
@@ -95,7 +96,8 @@ tar -xzf prime-capacitor-0.5.0-linux-x86_64-static.tar.gz
 Point your build at the folder it creates:
 
 ```sh
-cmake -S . -B build -DCMAKE_PREFIX_PATH=$PWD/prime-capacitor-0.5.0-linux-x86_64-static
+cmake -S . -B build \
+    -DCMAKE_PREFIX_PATH="$PWD/prime-capacitor-0.5.0-linux-x86_64-static"
 ```
 
 Then link it in two lines:
@@ -114,8 +116,8 @@ one.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+cmake --build build --config Release --parallel
+cmake -E chdir build ctest -C Release --output-on-failure
 ```
 
 ### Call it from your own code

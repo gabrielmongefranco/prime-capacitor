@@ -25,7 +25,7 @@ the project is going.
 
 | Work area | Goal | Status |
 |---|---|---|
-| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. It also factors 64-bit numbers, and does arithmetic on and finds factors of numbers of up to 2,097,152 bits. It handles combinatorial numbers, prime exponents, numbers of the form b^n + c, and an audit of public keys, and has a fast second stage for the elliptic curve method (ECM). It proves large numbers prime with APR-CL and ECPP, writes primality certificates that an independent checker verifies, and offers a strict mode that never uses the bounded-base test for large numbers. See the [usage page](usage.md). The other language versions are described in the [exact library design](exact-library.md). |
+| 1. Exact library | Tell whether an integer is prime, and find the previous and next prime, with exact answers | The C++ library is built for inputs below 2^64 and large numbers of up to 131,072 bits. It also factors 64-bit numbers, and does arithmetic on and finds factors of numbers of up to 2,097,152 bits. It handles combinatorial numbers, prime exponents, numbers of the form b^n + c, and an audit of public keys, and has a fast second stage for the elliptic curve method (ECM). It proves large numbers prime with APR-CL and ECPP, writes primality certificates that the bundled checker verifies, and offers a strict mode that never uses the bounded-base test for large numbers. See the [usage page](usage.md). The other language versions are described in the [exact library design](exact-library.md). |
 | 2. Verified library | Tie the primality test to a machine-checked proof | Starts with a review of existing outside work |
 | 3. Prime database | Exact prime counts, "the n-th prime" queries, and compact storage of primes | Started. The C++ library counts primes up to 10^14, counts primes in any 64-bit range, and finds the n-th prime. Stored counts and storage formats are not built yet. |
 | 4. Research on next-prime search | Study whether the next prime can be found in provably fast time | Not started |
@@ -135,10 +135,11 @@ measured speed.
   depending on GRH. Standard mode also uses it from 768 to 4,096 bits, where
   it was faster than the bounded-base test.
 - **ECPP certificates.** Elliptic curve primality proving (ECPP) proves numbers
-  of up to 16,384 bits prime and writes a certificate in the project's own
-  [format](certificate-format.md), which a separate checker and the tool
-  `prime-capacitor-check-certificate` verify. With its current table it
-  usually answers unknown above about 3,000 bits.
+  of up to 16,384 bits prime and writes a certificate. The bundled tool
+  `prime-capacitor-check-certificate` checks it using the library's arithmetic.
+  The [certificate format](certificate-format.md) also lets you write a
+  checker with its own arithmetic. With its current table ECPP usually
+  answers unknown above about 3,000 bits.
 - **Strict mode for large numbers** uses only these proofs and the tests for
   special forms, and throws `ProofNotFoundError` when none decides.
 - **Measured proof times.** The

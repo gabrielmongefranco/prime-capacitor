@@ -456,15 +456,18 @@ prove that the number is prime."
 | point_arithmetic_failed | The point arithmetic of a step needed an inverse that does not exist. |
 | point_order_wrong | The point of a step does not have the order that the step claims. |
 
-### Independence of the checker
+### Checker dependencies
 
-The checker in `src/certificate-check.cpp` includes only the public headers
-`big-integer.hpp`, `primality-proof.hpp` and `prime-capacitor.hpp`, its own
-header, and a fixed list of standard headers, and it uses only public
-`BigInteger` operations. It does not call the prover or any primality test of
-the library. The CTest test `test-certificate-check-includes` enforces both
-rules, so a defect in the prover cannot make the checker accept a wrong
-certificate. There is no checker written in Python.
+The bundled command-line tool links to the library and calls its checker in
+`src/certificate-check.cpp`. The checker implements its own proof checks
+using public `BigInteger` operations, including `power_modulo` and `gcd`.
+The CTest test `test-certificate-check-includes` checks the source for
+allowed headers and forbidden text.
+
+This format specifies the checks a separate implementation needs to perform.
+A checker that implements those checks with its own arithmetic can verify a
+certificate independently of the library. The C++ checker is the only
+implementation included here.
 
 ### Conclusion
 

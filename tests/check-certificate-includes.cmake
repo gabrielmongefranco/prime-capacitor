@@ -2,11 +2,11 @@
 # tests/check-certificate-includes.cmake
 # Author(s): Gabriel Mongefranco
 # Created: 2026-12-02
-# Last Modified: 2026-12-02
+# Last Modified: 2026-12-07
 # Summary: Checks that the certificate checker in src/certificate-check.cpp,
 #          and src/certificate-check.hpp when it exists, include only the
 #          allowed headers and call nothing from the prover, so that the checker
-#          stays independent of the code whose certificates it checks. Run it
+#          reaches its verdict without the code that writes certificates. Run it
 #          with cmake -DSOURCE_DIRECTORY=<the src folder> -P on this file.
 # Notes: See README file for documentation and full license information.
 #

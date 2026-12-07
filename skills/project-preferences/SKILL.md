@@ -35,8 +35,8 @@ The C++ library needs a C++17 compiler and CMake 3.16 or later, and nothing else
 Build and test from the repository folder:
 
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPRIME_CAPACITOR_WARNINGS_AS_ERRORS=ON
-    cmake --build build --parallel
-    ctest --test-dir build --output-on-failure
+    cmake --build build --config Release --parallel
+    cmake -E chdir build ctest -C Release --output-on-failure
 
 Before finishing a change to `src/` or `include/`, also run the tests with
 `-DPRIME_CAPACITOR_SANITIZERS=address,undefined` and with
