@@ -1,0 +1,70 @@
+# This file is part of Prime Capacitor
+# package-check.yml
+# Author(s): Gabriel Mongefranco
+# Created: 2026-12-07
+# Last Modified: 2026-12-07
+# Summary: Builds and checks one package, the static library for Linux on
+#          x86-64, whenever a pull request touches a file that ends up inside
+#          a package or inside the checks that guard one. It is the quick
+#          guard on the packaging script; the Packages workflow builds all ten
+#          packages for a release or on request.
+# Notes: See README file for documentation and full license information.
+#
+# Copyright © 2026 Gabriel Mongefranco
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+
+name: Package check
+
+on:
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "include/**"
+      - "src/**"
+      - "tools/**"
+      - "packaging/**"
+      - "data/certificates/**"
+      - "LICENSE"
+      - "NOTICE"
+      - "README.md"
+      - ".github/workflows/package-check.yml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ### Build And Check One Package ###
+  # This job runs on the GitHub runner rather than in the Debian container the
+  # release build uses, because it is here to catch a mistake in the packaging
+  # script and the package files, not to fix the oldest C library the archive
+  # supports. It keeps no archive either: a package worth keeping comes from
+  # the Packages workflow.
+  package-check:
+    name: Package builds and passes its checks (Linux, x86-64, static library)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, check and archive the package
+        run: bash packaging/build-package.sh --target linux-x86_64 --link static

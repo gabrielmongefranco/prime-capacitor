@@ -131,6 +131,11 @@ workflow by hand from the Actions page of the repository to build and check all 
 keep them as workflow artifacts, without publishing anything. That is the check to run
 after you change something a package contains, and before you tag a release.
 
+A pull request that touches one of those files builds a single package instead, the static
+library for Linux on x86-64, and runs every check in the list above on it. It takes a few
+minutes and catches a mistake in the packaging script or the package files without
+building all ten.
+
 ### Systems without a package
 
 | System | Reason |

@@ -35,9 +35,10 @@ on:
       - "v*"
   # Ten packages, three of them cross-compiled and checked under an emulator,
   # take far longer than the test workflow that guards every change, so they
-  # are not built for a change on its own. Start this workflow by hand from the
-  # Actions page to build every package without publishing anything, which is
-  # how a packaging change is checked before a release is tagged.
+  # are not built for a change on its own: a pull request builds the one package
+  # in package-check.yml instead. Start this workflow by hand from the Actions
+  # page to build every package without publishing anything, which is how a
+  # packaging change is checked before a release is tagged.
   workflow_dispatch:
 
 # Only the job that publishes a release needs more than read access, and it
