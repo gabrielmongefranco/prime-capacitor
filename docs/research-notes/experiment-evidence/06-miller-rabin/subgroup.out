@@ -1,0 +1,1 @@
+Counter({'semiprime': 980, 'repeated': 439, 'unequal': 229, 'equal': 149}) Counter({'all tested units': 3473606, 'semiprime': 12408, 'repeated': 2054, 'unequal': 1862, 'equal': 1306})
