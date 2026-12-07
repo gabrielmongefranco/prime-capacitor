@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 audit-keys.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-07
 Summary: The command-line tool prime-capacitor-audit-keys. It reads public
          moduli, one per line, runs the public key audit of the library on
          them, and writes one machine-readable line for each modulus and
@@ -170,10 +170,11 @@ void print_help() {
            "                        probable-prime test to base 2. Almost every\n"
            "                        product of two primes fails that test, but a few\n"
            "                        pass it, so this can also mark a valid modulus.\n"
-           "  shared_prime          A prime shared with another modulus in the input,\n"
+           "  shared_prime          A factor shared with another modulus in the input,\n"
            "                        found with batch greatest common divisors.\n"
-           "  close_primes          Two primes close enough for Fermat's method or the\n"
-           "                        exponent window to find them.\n"
+           "  close_primes          The two largest factors of the modulus are close\n"
+           "                        enough for Fermat's method or the exponent window\n"
+           "                        to split it.\n"
            "  p_minus_1, p_plus_1, ecm\n"
            "                        A factor found by Pollard's p - 1 method, Williams'\n"
            "                        p + 1 method, or the elliptic curve method. These\n"
@@ -197,9 +198,12 @@ void print_help() {
            "                            Run Williams' p + 1 method with these bounds and\n"
            "                            1 to 10 starting values (default 3).\n"
            "  --ecm B1,B2,CURVES        Run the elliptic curve method on CURVES curves.\n"
-           "                            B1 must be at least 2, and B1 and B2 below\n"
-           "                            1,099,540,988,100. Without B2, or with B2 at most\n"
-           "                            B1, a method has no second stage.\n"
+           "                            All three values are required, so write B2 as 0\n"
+           "                            for no second stage: --ecm 11000,0,2.\n"
+           "                            For all three methods, B1 must be at least 2, and\n"
+           "                            B1 and B2 below 1,099,540,988,100. A method has no\n"
+           "                            second stage when B2 is at most B1, and B2 left\n"
+           "                            out of --p-minus-1 or --p-plus-1 means 0.\n"
            "  --no-shared-prime-check   Skip the batch greatest common divisors.\n"
            "  --no-roca-check           Skip the ROCA fingerprint.\n"
            "  --no-primality-check      Skip the test that shows a modulus is composite.\n"
@@ -207,7 +211,7 @@ void print_help() {
            "                            factor of a public modulus reveals the private\n"
            "                            key, so keep this output secret.\n"
            "  --progress                Print progress to standard error, at most once a\n"
-           "                            second.\n"
+           "                            second, and once more each time a check finishes.\n"
            "  --quiet                   Do not print the summary for people.\n"
            "  --help                    Show this help.\n"
            "\n"
@@ -236,7 +240,8 @@ void print_help() {
            "  related_lines lists up to 10 other copies of a repeated modulus, or up to\n"
            "  10 moduli that share a prime with this one. more_related_lines=yes means\n"
            "  that there are more than it lists. factor= appears only with\n"
-           "  --show-factors.\n"
+           "  --show-factors. A factor is a divisor above 1 and below the modulus, and\n"
+           "  is not always prime.\n"
            "  A modulus is weak when it has a finding other than duplicate_modulus.\n"
            "  Unless --quiet is given, a summary for people goes to standard error.\n"
            "\n"

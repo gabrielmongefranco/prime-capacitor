@@ -290,17 +290,23 @@ counts up to 10^12: a shorter block means a faster query and a longer list.
 ### Public key encryption
 
 A public key of this kind is built from two secret primes, each half the size of
-the key. The table shows how long this library takes to prove one such prime. The
-library finds factors of up to about 20 digits by default, while each prime of
-these keys has 155 digits or more, so it cannot factor a key of any of these
-sizes.
+the key. The table shows how long this library takes to prove one such prime.
+The library finds factors of up to about 20 digits by default, while each prime
+of these keys has 155 digits or more, so the general search in `factor` is not
+expected to split one, and the last column holds no measurement. That applies to
+keys whose two primes were generated independently and at random. A key with a
+specific weakness is a different case, and the library can split some of those
+at these sizes. The close-prime check splits a synthetic 1,024-bit modulus built
+from the largest prime below 2^512 and the prime before it. The
+[key audit guide](how-to/audit-public-keys.md) lists the weaknesses that the
+library checks for.
 
 | Public key size | Size of each prime | Prove one prime | Find the next prime | Factor the key |
 |---|---:|---:|---:|---|
-| 1,024 bits | 512 bits | 98 ms | 100 ms | Not possible |
-| 2,048 bits | 1,024 bits | 1.3 s ⁷ | 1.6 s ⁷ | Not possible |
-| 3,072 bits | 1,536 bits | 4.9 s ⁷ | 5.1 s ⁷ | Not possible |
-| 4,096 bits | 2,048 bits | 17 s ⁸ | 19 s ⁸ | Not possible |
+| 1,024 bits | 512 bits | 98 ms | 100 ms | Not measured |
+| 2,048 bits | 1,024 bits | 1.3 s ⁷ | 1.6 s ⁷ | Not measured |
+| 3,072 bits | 1,536 bits | 4.9 s ⁷ | 5.1 s ⁷ | Not measured |
+| 4,096 bits | 2,048 bits | 17 s ⁸ | 19 s ⁸ | Not measured |
 
 ⁷ Standard mode proves primes of these sizes with APR-CL. Measured on one
 core on 2026-12-04 with a separate timing program: the proofs of

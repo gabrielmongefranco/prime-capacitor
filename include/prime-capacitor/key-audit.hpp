@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 key-audit.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-07
 Summary: C++17 interface of the public key audit: reading public moduli from
          text, batch greatest common divisors, the ROCA fingerprint, the
          search for primes that are too close together, and an audit that
@@ -183,7 +183,10 @@ PRIME_CAPACITOR_API BigInteger parse_modulus(std::string_view text);
 /// bytes, such as text in any language, and are never shown, but they must
 /// still fit in maximum_audit_line_length bytes. Every other line goes to
 /// parse_modulus. A line that fails adds an error "line N: <reason>" and
-/// reading goes on, so one pass reports every bad line.
+/// reading goes on, so one pass reaches every bad line. The answer keeps the
+/// first maximum_audit_stored_errors messages and error_count counts every
+/// bad line, so a text with more bad lines than that reports how many were
+/// left without a message.
 ///
 /// After maximum_audit_modulus_count moduli, the next line that is not
 /// skipped adds the error "line N: the input has more than 1,048,576 moduli;
@@ -507,7 +510,10 @@ struct KeyAuditOptions {
 /// When options.progress is not empty, it is called after each modulus of
 /// each step, and once after the duplicate check and once after batch_gcd.
 ///
-/// Every option is checked before any work. Throws std::invalid_argument
+/// The options are checked before any work. The settings of a search are
+/// checked only when that search is on, that is when its b1 is not 0. With
+/// p_plus_1_b1 at 0, for example, a p_plus_1_seeds of 0 is accepted and the
+/// method does not run. Throws std::invalid_argument
 /// for an option outside its range (the message names it) or a modulus
 /// below 3, std::length_error when the list breaks a limit of batch_gcd,
 /// std::bad_alloc when memory runs out, whatever the progress function

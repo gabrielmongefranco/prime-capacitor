@@ -96,18 +96,55 @@ tool reads:
 openssl x509 -in certificate.pem -noout -modulus | sed 's/^Modulus=/0x/' > moduli.txt
 ```
 
-To collect the moduli of every certificate in a folder, use a loop:
+To collect the moduli of every certificate in a folder, save this script as
+`collect-moduli.sh` and run it with `sh collect-moduli.sh` from the folder that
+holds `certificates/`:
 
 ```sh
+#!/bin/sh
+set -eu
+
+partial="$(mktemp)"
+trap 'rm -f "$partial"' EXIT
+
 for file in certificates/*.pem; do
-    openssl x509 -in "$file" -noout -modulus
-done | grep -E '^Modulus=[0-9A-F]+$' | sed 's/^Modulus=/0x/' > moduli.txt
+    if ! printed="$(openssl x509 -in "$file" -noout -modulus)"; then
+        printf 'Stopped: could not read the certificate %s. The message above says why.\n' "$file" >&2
+        exit 1
+    fi
+    modulus="${printed#Modulus=}"
+    case "$modulus" in
+        'No modulus for this public key type')
+            printf 'Skipped %s, because its key type has no modulus.\n' "$file" >&2
+            ;;
+        '' | *[!0-9A-F]*)
+            printf 'Stopped: unexpected output for %s. Check that file by hand.\n' "$file" >&2
+            exit 1
+            ;;
+        *)
+            printf '0x%s\n' "$modulus" >> "$partial"
+            ;;
+    esac
+done
+
+mv "$partial" moduli.txt
 ```
 
-The `grep` step keeps only lines with a modulus. For a certificate whose key
-has no modulus, such as an elliptic curve key, OpenSSL prints
-`Modulus=No modulus for this public key type`, and the tool would refuse that
-line.
+The script checks each certificate on its own instead of filtering the output of
+the whole loop, because a filter hides a certificate that OpenSSL could not
+read. The run stops with status 1 for a file that OpenSSL refuses, and also for
+output that the script does not recognize. That matters because the
+shared-prime check compares only the moduli it receives, so one missing modulus
+can hide a prime that two keys share. The script writes to a temporary file and
+renames it to `moduli.txt` only after the last certificate, so a run that stops
+leaves the earlier `moduli.txt` untouched and writes no partial file.
+
+A certificate whose key has no modulus, such as an elliptic curve key, is a
+different case. OpenSSL reads it and prints
+`Modulus=No modulus for this public key type`, so the script names the file it
+skipped and goes on. The run also stops with status 1 when the folder holds no
+`.pem` file, because OpenSSL is then asked to read a file name that does not
+exist.
 
 Use the public key or the certificate. Both hold the modulus, so you never need
 to open a private key file for the audit.
@@ -181,6 +218,10 @@ A `finding` record can also have these fields.
 | `more_related_lines=yes` | More lines are related than `related_lines` lists |
 | `factor` | The factor itself, in hexadecimal. It appears only with `--show-factors`. |
 
+A factor in a finding is a divisor of the modulus above 1 and below the modulus
+itself. It is not always prime, so check it before you treat it as one of the
+two primes of the key.
+
 A modulus is weak when it has a finding other than `duplicate_modulus`. Unless
 you give `--quiet`, a short summary for people goes to standard error. It lists
 the lines of up to 20 weak moduli and counts the rest.
@@ -197,9 +238,11 @@ the lines of up to 20 weak moduli and counts the rest.
 | 2 | The command line or the input has an error. Nothing was audited. |
 | 3 | The audit could not finish, for example because the computer ran out of memory or the results could not be written. |
 
-When the input has errors, the tool lists each bad line and audits nothing. A
-message gives the position and value of a byte that is not allowed, and never
-repeats the text of the line. For example, a line that holds
+When the input has errors, the tool audits nothing. It prints a message for
+each of the first 100 bad lines, then one more line that counts the bad lines it
+left out, such as `and 1 more errors`. A message gives the position and value of
+a byte that is not allowed, and never repeats the text of the line. For example,
+a line that holds
 `Modulus=No modulus for this public key type` after `0x` gives:
 
 ```text
@@ -218,10 +261,10 @@ checks only these weaknesses.
 | `duplicate_modulus` | The same modulus appears more than once. This alone does not count as a weakness. The later checks run once, on the first copy, and every copy gets the same findings. |
 | `small_factor` | A prime factor up to the trial division bound, 65,536 by default. Any composite modulus below 2^64 gets this finding, because it is factored completely. |
 | `not_proven_composite` | The modulus is prime, or it passed the strong probable-prime test to base 2. Moduli of more than 8,192 bits are not tested. Almost every product of two primes fails that test, but a few pass it, so this can also mark a valid modulus, such as 769,602,407,941 * 1,539,204,815,881 = 1,184,575,732,616,401,157,311,021. |
-| `shared_prime` | A prime shared with another modulus in the input. Batch greatest common divisors find it, by the method of Heninger, Durumeric, Wustrow, and Halderman, "Mining Your Ps and Qs" (USENIX Security 2012). Keys made by a device with too little randomness can share a prime, and the shared prime reveals both private keys. |
-| `close_primes` | Two primes so close together that Fermat's method or the exponent window finds them. Fermat's method finds n = p * q when the difference q - p is below about sqrt(8 * steps) * n^(1/4). The exponent window finds them when the difference is below 2^(W/2 + 1) * n^(1/4), for a window of W bits. Böck found such keys in real devices, as "Fermat Factorization in the Wild" (CVE-2022-26320, its number in the Common Vulnerabilities and Exposures list) describes. |
+| `shared_prime` | The modulus has a factor in common with another modulus in the input. Batch greatest common divisors find it, by the method of Heninger, Durumeric, Wustrow, and Halderman, "Mining Your Ps and Qs" (USENIX Security 2012). The factor of the finding is that greatest common divisor, when it is below the modulus. It is a multiple of every prime the two moduli share, so it can be composite. The inputs 105 and 165 give 15. Keys made by a device with too little randomness can share a prime, and a shared prime reveals both private keys. |
+| `close_primes` | The two largest factors of the modulus are close enough together for Fermat's method or the exponent window to split it. The factor of the finding is a divisor of the modulus and is not always a prime. The check returns the square root of a perfect square, so the input 81 gives 9. Fermat's method finds n = p * q when the difference q - p is below about sqrt(8 * steps) * n^(1/4). The exponent window finds them when the difference is below 2^(W/2 + 1) * n^(1/4), for a window of W bits. Böck found such keys in real devices, as "Fermat Factorization in the Wild" (CVE-2022-26320, its number in the Common Vulnerabilities and Exposures list) describes. |
 | `p_minus_1`, `p_plus_1`, `ecm` | A factor found by Pollard's p - 1 method, Williams' p + 1 method, or the elliptic curve method. These run only when you give them bounds, and only on odd moduli that no earlier check found a factor of. |
-| `roca_fingerprint` | The fingerprint of the ROCA weakness (CVE-2017-15361), for moduli of 512 bits or more. A widely used public-key library made each prime from a power of 65537 modulo a product of small primes, as Nemec and others describe in "The Return of Coppersmith's Attack" (ACM CCS 2017). The test is exact: it checks whether the modulus, divided by the product of the primes from 2 to 167, leaves a remainder that is a power of 65537. |
+| `roca_fingerprint` | The fingerprint of the ROCA weakness (CVE-2017-15361), for moduli of 512 bits or more. A widely used public-key library made each prime from a power of 65537 modulo a product of small primes, as Nemec and others describe in "The Return of Coppersmith's Attack" (ACM CCS 2017). The test is exact. It checks whether some exponent a makes the modulus congruent to 65537^a modulo the product of the primes from 2 to 167. |
 
 The [research page](../research-factoring.md#parameters-of-the-roca-fingerprint)
 explains the value from the ROCA paper that the library checks when it builds
@@ -236,20 +279,22 @@ its tables.
 | `--exponent-window-bits W` | The size of the exponent window, from 0 (off) to 40. The default is 24. It takes 2^(ceil(W/2) + 4) bytes of memory, where ceil(W/2) is W/2 rounded up: 16 MiB at 39 or 40 bits. |
 | `--p-minus-1 B1[,B2]` | Runs Pollard's p - 1 method with these bounds. |
 | `--p-plus-1 B1[,B2[,SEEDS]]` | Runs Williams' p + 1 method with these bounds and 1 to 10 starting values. The default is 3. |
-| `--ecm B1,B2,CURVES` | Runs the elliptic curve method on CURVES curves. |
+| `--ecm B1,B2,CURVES` | Runs the elliptic curve method on CURVES curves. All three values are required. |
 | `--no-shared-prime-check` | Skips the batch greatest common divisors. |
 | `--no-roca-check` | Skips the ROCA fingerprint. |
 | `--no-primality-check` | Skips the test that shows that a modulus is composite. |
 | `--show-factors` | Also prints each factor found, in hexadecimal. |
-| `--progress` | Prints progress to standard error, at most once a second. |
+| `--progress` | Prints progress to standard error, at most once a second, and once more each time a check finishes. A short run therefore still prints one line for each check it ran. |
 | `--quiet` | Does not print the summary for people. |
 | `--help` | Shows the help. |
 
 For the three searches, B1 must be at least 2, and B1 and B2 below
-1,099,540,988,100. Without B2, or with B2 at most B1, a search has no second
-stage. Write every number in digits only, with commas between the values. For
-example, this run adds the three searches with the bounds that the time table
-below uses:
+1,099,540,988,100. A search has no second stage when B2 is at most B1. You can
+leave B2 out of `--p-minus-1` and `--p-plus-1`, which means the same as writing
+0, but `--ecm` needs all three values. Write `--ecm 11000,0,2` for two curves
+with no second stage. Write every number in digits only, with commas between the
+values. For example, this run adds the three searches with the bounds that the
+time table below uses:
 
 ```sh
 build/bin/prime-capacitor-audit-keys --p-minus-1 100000,10000000 --p-plus-1 100000,10000000,3 --ecm 11000,1900000,2 moduli.txt
@@ -283,10 +328,17 @@ differ.
 - The moduli of one run may have at most 2^28 bits in all, such as 131,072
   moduli of 2,048 bits. That keeps the batch greatest common divisors under
   about an hour and 2 GB of memory on such a computer. For a larger set, split
-  the moduli into files of at most half that limit each, and audit every pair of
-  files together as one input. Auditing each file alone is not enough: two
-  moduli in different files that share a prime look normal on their own, so
-  neither file reports them.
+  the moduli into files, and audit every pair of files together as one input.
+  Auditing each file alone is not enough, because two moduli in different files
+  that share a prime look normal on their own, so neither file reports them.
+- Size the files so that any pair of them fits every limit of one run, not the
+  bit limit alone. One run accepts at most 1,048,576 moduli, 2^28 bits in all,
+  and 134,217,728 bytes (128 MiB) of input, so give each file at most half of
+  each of those three, and count the bytes that joining two files adds. Short
+  moduli reach the count limit first. Two files of 600,000 lines that each hold
+  the modulus 15 stay far below half the bit limit, but together they hold more
+  than 1,048,576 moduli, so the tool stops at line 1,048,577 and exits with
+  code 2.
 - That limit does not bound the checks of single moduli. At the limit, with the
   default options, they add about 1 hour for 131,072 moduli of 2,048 bits, about
   3 hours for 32,768 moduli of 8,192 bits, and about 6 hours for 16,384 moduli of
