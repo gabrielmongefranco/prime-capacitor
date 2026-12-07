@@ -21,13 +21,12 @@ library costs before using it.
 All times are per call. They were measured on 2026-11-29 on a shared cloud
 computer with 4 cores and an Intel Xeon processor, built with GCC 13.3, except
 the [primality proofs](#primality-proofs) and the rows that use APR-CL, which
-were measured on the same computer on 2026-12-02. The
-processor has the AVX-512 IFMA (integer fused multiply-add) instructions, which
-the library uses to test 8 bases at once when it proves a large prime. On a
-processor without them, large primes take 5 to 6.4 times as long, as the
-[effect of IFMA](#effect-of-ifma) section shows. Every
-row uses one core, except the rows for several threads. Your numbers will differ. To measure your own
-computer, build the library and run:
+were measured on the same computer on 2026-12-02. The processor's AVX-512
+IFMA (integer fused multiply-add) instructions let the bounded-base test
+check 8 bases at once. The [IFMA measurements](#effect-of-ifma) compare that
+test with and without the instructions. With IFMA disabled, those runs took
+5 to 6.4 times as long. Each row uses one core unless it lists several
+threads. To measure your own computer, build and run the benchmark.
 
 ```sh
 build/bin/prime-capacitor-benchmark
@@ -103,11 +102,10 @@ vary more on a shared computer.
 
 ### Effect of IFMA
 
-The first time it proves a large prime, the library checks whether the
-processor has the AVX-512 IFMA instructions. If it does, the proof of a prime
-of up to 53,194 bits tests 8 bases at once with them. Otherwise the library
-tests 4 bases at a time with 64-bit multiplication. The answers are the same
-either way. Only the time changes.
+The library checks for AVX-512 IFMA instructions when it first needs the
+faster arithmetic. On a processor with IFMA, the bounded-base test can
+check 8 bases at once for primes of up to 53,194 bits. With 64-bit
+multiplication it checks 4 bases at once. Both paths give the same answer.
 
 The table compares the two on the same computer. "IFMA off" comes from a build
 with `-DCMAKE_CXX_FLAGS=-DPRIME_CAPACITOR_NO_IFMA`, which leaves the IFMA code
@@ -254,16 +252,16 @@ values.
 
 | Call | Time | Result |
 |---|---:|---:|
-| `count_primes(10^9)` | 3.2 ms | 50,847,534 |
-| `count_primes(10^10)` | 16 ms | 455,052,511 |
-| `count_primes(10^11)` | 0.10 s | 4,118,054,813 |
-| `count_primes(10^12)` | 0.59 s | 37,607,912,018 |
-| `count_primes(10^13)` | 2.8 s | 346,065,536,839 |
-| `count_primes(10^14)` | 22 s ⁶ | 3,204,941,750,802 |
-| `nth_prime(10^9)` | 36 ms | 22,801,763,489 |
-| `nth_prime(10^10)` | 0.21 s | 252,097,800,623 |
-| `nth_prime(10^11)` | 1.2 s | 2,760,727,302,517 |
-| `nth_prime(10^12)` | 7.1 s ⁶ | 29,996,224,275,833 |
+| `count_primes(1'000'000'000)` | 3.2 ms | 50,847,534 |
+| `count_primes(10'000'000'000)` | 16 ms | 455,052,511 |
+| `count_primes(100'000'000'000)` | 0.10 s | 4,118,054,813 |
+| `count_primes(1'000'000'000'000)` | 0.59 s | 37,607,912,018 |
+| `count_primes(10'000'000'000'000)` | 2.8 s | 346,065,536,839 |
+| `count_primes(100'000'000'000'000)` | 22 s ⁶ | 3,204,941,750,802 |
+| `nth_prime(1'000'000'000)` | 36 ms | 22,801,763,489 |
+| `nth_prime(10'000'000'000)` | 0.21 s | 252,097,800,623 |
+| `nth_prime(100'000'000'000)` | 1.2 s | 2,760,727,302,517 |
+| `nth_prime(1'000'000'000'000)` | 7.1 s ⁶ | 29,996,224,275,833 |
 | `count_primes_between`, 10^6 numbers from 10^12 | 2.8 ms | 36,249 |
 | `count_primes_between`, 10^9 numbers from 10^12 | 1.7 s | 36,190,991 |
 | `count_primes_between`, last 10^6 numbers below 2^64 | 3.9 s | 22,475 |

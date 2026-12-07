@@ -44,12 +44,12 @@ What you can do with it:
   tool checks it using the library's arithmetic. A 2,048-bit certificate is 154 KB and checks in
   3.6 seconds. You can also write a checker with its own arithmetic using the
   [certificate format](./docs/certificate-format.md).
-+ **Use the width of a modern processor.** On chips with the AVX-512 IFMA instructions the
-  bounded-base test checks 8 bases at once, which is 5 to 6 times faster for numbers of 128 to
-  2,048 bits. Four threads cut the time by a further 3.8 times, and the answer never depends on
-  the thread count.
-+ **Count primes exactly, far past any stored list.** `count_primes(10^14)` returns
-  3,204,941,750,802 in 22 seconds, and `nth_prime(10^12)` answers in 7.1 seconds, without
++ **Use fast arithmetic and several threads.** On the benchmark computer, AVX-512 IFMA made
+  the bounded-base test 5 to 6.4 times as fast for primes of 128 to 2,048 bits. With APR-CL,
+  four threads cut the proof time for a 2,048-bit prime from 17.2 to 4.5 seconds. The answer
+  stays the same across thread counts.
++ **Count primes exactly, far past any stored list.** `count_primes(100'000'000'000'000)` returns
+  3,204,941,750,802 in 22 seconds, and `nth_prime(1'000'000'000'000)` answers in 7.1 seconds, without
   sieving every prime below the input.
 + **Prove the special forms quickly.** The Mersenne number 2^86243 - 1, which is 86,243 bits
   long, is proven prime in 34 seconds.

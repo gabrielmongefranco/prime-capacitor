@@ -330,8 +330,8 @@ base 2 in the bounded-base test.
   Mersenne and Proth numbers, and the prime counts do not use it either. A
   number of more than 53,194 bits uses the 64-bit arithmetic, because above
   that size the sums of products in the IFMA code could exceed 64 bits.
-- **Speed.** On the test computer, primes of 128 to 2,048 bits were proven 5
-  to 6.4 times as fast with IFMA as without it. The
+- **Speed.** On the test computer, the bounded-base test ran 5 to 6.4 times
+  as fast with IFMA for the measured primes of 128 to 2,048 bits. The
   [benchmarks page](benchmarks.md#effect-of-ifma) has the table.
 
 ### Prime counts
