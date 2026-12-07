@@ -98,10 +98,22 @@ The second term is Legendre's formula, which is the sum of floor(m / p^i) over i
 so on. So the whole answer needs one multiplicative order, one small exponent e, and a short
 sum. None of it touches the full number.
 
-For q-binomial coefficients, [n choose k]_q = [n]_q! / ([k]_q! [n - k]_q!), so the exponent is
-the q-factorial exponent at n minus the ones at k and at n - k. The three block lengths are the
-same, so the e terms largely cancel and the carries in base p decide the result, exactly as
-Kummer's theorem does for the ordinary binomial coefficient.
+For q-binomial coefficients, [n choose k]_q = [n]_q! / ([k]_q! [n - k]_q!).
+Use the same block length r for all three q-factorials. Let a = floor(n / r),
+b = floor(k / r), and c = floor((n - k) / r). If v_p(x) is the exponent of p
+in x, the exponent in the coefficient is
+
+    (a - b - c) * e + v_p(a!) - v_p(b!) - v_p(c!)
+
+Because n = k + (n - k), the difference a - b - c is either 0 or 1. When it
+is 0, the factorial terms count the carries in b + c in base p, as in
+Kummer's theorem. When it is 1, the factorial terms also include v_p(a),
+since a! = a * (b + c)!. The extra block contributes e = v_p(R_r(q)).
+
+For example, with n = 2, k = 1, and p = 2, both q = 3 and q = 7 give r = 2
+and block counts 1, 0, and 0. The factorial terms all vanish. For q = 3 the
+extra block is R_2(3) = 4, giving exponent 2. For q = 7 it is R_2(7) = 8,
+giving exponent 3.
 
 **A worked example.** [10^12]_3! has exponent 1,499,999,999,987 at the prime 2 and
 312,499,999,997 at the prime 5. Written in decimal, it therefore ends in exactly
