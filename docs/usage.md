@@ -418,9 +418,13 @@ if (proof.result == ProofResult::prime) {
   polynomials ECPP proved 10 of 10 random primes at 1,024 bits, 9 of 10 at
   1,536 bits and 7 of 10 at 2,048 bits, and usually answers unknown above
   about 3,000 bits.
-- A composite answer of ECPP comes with a factor or a failed strong test,
-  both checked again before the function returns. A prime answer comes with
-  a certificate that the checker accepted.
+- A prime answer of ECPP comes with a certificate that the checker accepted.
+  A composite answer comes with an empty certificate. `EcppProof` holds the
+  answer and the certificate, so a composite answer gives the caller no factor
+  and no base. A number below 2^64 gets the answer of the fixed-base test, and a
+  larger even number or one that fails the strong test to base 2 is composite
+  from that test alone. When the chain of curves reports a composite number,
+  the library checks the factor or the failed base itself before it returns.
 - `check_primality_certificate(text, n)` checks that the text proves n prime.
   `check_primality_certificate(text)` checks the text without a number and
   puts the proven number in `CertificateCheck::n`; use it only when you do

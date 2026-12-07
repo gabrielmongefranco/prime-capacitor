@@ -137,7 +137,8 @@ go through the same steps.
 A part that passes the base-2 test but is larger than `maximum_proof_bits` gets the status
 unknown, so a caller can limit the time spent on proofs without the library ever calling a part
 "probably prime". Such a part also gets the test to base 3, because every composite Mersenne
-number 2^p - 1 passes the test to base 2.
+number 2^p - 1 with an odd prime exponent p passes the test to base 2. The exponent has to be
+an odd prime: 15 = 2^4 - 1 and 511 = 2^9 - 1 both fail the test to base 2.
 
 Square roots use the Tonelli-Shanks method, two squares use Cornacchia's algorithm, and
 Miller's method tries prime bases up to Bach's bound, which the 2026 proof made unconditional.

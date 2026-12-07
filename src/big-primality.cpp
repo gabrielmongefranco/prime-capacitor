@@ -136,7 +136,9 @@ bool has_small_factor(const Word* words, std::size_t count) {
 // A Miller-Rabin test of an odd number n writes n - 1 as odd_part * 2^twos.
 // n passes for a base when base^odd_part is 1 or -1 modulo n, or when
 // squaring that value up to twos - 1 times reaches -1. A prime passes for
-// every base, and a failure for any base proves that n is composite.
+// every base that it does not divide; a base that n divides leaves 0 and
+// fails. A failure for a base that n does not divide proves that n is
+// composite.
 
 /// The values that every Miller-Rabin test of one number shares.
 class MillerRabinSetup {
