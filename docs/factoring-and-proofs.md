@@ -35,8 +35,8 @@ These operations work on unsigned 64-bit integers.
 | `primitive_root(p)` | The smallest number whose powers give every nonzero value modulo p |
 | `two_squares(n)` | x and y with x^2 + y^2 = n, with the largest x |
 | `four_squares(n)` | Four numbers whose squares add up to n |
-| `least_prime_in_progression(a, q)` | The least prime that leaves the remainder a when divided by q |
-| `next_prime_in_progression(n, a, q)` | The next prime after n that leaves the remainder a |
+| `least_prime_in_progression(a, q)` | The least prime whose remainder modulo q is `a % q` |
+| `next_prime_in_progression(n, a, q)` | The least prime above n whose remainder modulo q is `a % q` |
 | `prime_count_bounds(x)` | Proven lower and upper bounds on the number of primes up to x |
 | `nth_prime_bounds(n)` | Proven lower and upper bounds on the n-th prime |
 
@@ -60,19 +60,21 @@ returning it.
 
 #### Proven limits on the searches
 
-Three of the helpers search for their answer. Two published limits bound how long those
-searches can run. Lamzouri, Li, and Soundararajan proved both under the generalized Riemann
-hypothesis (GRH), and the 2026 proof of GRH for Dirichlet L-functions removes that condition.
+Two published bounds apply to these helpers. Lamzouri, Li, and Soundararajan
+proved both under the generalized Riemann hypothesis (GRH), and the 2026
+proof of GRH for Dirichlet L-functions removes that condition.
 
 - The smallest non-residue modulo a prime p of at least 5 is below ln(p)^2, their Corollary 1.1.
   For a 64-bit prime that is at most 1,967.
-- The least prime that leaves the remainder a when divided by q is at most (phi(q) * ln(q))^2
-  for every q above 3, their Corollary 1.2. Here phi(q) is the count of integers from 1 to q
-  that share no factor with q.
+- The least prime in the progression is at most (phi(q) * ln(q))^2 when q is
+  above 3 and a and q share no factor, by their Corollary 1.2. Here phi(q) is
+  the count of integers from 1 to q that share no factor with q.
 
-No answer depends on these limits. Every search runs until it finds its answer, and the answer
-always exists. The limits only bound the running time, and the tests check both limits on every
-case they try. The paper gives no limit for primitive roots, so this documentation claims none.
+The library searches directly. Both progression functions require a positive
+q and no common factor between a and q. A progression can have primes beyond
+the 64-bit range. Both functions return `std::nullopt` when no answer fits.
+For example, `least_prime_in_progression(6, 5)` returns 11, and
+`least_prime_in_progression(1, UINT64_MAX)` returns `std::nullopt`.
 
 ### Arithmetic and factoring for large numbers
 
