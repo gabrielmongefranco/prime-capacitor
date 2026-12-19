@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 certificate-writer.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: Internal interface of the writer of primality certificates of
          version 1: the kinds of step and the text that the steps become.
 Notes: See README file for documentation and full license information.
@@ -27,6 +27,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #define PRIME_CAPACITOR_CERTIFICATE_WRITER_HPP
 
 #include <string>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 #include "prime-capacitor/big-integer.hpp"
@@ -53,6 +55,16 @@ struct CertificateStep {
 /// grammar of the certificate format page. Writes no host names, user names
 /// or paths. Throws std::bad_alloc when memory runs out.
 std::string write_certificate(const BigInteger& n, const std::vector<CertificateStep>& steps);
+
+/// Writes the certificate for n with these steps and then checks it with the
+/// library's own certificate checker, so that nothing claims a proof the
+/// checker would not accept. Returns the text when the checker accepts it,
+/// and no value when the check runs out of its work limit, which leaves the
+/// number undecided. Any other rejection means that the writer and the
+/// checker disagree, which is a defect, so it throws InternalError with
+/// source naming the part that built the steps.
+std::optional<std::string> write_checked_certificate(const BigInteger& n, const std::vector<CertificateStep>& steps,
+                                                     std::string_view source);
 
 } // namespace prime_capacitor::detail
 

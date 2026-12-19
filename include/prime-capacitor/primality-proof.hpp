@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 primality-proof.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-07
+Last Modified: 2026-12-19
 Summary: C++17 interface for the primality proofs of large numbers: the APR-CL
          test, elliptic curve primality proving (ECPP) with a certificate, and
          the certificate checker.
@@ -125,6 +125,46 @@ struct EcppProof {
 /// InternalError only if the library detects a defect in itself.
 PRIME_CAPACITOR_API EcppProof prove_prime_ecpp(const BigInteger& n);
 PRIME_CAPACITOR_API EcppProof prove_prime_ecpp(const BigInteger& n, const EcppOptions& options);
+
+// ### Constructed Primes ###
+
+/// The smallest size that construct_prime builds.
+inline constexpr std::size_t minimum_constructed_prime_bits = PC_CONSTRUCTED_PRIME_MIN_BITS;
+
+/// A prime that the library built, together with the certificate that proves
+/// it. The certificate is in the format of the certificate format page, and
+/// check_primality_certificate accepts it.
+struct ConstructedPrime {
+    /// The prime, of exactly the requested number of bits.
+    BigInteger prime;
+    /// The text that proves it.
+    std::string certificate;
+};
+
+/// Builds a prime of exactly this many bits, from minimum_constructed_prime_bits
+/// to maximum_certificate_bits, together with its certificate.
+///
+/// Proving a number somebody else chose is expensive; choosing a number
+/// together with the evidence that proves it is cheap. The construction grows
+/// a chain of primes in which each one proves the next by Pocklington's
+/// theorem, so the certificate is a few kilobytes and checks in milliseconds,
+/// where an elliptic-curve certificate for the same size is far larger.
+///
+/// The result depends only on bits and seed, and is the same on every
+/// platform, so the same pair always gives the same prime. That also means it
+/// is a public value: anyone who knows the seed can rebuild it. Never use a
+/// constructed prime as a secret key, as a factor of an RSA modulus, or as
+/// any other value that has to stay secret. The library does not read the
+/// operating system's generator for cryptographic use and makes no claim of
+/// secrecy. A program that needs a secret prime must draw it from a library
+/// written for key generation.
+///
+/// Every result is checked with the library's own certificate checker before
+/// it is returned, as the elliptic-curve proof does.
+///
+/// Throws std::invalid_argument when bits is outside the range, std::bad_alloc
+/// when memory runs out, and InternalError when a self-check fails.
+PRIME_CAPACITOR_API ConstructedPrime construct_prime(std::size_t bits, std::uint64_t seed);
 
 /// Why the checker rejected a certificate. The values match the C enum
 /// pc_certificate_problem. The certificate format page gives the order in

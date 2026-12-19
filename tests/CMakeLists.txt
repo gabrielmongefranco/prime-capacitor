@@ -2,7 +2,7 @@
 # tests/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-07
+# Last Modified: 2026-12-19
 # Summary: Builds the test programs and registers each one with CTest, with
 #          the quick tier of checks by default and the long tier when
 #          PRIME_CAPACITOR_LONG_TESTS is ON.
@@ -170,6 +170,7 @@ prime_capacitor_add_test(test-apr-cl test-apr-cl.cpp HAS_LONG_TIER USES_INTERNAL
 prime_capacitor_add_test(test-ecpp test-ecpp.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-primality-certificate test-primality-certificate.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-primality-proof test-primality-proof.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
+prime_capacitor_add_test(test-prime-construction test-prime-construction.cpp HAS_LONG_TIER)
 
 # The certificate checker may include only the headers that the script
 # allows, and may not call the prover, so that it stays independent of it.

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-c-interface.c
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: Tests the C interface from a program written in C99, which also
          proves that the public header is valid C: every function, every
          status value, the version text, the handling of null pointers, the
@@ -1242,6 +1242,56 @@ static void add_one_or_minus_one(char *text, size_t length, int delta) {
     }
 }
 
+/* ### Constructed Primes ### */
+
+static void test_construct_prime(void) {
+    static const size_t sizes[] = {65, 128, 256};
+    const size_t size_count = sizeof(sizes) / sizeof(sizes[0]);
+    char buffer[PC_DECIMAL_BUFFER_SIZE];
+    char again[PC_DECIMAL_BUFFER_SIZE];
+    struct certificate_copy copy;
+    size_t index;
+
+    CHECK_EQUAL(PC_CONSTRUCTED_PRIME_MIN_BITS, 2);
+
+    for (index = 0; index < size_count; ++index) {
+        const size_t bits = sizes[index];
+        bool valid = false;
+        pc_certificate_problem problem = PC_CERTIFICATE_VALID;
+        uint64_t line = 0;
+
+        copy.calls = 0;
+        copy.length = 0;
+        fill_buffer(buffer, sizeof(buffer));
+        CHECK_EQUAL(pc_construct_prime_decimal(bits, 4242, copy_certificate, &copy, buffer, sizeof(buffer)), PC_OK);
+        CHECK_EQUAL(copy.calls, 1);
+
+        /* The certificate the visitor received proves the number in the buffer. */
+        CHECK_EQUAL(pc_check_certificate(copy.text, copy.length, buffer, strlen(buffer), PC_CERTIFICATE_MAX_BITS,
+                                         &valid, &problem, &line),
+                    PC_OK);
+        CHECK(valid);
+        CHECK_EQUAL(problem, PC_CERTIFICATE_VALID);
+
+        /* The same size and seed give the same prime. */
+        fill_buffer(again, sizeof(again));
+        CHECK_EQUAL(pc_construct_prime_decimal(bits, 4242, NULL, NULL, again, sizeof(again)), PC_OK);
+        CHECK_TEXT(again, buffer);
+    }
+
+    /* A size outside the range, and a null buffer, are refused. */
+    CHECK_EQUAL(pc_construct_prime_decimal(1, 1, NULL, NULL, buffer, sizeof(buffer)), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_construct_prime_decimal(PC_CERTIFICATE_MAX_BITS + 1, 1, NULL, NULL, buffer, sizeof(buffer)),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_construct_prime_decimal(65, 1, NULL, NULL, NULL, sizeof(buffer)), PC_INVALID_ARGUMENT);
+
+    /* A buffer too small for the digits leaves it untouched and calls nothing. */
+    copy.calls = 0;
+    fill_buffer(buffer, sizeof(buffer));
+    CHECK_EQUAL(pc_construct_prime_decimal(256, 1, copy_certificate, &copy, buffer, 4), PC_BUFFER_TOO_SMALL);
+    CHECK_EQUAL(copy.calls, 0);
+}
+
 static void test_strict_decimal(void) {
     /* Strict answers for large numbers come from proofs. */
     bool result = false;
@@ -1346,6 +1396,7 @@ int main(void) {
     test_proof_values();
     test_apr_cl();
     test_ecpp_and_certificates();
+    test_construct_prime();
     test_strict_decimal();
 
     if (failure_count != 0) {
