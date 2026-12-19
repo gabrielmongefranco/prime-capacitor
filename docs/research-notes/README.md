@@ -34,6 +34,9 @@ results. They agreed on all seven decisions.
   the elliptic-curve search.
 - [Second round of questions between the two studies](round-two.md) records the
   questions each put to the other and the answers.
+- [A smaller witness bound, written up but not used](smaller-witness-bound.md)
+  records one idea that was built, measured and then left out, with the open
+  mathematical question that would have to be settled first.
 - [Experiments on finding and proving large prime factors](prime-factor-research.md)
   is the separate factoring study, with
   [curve experiments](factor-curve-experiments.md),
@@ -53,25 +56,25 @@ current round of work.
 | Issue | Idea | Priority | Status | What the evidence showed |
 |---|---|---|---|---|
 | [#63](https://github.com/gabrielmongefranco/prime-capacitor/issues/63) | Generate a proven prime together with a root of unity of a requested order | medium | Deferred | A thin layer on the wider Proth proof (#64) and the constructed prime (#72); neither study found it needs new mathematics. |
-| [#64](https://github.com/gabrielmongefranco/prime-capacitor/issues/64) | Extend the Proth proof to candidates whose known power of two exceeds the cube root | high | Building now | The widened Proth proof, k below 2^(2m). Both studies agree on the mathematics; one measured 26 to 380 times against the current library just outside the old range. |
-| [#65](https://github.com/gabrielmongefranco/prime-capacitor/issues/65) | Use the existing Mersenne and Proth proofs in neighboring-prime searches | high | Building now | Searches ask the special-form tests first. Measured 55 times faster at 89 bits and 15,028 times at 1,279 bits. |
+| [#64](https://github.com/gabrielmongefranco/prime-capacitor/issues/64) | Extend the Proth proof to candidates whose known power of two exceeds the cube root | high | On branch `feature/proth-cube-root` | The widened Proth proof, k below 2^(2m). Both studies agree on the mathematics; one measured 26 to 380 times against the current library just outside the old range. |
+| [#65](https://github.com/gabrielmongefranco/prime-capacitor/issues/65) | Use the existing Mersenne and Proth proofs in neighboring-prime searches | high | On branch `feature/search-special-forms` | Searches ask the special-form tests first. Measured 55 times faster at 89 bits and 15,028 times at 1,279 bits. |
 | [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66) | Evaluate ordered parallel screening before the exact neighbor proof | low | No code | Both studies measured that proving the final answer is nearly all of a search, so screening candidates in parallel can only shrink a few percent. |
 | [#67](https://github.com/gabrielmongefranco/prime-capacitor/issues/67) | Retry ECPP with additional discriminants after the fixed table is exhausted | medium | Deferred | A wider discriminant table proves a number the library cannot, but the prototype calls a generator at run time. Needs #68 first. |
 | [#68](https://github.com/gabrielmongefranco/prime-capacitor/issues/68) | Supply verified class-polynomial coefficients for ECPP on demand | medium | Deferred | Class polynomials computed inside the library. This is the prerequisite for #67 and a project of its own. |
 | [#69](https://github.com/gabrielmongefranco/prime-capacitor/issues/69) | Calibrate ECPP chain-completion estimates against the actual backtrack rule | medium | Open | Round two produced the corrected figures: the library also charges a backtrack when a node's children are exhausted, which drops 6,144 bits to 72% and 8,192 bits to 0.4%. |
 | [#70](https://github.com/gabrielmongefranco/prime-capacitor/issues/70) | Reduce modular polynomial powering during ECPP curve construction | medium | Open, now the priority | Round two timed a 3,072-bit run: raising polynomials to a power during the ascent took 92 of 213 seconds, against 3 seconds to generate coefficients. |
 | [#71](https://github.com/gabrielmongefranco/prime-capacitor/issues/71) | Compare cofactor-only small-prime removal and larger stripping bounds in ECPP | low | Open | Not measured by either study. |
-| [#72](https://github.com/gabrielmongefranco/prime-capacitor/issues/72) | Generate an exact-bit-length prime with a transferable Pocklington certificate | medium | Building now | A constructed prime of an exact size with a Pocklington certificate. Two prototypes agreed, and the unmodified checker accepted every chain up to 16,384 bits. |
-| [#73](https://github.com/gabrielmongefranco/prime-capacitor/issues/73) | Reuse the partial modular power when checking each Pocklington step | high | Done | Merged work on branch `perf/pocklington-check-one-power`. A 4,096-bit chain fell from 23 to 16 milliseconds of work. |
+| [#72](https://github.com/gabrielmongefranco/prime-capacitor/issues/72) | Generate an exact-bit-length prime with a transferable Pocklington certificate | medium | On branch `feature/constructed-prime` | A constructed prime of an exact size with a Pocklington certificate. Two prototypes agreed, and the unmodified checker accepted every chain up to 16,384 bits. |
+| [#73](https://github.com/gabrielmongefranco/prime-capacitor/issues/73) | Reuse the partial modular power when checking each Pocklington step | high | On branch `perf/pocklington-check-one-power` | Merged work on branch `perf/pocklington-check-one-power`. A 4,096-bit chain fell from 23 to 16 milliseconds of work. |
 | [#74](https://github.com/gabrielmongefranco/prime-capacitor/issues/74) | Reuse a certified prefix when generating several primes at the same size | low | Deferred | A layer on #72 once that function exists. |
 | [#75](https://github.com/gabrielmongefranco/prime-capacitor/issues/75) | Evaluate a cube-root certificate step for larger growth between proven primes | low | Deferred | A layer on #64 once the widened proof exists. |
-| [#76](https://github.com/gabrielmongefranco/prime-capacitor/issues/76) | Reuse Karatsuba square workspace in the Lucas–Lehmer recurrence | high | Building now | Karatsuba squaring in the Lucas-Lehmer loop with the scratch allocated once. Round two: the gain holds without ADX and is larger there. |
+| [#76](https://github.com/gabrielmongefranco/prime-capacitor/issues/76) | Reuse Karatsuba square workspace in the Lucas–Lehmer recurrence | high | On branch `perf/lucas-lehmer-karatsuba` | Karatsuba squaring in the Lucas-Lehmer loop with the scratch allocated once. Round two: the gain holds without ADX and is larger there. |
 | [#77](https://github.com/gabrielmongefranco/prime-capacitor/issues/77) | Accept a Mersenne exponent directly for proofs above the ordinary input limit | low | Deferred | Only useful together with #78, and only above the 131,072-bit input limit. |
 | [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78) | Compare exact transform squaring with Karatsuba for giant Mersenne primes | low | Deferred | See #77. A floating-point transform would need a proven bound on its rounding error to keep the answers exact. |
 | [#79](https://github.com/gabrielmongefranco/prime-capacitor/issues/79) | Use the large-modulus arithmetic for Proth powers when it wins | medium | Measured with #76 | The Proth power uses the schoolbook arithmetic at every size, while ordinary powers switch over at 192 words. |
-| [#80](https://github.com/gabrielmongefranco/prime-capacitor/issues/80) | Review a smaller finite witness bound for the exact Miller–Rabin test | medium | Building now | The smaller witness bound. It refines the constant inside the theorem the library already assumes, so it adds no new hypothesis, but the lemma still wants a number theorist. |
+| [#80](https://github.com/gabrielmongefranco/prime-capacitor/issues/80) | Review a smaller finite witness bound for the exact Miller-Rabin test | medium | Measured, not implemented | Built and measured, then left out on purpose: it would make the library's exactness rest on a lemma no number theorist has reviewed, no test can confirm such a limit, and the saving is 7 to 13 percent. The mathematics, the figures and what a future attempt would need are in [a page of its own](smaller-witness-bound.md). |
 | [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | Measure when a deeper GCD presieve pays across many prime candidates | low | No code | A deeper greatest-common-divisor presieve costs more than it saves. |
-| [#82](https://github.com/gabrielmongefranco/prime-capacitor/issues/82) | Share Miller–Rabin tail squarings across lanes when the odd part is short | high | Building now | Each factor of two in n - 1 costs about 5.6 ordinary squarings, because the tail runs one base at a time. Kept only if a build confirms the gain. |
+| [#82](https://github.com/gabrielmongefranco/prime-capacitor/issues/82) | Share Miller–Rabin tail squarings across lanes when the odd part is short | high | On branch `perf/bounded-base-shared-tail` | Each factor of two in n - 1 costs about 5.6 ordinary squarings, because the tail runs one base at a time. Kept only if a build confirms the gain. |
 | [#83](https://github.com/gabrielmongefranco/prime-capacitor/issues/83) | Evaluate exact interval queries as a way to find the least prime above an integer | low | Reference only | The published result is explicitly asymptotic, and bisection with the oracles available today loses to direct search by a factor of 10,000 or more. |
 | [#84](https://github.com/gabrielmongefranco/prime-capacitor/issues/84) | Evaluate batch remainder trees across candidate ECPP curve orders | low | Open | Elliptic-curve proofs. Not measured by either study. |
 | [#85](https://github.com/gabrielmongefranco/prime-capacitor/issues/85) | Evaluate parallel discriminant selection within one ECPP descent level | low | Open | Elliptic-curve proofs. Not measured by either study. |
@@ -147,8 +150,8 @@ does today.
 ### Conclusion
 
 Seven ideas for finding and proving primes were studied twice and decided.
-Counted as issues, twenty-four sit on the prime side: seven became branches in
-the current round, three were measured and dropped, and the rest wait on work
+Counted as issues, twenty-four sit on the prime side: six became branches in
+the current round, four were measured and dropped, and the rest wait on work
 that has to come first. Twenty-eight factoring ideas are recorded for a later
 phase. To pick up any one of them, open its issue and
 then read the report section the table points to.
