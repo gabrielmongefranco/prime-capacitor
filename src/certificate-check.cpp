@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 certificate-check.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-07
+Last Modified: 2026-12-19
 Summary: The checker of primality certificates of version 1. It reads the
          certificate text as untrusted input, checks its size, its lines and
          its grammar before it converts any number, bounds the work, and then
@@ -675,17 +675,19 @@ Outcome check_pocklington_cheap(const Step& step, const BigInteger& link, Failur
 }
 
 /// The expensive check of a Pocklington step: a^(n-1) = 1 (mod n) and
-/// gcd(a^((n-1)/q) - 1, n) = 1.
+/// gcd(a^((n-1)/q) - 1, n) = 1. The cheap checks have shown that q divides
+/// n - 1, so a^(n-1) is the q-th power of t = a^((n-1)/q); computing it that
+/// way keeps the two exponents together about as long as n - 1. The identity
+/// holds modulo any n, so a composite number is judged exactly as before.
 Outcome check_pocklington_expensive(const Step& step, Failure& pending) {
     const BigInteger& n = step.value('n');
     const BigInteger& q = step.value('q');
     const BigInteger& a = step.value('a');
     pending = fail(CertificateProblem::pocklington_failed, step.line('a'));
-    const BigInteger n_minus_1 = n.minus(1);
-    if (power_modulo(a, n_minus_1, n) != BigInteger(1)) {
+    const BigInteger partial = power_modulo(a, n.minus(1).divided_by(q), n);
+    if (power_modulo(partial, q, n) != BigInteger(1)) {
         return pending;
     }
-    const BigInteger partial = power_modulo(a, n_minus_1.divided_by(q), n);
     if (gcd(subtract_modulo(partial, BigInteger(1), n), n) != BigInteger(1)) {
         return pending;
     }
