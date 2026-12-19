@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
          131,072 bits, the optional larger prime table, prime counts,
@@ -280,7 +280,8 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
  * tests for two special forms, which cost about as much as one base of the
  * bounded-base test: Mersenne numbers 2^p - 1 (the Lucas-Lehmer test) and
  * Proth numbers k * 2^m + 1 with k odd and k < 2^m, which include the Fermat
- * numbers. These are the practical way to prove a prime of more than about
+ * numbers, and numbers of that shape with k up to 2^(2m), which the same
+ * power decides with one extra check on k. These are the practical way to prove a prime of more than about
  * 4,096 bits; for example, 2^44497 - 1 takes about 5 seconds and 2^86243 - 1
  * about 35 seconds on one core. The searches do not use them. These
  * functions never return PC_NO_PROOF; the strict decimal functions further

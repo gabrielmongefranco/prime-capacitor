@@ -295,7 +295,7 @@ way to prove that a number of more than about 4,096 bits is prime.
 | Form | Example | Test |
 |---|---|---|
 | Mersenne number 2^p - 1 | 2^521 - 1 | If p is not prime, the number is composite. Otherwise the Lucas-Lehmer test decides. |
-| Proth number k * 2^m + 1, with k odd and k < 2^m | 3 * 2^534 + 1, and the Fermat numbers 2^(2^j) + 1 | Proth's theorem with one base a for which the Jacobi symbol (a / n) is -1 |
+| k * 2^m + 1, with k odd and k < 2^(2m) | 3 * 2^534 + 1, and the Fermat numbers 2^(2^j) + 1 | Proth's theorem with one base a for which the Jacobi symbol (a / n) is -1. With k above 2^m the same power leaves one possible factorization, and a check on k mod 2^m and k div 2^m rules it out |
 
 ```cpp
 // 2^44497 - 1 has 13,395 digits. Reading it with from_decimal would need a

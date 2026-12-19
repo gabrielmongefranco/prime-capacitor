@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 special-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-19
 Summary: Exact tests for large numbers of two special forms: the
          Lucas-Lehmer test for Mersenne numbers 2^p - 1, and Proth's theorem
          for Proth numbers k * 2^m + 1, which includes Pepin's test of Fermat
@@ -239,6 +239,88 @@ void add_modulo(Word* value, const Word* addend, const BigMontgomery& modulus) n
 ///
 /// (n - 1) / 2 is k * 2^(m - 1), so the power is base^k followed by m - 1
 /// squarings, all in Montgomery form.
+/// value shifted right by this many bits.
+Words shifted_right(const Words& value, std::size_t bits) {
+    const std::size_t word_shift = bits / 64;
+    const unsigned bit_shift = static_cast<unsigned>(bits % 64);
+    if (word_shift >= value.size()) {
+        return Words(1, 0);
+    }
+    Words result(value.size() - word_shift, 0);
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        Word low = value[i + word_shift] >> bit_shift;
+        if (bit_shift != 0 && i + word_shift + 1 < value.size()) {
+            low |= value[i + word_shift + 1] << (64 - bit_shift);
+        }
+        result[i] = low;
+    }
+    return result;
+}
+
+/// The lowest bits of value, as a number of its own.
+Words lowest_bits(const Words& value, std::size_t bits) {
+    const std::size_t wanted = bits / 64 + 1;
+    Words result(std::min(wanted, value.size()), 0);
+    std::copy(value.begin(), value.begin() + static_cast<std::ptrdiff_t>(result.size()), result.begin());
+    if (result.size() == wanted) {
+        const unsigned keep = static_cast<unsigned>(bits % 64);
+        result.back() &= keep == 0 ? Word{0} : ((Word{1} << keep) - 1);
+    }
+    return result;
+}
+
+/// value multiplied by 2^bits, for bits from 1 to 63.
+Words shifted_left_small(const Words& value, unsigned bits) {
+    Words result(value.size() + 1, 0);
+    Word carry = 0;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        result[i] = (value[i] << bits) | carry;
+        carry = value[i] >> (64 - bits);
+    }
+    result[value.size()] = carry;
+    return result;
+}
+
+/// True when n = k * 2^m + 1 has a factorization into two factors that are
+/// each 1 modulo 2^m, given that every prime factor of n is 1 modulo 2^m and
+/// that k < 2^(2m).
+///
+/// Write k = S + T * 2^m, so that S is k modulo 2^m. A composite n is then
+/// (1 + u * 2^m)(1 + v * 2^m), which multiplies out to
+/// 1 + (u + v) * 2^m + u * v * 2^(2m), so u + v = S and u * v = T. Such u and
+/// v are the two roots of x^2 - S x + T, so they are whole numbers exactly
+/// when S^2 - 4T is a perfect square. k is odd and T * 2^m is even, so S is
+/// odd, S^2 - 4T is odd, and its square root is odd too, which makes both
+/// roots whole whenever that discriminant is a square. A T of 0 leaves no
+/// pair, which is the case Proth's theorem covers.
+///
+/// The bound k < 2^(2m) is what makes S and T the halves of k: the two
+/// factors give u * v * 2^m <= k < 2^(2m), so u * v < 2^m, and
+/// u + v <= u * v + 1 <= 2^m, where equality would force k = 2^(2m). So
+/// S = k mod 2^m and T = k div 2^m are the only candidates.
+///
+/// The method is from Brillhart, Lehmer and Selfridge, "New primality
+/// criteria and factorizations of 2^m +/- 1" (Mathematics of Computation 29,
+/// 1975).
+bool divisor_pair_exists(const Words& k, std::size_t m) {
+    const Words t = shifted_right(k, m);
+    if (is_zero(t.data(), t.size())) {
+        return false;
+    }
+    const Words s = lowest_bits(k, m);
+    Words discriminant(2 * s.size(), 0);
+    square_words(s.data(), s.size(), discriminant.data(), row_kernel_available());
+    Words four_t = shifted_left_small(t, 2);
+    const std::size_t width = std::max(discriminant.size(), four_t.size()) + 1;
+    discriminant.resize(width, 0);
+    four_t.resize(width, 0);
+    if (compare_words(discriminant.data(), four_t.data(), width) < 0) {
+        return false;
+    }
+    subtract_words(discriminant.data(), four_t.data(), width);
+    return is_perfect_square(discriminant.data(), width);
+}
+
 bool power_is_minus_one(const Word* words, std::size_t count, const Words& n_minus_one, std::size_t m,
                         std::size_t k_bits, std::uint32_t base) {
     const BigMontgomery modulus(words, count);
@@ -291,20 +373,20 @@ std::optional<bool> decide_proth_number(const Word* words, std::size_t count) {
     if (count < 2 || (words[0] & 1u) == 0) {
         return std::nullopt;
     }
-    // n is odd, so n - 1 differs only in its lowest bit and keeps every word.
-    Words n_minus_one(words, words + count);
-    n_minus_one[0] -= 1;
+    // n is odd, so n - 1 differs from n only in its lowest bit, and the number
+    // of twos in n - 1 can be counted without copying the number first.
     std::size_t zero_words = 0;
-    while (n_minus_one[zero_words] == 0) {
-        ++zero_words;
+    Word lowest = words[0] - 1;
+    while (lowest == 0) {
+        lowest = words[++zero_words];
     }
-    const std::size_t m = zero_words * 64 + count_trailing_zeros(n_minus_one[zero_words]);
+    const std::size_t m = zero_words * 64 + count_trailing_zeros(lowest);
     // n is odd and above 2, so it is not a power of two, and n - 1 has the
-    // same bit length as n. k = (n - 1) / 2^m is odd, so k < 2^m exactly when
-    // k has at most m bits.
+    // same bit length as n. k = (n - 1) / 2^m is odd, so k < 2^(2m) exactly
+    // when k has at most 2m bits.
     const std::size_t bits = bit_length_of_words(words, count);
     const std::size_t k_bits = bits - m;
-    if (k_bits > m) {
+    if (k_bits > 2 * m) {
         return std::nullopt;
     }
 
@@ -317,8 +399,8 @@ std::optional<bool> decide_proth_number(const Word* words, std::size_t count) {
     }
 
     // ### Find A Base With Jacobi Symbol -1 ###
-    // n has at least 65 bits and k has at most m of them, so m >= 33 and
-    // n = 1 mod 4. The reciprocity law then gives (a / n) = (n / a) =
+    // n has at least 65 bits and k has at most 2m of them, so 3m >= 65, which
+    // gives m >= 22 and n = 1 mod 4. The reciprocity law then gives (a / n) = (n / a) =
     // (n mod a / a) for every odd a, which needs only a small remainder.
     // n = 1 mod 8 as well, so (2 / n) = 1 and the search skips 2. It stops
     // at the base limit of the bounded-base test, and below 2^32 for the
@@ -343,12 +425,26 @@ std::optional<bool> decide_proth_number(const Word* words, std::size_t count) {
         }
         if (symbol == -1) {
             // ### Decide With One Exponentiation ###
-            // Proth's theorem (1878): if base^((n - 1) / 2) = -1 mod n for
-            // n = k * 2^m + 1 with k < 2^m, then n is prime. Euler's
-            // criterion: if n is prime, base^((n - 1) / 2) = (base / n) = -1
-            // mod n, so any other value proves n composite. Both are proven
+            // Euler's criterion: if n is prime then
+            // base^((n - 1) / 2) = (base / n) = -1 mod n, so any other value
+            // proves n composite, whatever the size of k.
+            Words n_minus_one(words, words + count);
+            n_minus_one[0] -= 1;
+            if (!power_is_minus_one(words, count, n_minus_one, m, k_bits, small_base)) {
+                return false;
+            }
+            // Proth's theorem (1878): with k < 2^m that one power proves n
+            // prime.
+            if (k_bits <= m) {
+                return true;
+            }
+            // Above that, the same power still shows that every prime factor
+            // of n is 1 modulo 2^m, because the order of base modulo any such
+            // factor has exactly m twos in it. With k < 2^(2m) the only
+            // factorization left to rule out is a pair, which
+            // divisor_pair_exists decides exactly. Both steps are proven
             // theorems with no unproven assumption.
-            return power_is_minus_one(words, count, n_minus_one, m, k_bits, small_base);
+            return !divisor_pair_exists(shifted_right(n_minus_one, m), m);
         }
     }
     return std::nullopt;

@@ -101,7 +101,8 @@ messages, help, and documentation. For example, "participant", not "subject" or
   with the Lucas-Lehmer test.
 - **Proth number:** a number k * 2^m + 1 with k odd and k < 2^m. The library proves
   it prime or composite with Proth's theorem. The Fermat numbers 2^(2^j) + 1 are
-  Proth numbers.
+  Proth numbers. The same test also decides numbers of that shape with k up to
+  2^(2m), where one extra check on k replaces what Proth's theorem gives for free.
 - **special-form tests:** the exact tests for Mersenne numbers and Proth numbers,
   which "is prime" tries before the bounded-base test.
 - **IFMA arithmetic:** the Montgomery arithmetic that uses the AVX-512 IFMA

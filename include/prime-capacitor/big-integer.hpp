@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-integer.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: C++17 interface for integers of up to 2,097,152 bits: the BigInteger
          class with its arithmetic, and is prime, next prime, and previous
          prime for numbers of up to 131,072 bits.
@@ -297,7 +297,9 @@ PRIME_CAPACITOR_API BigInteger power_modulo(const BigInteger& base, const BigInt
 ///
 /// - Mersenne numbers 2^p - 1 use the Lucas-Lehmer test.
 /// - Proth numbers k * 2^m + 1, with k odd and k < 2^m, use Proth's theorem.
-///   The Fermat numbers 2^(2^j) + 1 are Proth numbers.
+///   The Fermat numbers 2^(2^j) + 1 are Proth numbers. The same single power
+///   also decides numbers of that shape with k up to 2^(2m), where it leaves
+///   one possible factorization and a check on k settles it.
 ///
 /// Each costs about as much as one Miller-Rabin test or less. On one core,
 /// 2^9941 - 1 takes about 0.06 seconds, 2^44497 - 1 about 5 seconds, and
