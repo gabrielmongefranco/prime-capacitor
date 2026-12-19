@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-special-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-19
 Summary: Tests the exact tests for Mersenne numbers and Proth numbers against
          the published lists of primes of those forms, an independent
          Lucas-Lehmer test written with slow reference arithmetic, and the
@@ -514,6 +514,45 @@ void test_mersenne_modulus() {
 
 #endif // PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
 
+/// The next and previous prime searches answer with the special-form tests, so
+/// a search that lands on a Mersenne or Proth prime proves it with one
+/// exponentiation instead of every base of the bounded-base test. Without that
+/// step these sizes take from minutes to hours.
+void test_searches_use_special_forms() {
+    std::vector<std::pair<std::string, BigInteger>> primes = {
+        {"2^521 - 1", mersenne_number(521)},
+        {"3 * 2^189 + 1", proth_number(3, 189)},
+    };
+    if (test_support::long_tier()) {
+        primes.emplace_back("2^1279 - 1", mersenne_number(1279));
+        primes.emplace_back("2^4423 - 1", mersenne_number(4423));
+        primes.emplace_back("3 * 2^534 + 1", proth_number(3, 534));
+    }
+    for (const std::pair<std::string, BigInteger>& entry : primes) {
+        const std::string& name = entry.first;
+        const BigInteger& prime = entry.second;
+        CHECK_AT(name, is_prime(prime));
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1)).to_decimal(), prime.to_decimal());
+        const std::optional<BigInteger> previous = previous_prime(prime.plus(1));
+        CHECK_AT(name, previous.has_value());
+        if (previous) {
+            CHECK_EQUAL_AT(name, previous->to_decimal(), prime.to_decimal());
+        }
+        // The answer does not depend on the thread count.
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1), Mode::standard, 4).to_decimal(), prime.to_decimal());
+        // Strict mode already used these tests and must still agree.
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1), Mode::strict, 1).to_decimal(), prime.to_decimal());
+    }
+
+    // A number of the same shape that is composite must not stop a search.
+    // 2^67 - 1 is 193707721 * 761838257287, so the next prime lies above it.
+    const BigInteger composite = mersenne_number(67);
+    CHECK_AT("2^67 - 1", !is_prime(composite));
+    const BigInteger above = next_prime(composite.minus(1));
+    CHECK_AT("2^67 - 1", above.compare(composite) > 0);
+    CHECK_AT("2^67 - 1", is_prime(above));
+}
+
 void run_tests() {
     test_mersenne_numbers();
     test_proth_numbers_with_k_3();
@@ -521,6 +560,7 @@ void run_tests() {
     test_fermat_numbers();
     test_fermat_pseudoprimes_of_proth_form();
     test_squares_of_proth_form();
+    test_searches_use_special_forms();
 #if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
     test_form_detection();
     test_mersenne_modulus();

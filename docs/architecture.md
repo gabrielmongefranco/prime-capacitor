@@ -241,10 +241,13 @@ detecting the form can only send a number to the bounded-base test.
   value proves n composite by Euler's criterion. The search stops at the base
   limit of the bounded-base test and then leaves the number to that test.
 
-The searches for the next and previous prime in standard mode do not use
-these tests, because almost none of their candidates has a special form. In
-strict mode every candidate goes through the same steps as "is prime", so a
-candidate of a special form uses its test there.
+The searches for the next and previous prime use these tests in both modes.
+Almost no candidate of a search has a special form, so the two cheap checks
+cost nothing measurable; the gain comes when a search does reach such a
+number, because proving it then costs one exponentiation instead of every
+base of the bounded-base test. In strict mode every candidate goes through
+the same steps as "is prime", so a candidate of a special form uses its test
+there as well.
 
 #### Searches for large primes
 

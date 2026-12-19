@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-primality.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-07
+Last Modified: 2026-12-19
 Summary: Is prime, next prime, and previous prime for numbers of up to
          131,072 bits. Numbers of 2^64 and above are proven prime with the
          tests for Mersenne and Proth numbers when they have one of those
@@ -623,6 +623,13 @@ bool passes_standard_test(const Words& n, unsigned thread_count) {
 bool decide_candidate(const Words& candidate, Mode mode, unsigned thread_count, StrictRoutingHooks* hooks) {
     if (mode == Mode::strict) {
         return is_prime_strict(candidate, thread_count, hooks);
+    }
+    // Mersenne and Proth numbers have their own exact tests, which cost about
+    // as much as one base of the bounded-base test. Almost no candidate of a
+    // search has either form, and one that does is decided here instead of
+    // going through every base.
+    if (const std::optional<bool> special = decide_special_form(candidate)) {
+        return *special;
     }
     return passes_standard_test(candidate, thread_count);
 }

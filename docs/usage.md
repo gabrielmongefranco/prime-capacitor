@@ -314,9 +314,10 @@ bool answer = prime_capacitor::is_prime(m44497);  // true, in about 4.7 seconds
   whenever the base limit is below 2^32, which holds up to 94,548 bits. Above
   that size the 2^32 cap could end the search without a base, and the number
   then goes to the next test, so the answer is still exact.
-- The next prime and previous prime searches in standard mode and
-  `is_prime_bounded_base` do not use these tests, in C++ and in C. The strict
-  searches use them.
+- The next prime and previous prime searches use these tests in both modes, in
+  C++ and in C, so a search that reaches a Mersenne or Proth number proves it
+  with one exponentiation. `is_prime_bounded_base` still does not use them,
+  because its whole purpose is to run the bounded-base test alone.
 - The special-form tests run on the calling thread, whatever thread count you
   pass.
 
