@@ -1,0 +1,165 @@
+<!--
+This file is part of Prime Capacitor
+Copyright © 2026 Gabriel Mongefranco
+Licensed under the GNU Free Documentation License v1.3 or later.
+See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license information.
+-->
+
+# Prime Capacitor
+
+## Research index
+
+[Back to project README](../../README.md)
+
+This folder holds the project's research: the full reports, the scripts and data
+behind every number in them, and a status for each idea. The index exists so
+that an idea cannot quietly disappear. Each one has a GitHub issue, and this
+page says what was decided, what the evidence was, and where to read more. If
+you only want to know whether an idea is worth building, the tables below are
+the short answer.
+
+Nothing here is a promise about a future release. An idea marked "open" has not
+been measured, and an idea marked "no code" was measured and did not pay.
+
+### How the research was done
+
+Two studies looked at the same seven ideas for finding and proving larger
+primes, separately and without sharing working notes, and then compared
+results. They agreed on all seven decisions.
+
+- [Seven experiments in finding and proving larger primes](prime-capacitor-research.md)
+  is the first study. It compiled and timed prototypes in C++.
+- [Second review of the seven prime-finding experiments](second-review.md) is the
+  second. It measured the existing library, prototyped in Python, and modelled
+  the elliptic-curve search.
+- [Second round of questions between the two studies](round-two.md) records the
+  questions each put to the other and the answers.
+- [Experiments on finding and proving large prime factors](prime-factor-research.md)
+  is the separate factoring study, with
+  [curve experiments](factor-curve-experiments.md),
+  [geometry](factor-geometry.md) and
+  [orders and power forms](factor-orders-and-power-forms.md).
+
+Supporting files live in `experiment-evidence/` for the prime work and
+`factor-evidence/` for the factoring work. Each folder holds the scripts, the
+raw measurements and the fixtures, so a number on a page can be traced to the
+run that produced it.
+
+### Finding and proving primes
+
+Priority is the label on the issue. "Building now" means a branch exists in the
+current round of work.
+
+| Issue | Idea | Priority | Status | What the evidence showed |
+|---|---|---|---|---|
+| [#63](https://github.com/gabrielmongefranco/prime-capacitor/issues/63) | Generate a proven prime together with a root of unity of a requested order | medium | Deferred | A thin layer on the wider Proth proof (#64) and the constructed prime (#72); neither study found it needs new mathematics. |
+| [#64](https://github.com/gabrielmongefranco/prime-capacitor/issues/64) | Extend the Proth proof to candidates whose known power of two exceeds the cube root | high | Building now | The widened Proth proof, k below 2^(2m). Both studies agree on the mathematics; one measured 26 to 380 times against the current library just outside the old range. |
+| [#65](https://github.com/gabrielmongefranco/prime-capacitor/issues/65) | Use the existing Mersenne and Proth proofs in neighboring-prime searches | high | Building now | Searches ask the special-form tests first. Measured 55 times faster at 89 bits and 15,028 times at 1,279 bits. |
+| [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66) | Evaluate ordered parallel screening before the exact neighbor proof | low | No code | Both studies measured that proving the final answer is nearly all of a search, so screening candidates in parallel can only shrink a few percent. |
+| [#67](https://github.com/gabrielmongefranco/prime-capacitor/issues/67) | Retry ECPP with additional discriminants after the fixed table is exhausted | medium | Deferred | A wider discriminant table proves a number the library cannot, but the prototype calls a generator at run time. Needs #68 first. |
+| [#68](https://github.com/gabrielmongefranco/prime-capacitor/issues/68) | Supply verified class-polynomial coefficients for ECPP on demand | medium | Deferred | Class polynomials computed inside the library. This is the prerequisite for #67 and a project of its own. |
+| [#69](https://github.com/gabrielmongefranco/prime-capacitor/issues/69) | Calibrate ECPP chain-completion estimates against the actual backtrack rule | medium | Open | Round two produced the corrected figures: the library also charges a backtrack when a node's children are exhausted, which drops 6,144 bits to 72% and 8,192 bits to 0.4%. |
+| [#70](https://github.com/gabrielmongefranco/prime-capacitor/issues/70) | Reduce modular polynomial powering during ECPP curve construction | medium | Open, now the priority | Round two timed a 3,072-bit run: raising polynomials to a power during the ascent took 92 of 213 seconds, against 3 seconds to generate coefficients. |
+| [#71](https://github.com/gabrielmongefranco/prime-capacitor/issues/71) | Compare cofactor-only small-prime removal and larger stripping bounds in ECPP | low | Open | Not measured by either study. |
+| [#72](https://github.com/gabrielmongefranco/prime-capacitor/issues/72) | Generate an exact-bit-length prime with a transferable Pocklington certificate | medium | Building now | A constructed prime of an exact size with a Pocklington certificate. Two prototypes agreed, and the unmodified checker accepted every chain up to 16,384 bits. |
+| [#73](https://github.com/gabrielmongefranco/prime-capacitor/issues/73) | Reuse the partial modular power when checking each Pocklington step | high | Done | Merged work on branch `perf/pocklington-check-one-power`. A 4,096-bit chain fell from 23 to 16 milliseconds of work. |
+| [#74](https://github.com/gabrielmongefranco/prime-capacitor/issues/74) | Reuse a certified prefix when generating several primes at the same size | low | Deferred | A layer on #72 once that function exists. |
+| [#75](https://github.com/gabrielmongefranco/prime-capacitor/issues/75) | Evaluate a cube-root certificate step for larger growth between proven primes | low | Deferred | A layer on #64 once the widened proof exists. |
+| [#76](https://github.com/gabrielmongefranco/prime-capacitor/issues/76) | Reuse Karatsuba square workspace in the Lucas–Lehmer recurrence | high | Building now | Karatsuba squaring in the Lucas-Lehmer loop with the scratch allocated once. Round two: the gain holds without ADX and is larger there. |
+| [#77](https://github.com/gabrielmongefranco/prime-capacitor/issues/77) | Accept a Mersenne exponent directly for proofs above the ordinary input limit | low | Deferred | Only useful together with #78, and only above the 131,072-bit input limit. |
+| [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78) | Compare exact transform squaring with Karatsuba for giant Mersenne primes | low | Deferred | See #77. A floating-point transform would need a proven bound on its rounding error to keep the answers exact. |
+| [#79](https://github.com/gabrielmongefranco/prime-capacitor/issues/79) | Use the large-modulus arithmetic for Proth powers when it wins | medium | Measured with #76 | The Proth power uses the schoolbook arithmetic at every size, while ordinary powers switch over at 192 words. |
+| [#80](https://github.com/gabrielmongefranco/prime-capacitor/issues/80) | Review a smaller finite witness bound for the exact Miller–Rabin test | medium | Building now | The smaller witness bound. It refines the constant inside the theorem the library already assumes, so it adds no new hypothesis, but the lemma still wants a number theorist. |
+| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | Measure when a deeper GCD presieve pays across many prime candidates | low | No code | A deeper greatest-common-divisor presieve costs more than it saves. |
+| [#82](https://github.com/gabrielmongefranco/prime-capacitor/issues/82) | Share Miller–Rabin tail squarings across lanes when the odd part is short | high | Building now | Each factor of two in n - 1 costs about 5.6 ordinary squarings, because the tail runs one base at a time. Kept only if a build confirms the gain. |
+| [#83](https://github.com/gabrielmongefranco/prime-capacitor/issues/83) | Evaluate exact interval queries as a way to find the least prime above an integer | low | Reference only | The published result is explicitly asymptotic, and bisection with the oracles available today loses to direct search by a factor of 10,000 or more. |
+| [#84](https://github.com/gabrielmongefranco/prime-capacitor/issues/84) | Evaluate batch remainder trees across candidate ECPP curve orders | low | Open | Elliptic-curve proofs. Not measured by either study. |
+| [#85](https://github.com/gabrielmongefranco/prime-capacitor/issues/85) | Evaluate parallel discriminant selection within one ECPP descent level | low | Open | Elliptic-curve proofs. Not measured by either study. |
+| [#114](https://github.com/gabrielmongefranco/prime-capacitor/issues/114) | Guarantee an exact-bit-length progression for single-witness prime generation | low | Deferred | Prime generation; a guarantee to add once #72 exists. |
+
+### Factoring
+
+This is a later phase. The ideas below are recorded so they are not lost; none
+of them is being built yet, and the
+[factoring research report](prime-factor-research.md) carries the detail. The
+project's existing [factoring guide](../factoring-and-proofs.md) and
+[factoring research page](../research-factoring.md) describe what the library
+does today.
+
+#### Cofactors and divisors that appear on the way
+
+| Issue | Idea | Priority |
+|---|---|---|
+| [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Prove recognized Mersenne and Proth cofactors within the caller’s proof budget | high |
+| [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Retain a proper divisor exposed by a Miller–Rabin squaring step | high |
+| [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Carry the result of a cofactor’s first primality screen into the factoring worker | medium |
+| [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Reuse inequivalent square roots of minus one to split an odd cofactor | low |
+
+#### Elliptic-curve, Williams and Pollard methods
+
+| Issue | Idea | Priority |
+|---|---|---|
+| [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Share the prime-power schedule and transform setup across ECM curves | medium |
+| [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Schedule independent ECM curves in bounded, repeatable batches | medium |
+| [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Choose the Williams p+1 seed order using known factor residue classes | medium |
+| [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Construct Williams traces with a prescribed discriminant square class | low |
+| [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retry Pollard p−1 with additional bases when one base hits both factors | medium |
+| [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Compare split genus-two ECM with two ordinary elliptic curves at equal cost | low |
+
+#### Certified common orders and structured numbers
+
+| Issue | Idea | Priority |
+|---|---|---|
+| [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carry certified common orders to the remaining cofactors of a structured number | high |
+| [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | Skip impossible factor sums in Fermat search using a certified common order | medium |
+| [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Use a certified common order to prove or split residual cofactors below the cube bound | medium |
+| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Evaluate divisor enumeration in a certified residue class above the fourth-root threshold | low |
+| [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Double the trial-factor stride for Fermat numbers with index at least two | high |
+| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Split the cyclotomic family Φ₅(5u²) before expanding the full integer | medium |
+
+#### Number field sieve selection
+
+| Issue | Idea | Priority |
+|---|---|---|
+| [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Preserve a power formula for special number field sieve selection after removing factors | medium |
+| [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Share the algebraic side of two special number field sieves for conjugate cofactors | low |
+
+#### Certificates for a recovered factor
+
+| Issue | Idea | Priority |
+|---|---|---|
+| [#104](https://github.com/gabrielmongefranco/prime-capacitor/issues/104) | Test a two-point elliptic certificate for proving a recovered prime factor | low |
+
+#### Analytic and geometric approaches
+
+| Issue | Idea | Priority |
+|---|---|---|
+| [#105](https://github.com/gabrielmongefranco/prime-capacitor/issues/105) | Determine the cost of recovering a divisor from principal L-function boundary zeros | low |
+| [#106](https://github.com/gabrielmongefranco/prime-capacitor/issues/106) | Test the precision required to factor a semiprime from a principal L-function residue | low |
+| [#107](https://github.com/gabrielmongefranco/prime-capacitor/issues/107) | Test factor extraction from the unit slice of a quadratic cone | low |
+| [#108](https://github.com/gabrielmongefranco/prime-capacitor/issues/108) | Evaluate exact lattice counts in the one-unit hyperbola shell | low |
+| [#109](https://github.com/gabrielmongefranco/prime-capacitor/issues/109) | Find factor pairs by certifying where two consecutive integer hulls differ | low |
+| [#110](https://github.com/gabrielmongefranco/prime-capacitor/issues/110) | Recover a semiprime’s factor sum from a weighted three-dimensional lattice count | low |
+| [#111](https://github.com/gabrielmongefranco/prime-capacitor/issues/111) | Choose rational slopes that minimize exact factor tests on a short interval | low |
+| [#112](https://github.com/gabrielmongefranco/prime-capacitor/issues/112) | Measure useful nontrivial square roots produced by a quadratic-form topograph walk | low |
+| [#113](https://github.com/gabrielmongefranco/prime-capacitor/issues/113) | Determine what restricted multidimensional Fourier sums can reveal beyond a GCD | low |
+
+### Conclusion
+
+Seven ideas for finding and proving primes were studied twice and decided.
+Counted as issues, twenty-four sit on the prime side: seven became branches in
+the current round, three were measured and dropped, and the rest wait on work
+that has to come first. Twenty-eight factoring ideas are recorded for a later
+phase. To pick up any one of them, open its issue and
+then read the report section the table points to.
+
+### Additional resources
+
+- [Seven experiments in finding and proving larger primes](prime-capacitor-research.md)
+- [Second review of the seven prime-finding experiments](second-review.md)
+- [Second round of questions between the two studies](round-two.md)
+- [Experiments on finding and proving large prime factors](prime-factor-research.md)
+- [Project roadmap](../roadmap.md)
+- [What makes the library exact](../exact-library.md)
+
+[Back to project README](../../README.md)
