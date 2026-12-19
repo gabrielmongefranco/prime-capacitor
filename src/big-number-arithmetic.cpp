@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-arithmetic.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-01
+Last Modified: 2026-12-19
 Summary: Arithmetic on non-negative integers of any size held as vectors of
          64-bit words: addition, subtraction, comparison, shifts,
          multiplication by the schoolbook and Karatsuba methods, squares,
@@ -1052,6 +1052,15 @@ Words square_karatsuba(const Words& a, std::size_t threshold) {
 
 Words square(const Words& a) {
     return square_karatsuba(a, karatsuba_square_threshold_words);
+}
+
+std::size_t square_scratch_words(std::size_t count, std::size_t threshold) noexcept {
+    return karatsuba_scratch_words(count, std::max<std::size_t>(threshold, 2));
+}
+
+void square_into(const Word* a, std::size_t count, Word* product, Word* scratch, std::size_t threshold,
+                 bool use_row_kernel) noexcept {
+    karatsuba_square_into(a, count, product, scratch, std::max<std::size_t>(threshold, 2), use_row_kernel);
 }
 
 // ### Division ###

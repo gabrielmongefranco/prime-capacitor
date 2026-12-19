@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 special-forms.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: Internal interface of the exact tests for large numbers of two
          special forms: Mersenne numbers 2^p - 1 (the Lucas-Lehmer test) and
          Proth numbers k * 2^m + 1 (Proth's theorem, which includes Pepin's
@@ -76,7 +76,9 @@ private:
 ///
 /// When p is composite, n is composite. When p is prime, the Lucas-Lehmer test
 /// decides n: it costs p - 2 squarings of a p-bit number, so the time grows
-/// with p^3. 2^44497 - 1 takes about 5 seconds on one core.
+/// with p^3 below about 6,100 bits and with p^2.6 above it, where the
+/// Karatsuba square takes over. 2^44497 - 1 takes about 2.4 seconds on one
+/// core.
 std::optional<bool> decide_mersenne_number(const Word* words, std::size_t count);
 
 /// Decides a Proth number n = k * 2^m + 1 of at least 2^64, with k odd and

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-special-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-19
 Summary: Tests the exact tests for Mersenne numbers and Proth numbers against
          the published lists of primes of those forms, an independent
          Lucas-Lehmer test written with slow reference arithmetic, and the
@@ -58,6 +58,10 @@ using test_support::TierValue;
 // Every exponent p from 65 to 4,423 for which 2^p - 1 is prime, from the
 // published list of Mersenne prime exponents (OEIS A000043).
 constexpr std::size_t mersenne_prime_exponents[] = {89, 107, 127, 521, 607, 1279, 2203, 2281, 3217, 4253, 4423};
+
+// Mersenne primes large enough that the recurrence uses the Karatsuba square.
+// 9,689 bits is 152 words, above both thresholds for that choice.
+const TierValue<std::vector<std::size_t>> large_mersenne_prime_exponents{{9689}, {9689, 9941, 11213}};
 constexpr std::size_t first_mersenne_exponent = 65;
 
 // Each TierValue below holds the setting for the quick tier, then for the long
@@ -261,6 +265,14 @@ void test_mersenne_numbers() {
     for (const std::size_t exponent : mersenne_prime_exponents) {
         check_is_prime("2^" + std::to_string(exponent) + " - 1", mersenne_number(exponent), true);
     }
+
+    // Above about 6,100 bits the recurrence squares with the Karatsuba
+    // method, so at least one exponent on that side runs in every tier.
+    for (const std::size_t exponent : large_mersenne_prime_exponents.value()) {
+        check_is_prime("2^" + std::to_string(exponent) + " - 1", mersenne_number(exponent), true);
+    }
+    // A composite exponent of the same size keeps the other answer covered.
+    CHECK_AT("2^9690 - 1", !prime_capacitor::is_prime(mersenne_number(9690)));
     // 2^p - 1 for a prime p whose Mersenne number is composite, with no
     // factor below the trial division limit: 2^101 - 1 = 7,432,339,208,719 *
     // 341,117,531,003,194,129.

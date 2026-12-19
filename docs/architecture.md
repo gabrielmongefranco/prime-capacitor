@@ -229,9 +229,12 @@ detecting the form can only send a number to the bounded-base test.
 - **Mersenne numbers.** Every bit of n = 2^p - 1 is set. If p is composite, so
   is n. Otherwise the Lucas-Lehmer test starts with s = 4 and repeats
   s = s^2 - 2 modulo n, p - 2 times. n is prime exactly when the result is 0.
-  Each square is a plain product of p-bit numbers. Because 2^p is 1 modulo n,
-  the bits of the product at p and above are shifted down and added to the low
-  bits, so the reduction needs no division.
+  Each square is a product of p-bit numbers: the schoolbook square for small
+  exponents, and the Karatsuba square from about 6,100 bits up, where it
+  becomes faster. The recurrence squares the same size every round, so its
+  working memory is allocated once. Because 2^p is 1 modulo n, the bits of the
+  product at p and above are shifted down and added to the low bits, so the
+  reduction needs no division.
 - **Proth numbers.** n - 1 = k * 2^m with k odd and k < 2^m. A perfect square is
   composite and is rejected first, using an exact integer square root. The test
   then searches the primes a = 3, 5, 7, ... for one with Jacobi symbol

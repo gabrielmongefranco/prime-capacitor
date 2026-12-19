@@ -237,10 +237,10 @@ row times one call of `is_prime` on one core.
 | 2^521 - 1 | 521 bits | 33 µs |
 | 2^607 - 1 | 607 bits | 39 µs |
 | 2^4423 - 1 | 4,423 bits | 5.1 ms |
-| 2^9941 - 1 | 9,941 bits | 53 ms |
-| 2^19937 - 1 | 19,937 bits | 0.42 s |
-| 2^44497 - 1 | 44,497 bits | 4.7 s ⁵ |
-| 2^86243 - 1 | 86,243 bits | 34 s ⁵ |
+| 2^9941 - 1 | 9,941 bits | 49 ms |
+| 2^19937 - 1 | 19,937 bits | 0.30 s |
+| 2^44497 - 1 | 44,497 bits | 2.4 s ⁵ |
+| 2^86243 - 1 | 86,243 bits | 13 s ⁵ |
 | 3 * 2^3189 + 1 | 3,191 bits | 5.0 ms |
 
 ⁵ Measured with a separate timing program, because the benchmark leaves out
