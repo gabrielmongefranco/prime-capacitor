@@ -588,6 +588,8 @@ void test_proth_numbers_above_the_old_cutoff() {
             CHECK_AT("square of Proth form", !is_prime(square));
         }
     }
+}
+
 /// The next and previous prime searches answer with the special-form tests, so
 /// a search that lands on a Mersenne or Proth prime proves it with one
 /// exponentiation instead of every base of the bounded-base test. Without that
