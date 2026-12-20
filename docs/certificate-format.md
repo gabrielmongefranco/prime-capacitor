@@ -52,6 +52,11 @@ There are three kinds of step:
   is not the identity and q times that result is the identity, and q is
   larger than (n^(1/4) + 1)^2, then n is prime when q is prime. This is the
   theorem of Goldwasser and Kilian as refined by Atkin and Morain.
+Two parts of the library write certificates: the elliptic-curve proof, which
+writes elliptic curve steps for a number the caller supplies, and
+`construct_prime`, which builds a prime of a requested size and writes a chain
+of Pocklington steps for it. The checker treats both the same way.
+
 - **Pocklington step** (`step pocklington`). It gives a factor q of n - 1
   with (q + 1)^2 > n and a base a with a^(n-1) = 1 modulo n and
   gcd(a^((n-1)/q) - 1, n) = 1. Then every prime factor p of n has q dividing

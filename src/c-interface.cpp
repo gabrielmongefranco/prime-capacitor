@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 c-interface.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: The C interface. Each function checks its arguments, calls the C++
          library, and turns every C++ exception into a status code.
 Notes: See README file for documentation and full license information.
@@ -437,6 +437,26 @@ pc_status pc_prove_prime_ecpp_decimal(const char* text, size_t text_length, size
             write_certificate(proof.certificate.data(), proof.certificate.size(), user_data);
         }
         *result = static_cast<pc_proof_result>(proof.result);
+        return PC_OK;
+    });
+}
+
+pc_status pc_construct_prime_decimal(size_t bits, uint64_t seed, pc_text_visitor write_certificate,
+                                     void* user_data, char* buffer, size_t buffer_size) {
+    if (buffer == nullptr || bits < PC_CONSTRUCTED_PRIME_MIN_BITS || bits > PC_CERTIFICATE_MAX_BITS) {
+        return PC_INVALID_ARGUMENT;
+    }
+    return run_call([&]() {
+        const prime_capacitor::ConstructedPrime made = prime_capacitor::construct_prime(bits, seed);
+        const std::string digits = made.prime.to_decimal();
+        if (digits.size() + 1 > buffer_size) {
+            return PC_BUFFER_TOO_SMALL;
+        }
+        if (write_certificate != nullptr) {
+            write_certificate(made.certificate.data(), made.certificate.size(), user_data);
+        }
+        std::char_traits<char>::copy(buffer, digits.data(), digits.size());
+        buffer[digits.size()] = '\0';
         return PC_OK;
     });
 }

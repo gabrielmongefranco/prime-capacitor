@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
          131,072 bits, the optional larger prime table, prime counts,
@@ -542,6 +542,9 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_bounds_u64(uint64_t n, uint64_t *lowe
  */
 #define PC_APR_CL_MAX_BITS 4096
 #define PC_CERTIFICATE_MAX_BITS 16384
+
+/* The smallest size that pc_construct_prime_decimal builds. */
+#define PC_CONSTRUCTED_PRIME_MIN_BITS 2
 #define PC_CERTIFICATE_MAX_LINE_LENGTH 5000
 #define PC_CERTIFICATE_MAX_DIGITS 4933
 #define PC_CERTIFICATE_MAX_BYTES 33554432
@@ -597,6 +600,26 @@ PRIME_CAPACITOR_API pc_status pc_prove_prime_ecpp_decimal(const char *text, size
                                                           unsigned thread_count, uint64_t seed,
                                                           pc_text_visitor write_certificate, void *user_data,
                                                           pc_proof_result *result);
+
+/*
+ * pc_construct_prime_decimal builds a prime of exactly bits bits, from
+ * PC_CONSTRUCTED_PRIME_MIN_BITS to PC_CERTIFICATE_MAX_BITS, together with the
+ * certificate that proves it, and writes the prime in decimal into buffer.
+ *
+ * The prime depends only on bits and seed and is the same on every platform,
+ * so it is a public value that anyone who knows the seed can rebuild. Never
+ * use it as a secret key or as a factor of an RSA modulus.
+ *
+ * write_certificate receives the certificate text once, before buffer is
+ * written, and may be NULL. buffer receives the decimal digits and a closing
+ * null character; PC_CERTIFICATE_MAX_DIGITS + 1 characters always suffice.
+ * Returns PC_BUFFER_TOO_SMALL without calling write_certificate when the
+ * buffer cannot hold the result, and PC_INVALID_ARGUMENT when bits is outside
+ * the range or buffer is NULL. Outputs change only when the result is PC_OK.
+ */
+PRIME_CAPACITOR_API pc_status pc_construct_prime_decimal(size_t bits, uint64_t seed,
+                                                         pc_text_visitor write_certificate, void *user_data,
+                                                         char *buffer, size_t buffer_size);
 PRIME_CAPACITOR_API pc_status pc_check_certificate(const char *certificate, size_t certificate_length,
                                                    const char *text, size_t text_length, size_t maximum_bits,
                                                    bool *valid, pc_certificate_problem *problem, uint64_t *line);
