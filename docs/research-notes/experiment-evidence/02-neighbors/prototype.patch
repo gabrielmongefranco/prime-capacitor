@@ -1,0 +1,149 @@
+diff --git a/src/big-primality.cpp b/src/big-primality.cpp
+index 0c5646b..d7430ef 100644
+--- a/src/big-primality.cpp
++++ b/src/big-primality.cpp
+@@ -618,12 +618,17 @@ bool passes_standard_test(const Words& n, unsigned thread_count) {
+                                     "Use standard mode for this number.");
+ }
+ 
+-/// Decides a survivor of the sieve in a search: is_prime_strict in strict
+-/// mode, and the standard test without the special forms otherwise.
++/// Decides a sieve survivor using the requested mode. Standard mode tries
++/// special-form tests before running the general primality test.
+ bool decide_candidate(const Words& candidate, Mode mode, unsigned thread_count, StrictRoutingHooks* hooks) {
+     if (mode == Mode::strict) {
+         return is_prime_strict(candidate, thread_count, hooks);
+     }
++    // Check only the first few Proth bases before trying the general test.
++    constexpr std::uint32_t search_proth_base_limit = 257;
++    if (const std::optional<bool> special = decide_special_form(candidate, search_proth_base_limit)) {
++        return *special;
++    }
+     return passes_standard_test(candidate, thread_count);
+ }
+ 
+diff --git a/src/special-forms.cpp b/src/special-forms.cpp
+index 0048a38..311d88c 100644
+--- a/src/special-forms.cpp
++++ b/src/special-forms.cpp
+@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
+ special-forms.cpp
+ Author(s): Gabriel Mongefranco
+ Created: 2026-11-29
+-Last Modified: 2026-11-29
++Last Modified: 2026-12-06
+ Summary: Exact tests for large numbers of two special forms: the
+          Lucas-Lehmer test for Mersenne numbers 2^p - 1, and Proth's theorem
+          for Proth numbers k * 2^m + 1, which includes Pepin's test of Fermat
+@@ -286,19 +286,18 @@ std::optional<bool> decide_mersenne_number(const Word* words, std::size_t count)
+ 
+ // ### Proth Numbers ###
+ 
+-std::optional<bool> decide_proth_number(const Word* words, std::size_t count) {
++std::optional<bool> decide_proth_number(const Word* words, std::size_t count, std::uint32_t maximum_base) {
+     // ### Check The Form ###
+     if (count < 2 || (words[0] & 1u) == 0) {
+         return std::nullopt;
+     }
+     // n is odd, so n - 1 differs only in its lowest bit and keeps every word.
+-    Words n_minus_one(words, words + count);
+-    n_minus_one[0] -= 1;
+     std::size_t zero_words = 0;
+-    while (n_minus_one[zero_words] == 0) {
+-        ++zero_words;
++    Word first_nonzero_word = words[0] - 1;
++    while (first_nonzero_word == 0) {
++        first_nonzero_word = words[++zero_words];
+     }
+-    const std::size_t m = zero_words * 64 + count_trailing_zeros(n_minus_one[zero_words]);
++    const std::size_t m = zero_words * 64 + count_trailing_zeros(first_nonzero_word);
+     // n is odd and above 2, so it is not a power of two, and n - 1 has the
+     // same bit length as n. k = (n - 1) / 2^m is odd, so k < 2^m exactly when
+     // k has at most m bits.
+@@ -321,16 +320,14 @@ std::optional<bool> decide_proth_number(const Word* words, std::size_t count) {
+     // n = 1 mod 4. The reciprocity law then gives (a / n) = (n / a) =
+     // (n mod a / a) for every odd a, which needs only a small remainder.
+     // n = 1 mod 8 as well, so (2 / n) = 1 and the search skips 2. It stops
+-    // at the base limit of the bounded-base test, and below 2^32 for the
+-    // remainder routine. For a non-square n, the units with symbol 1 form a
++    // at the caller's limit or the base limit of the bounded-base test. For
++    // a non-square n, the units with symbol 1 form a
+     // proper subgroup, so by the theorem given in primality-tests.hpp and the
+     // 2026 proof of the generalized Riemann hypothesis, some prime up to the
+-    // base limit has symbol -1 or divides n. The base limit reaches 2^32 only
+-    // from 94,549 bits up, so only there can the search end without an
+-    // answer. The answer never depends on the search: reaching the limit
+-    // only means that the caller uses the bounded-base test instead.
++    // base limit has symbol -1 or divides n. When the caller lowers the limit,
++    // it can continue with another test if this search finds no such base.
+     const std::uint64_t search_limit =
+-        std::min<std::uint64_t>(bounded_base_limit_for_bit_length(bits), UINT32_MAX);
++        std::min<std::uint64_t>(bounded_base_limit_for_bit_length(bits), maximum_base);
+     for (std::uint64_t base = 3; base <= search_limit; base += 2) {
+         if (!prime_capacitor::is_prime(base, Mode::standard)) {
+             continue;
+@@ -348,17 +345,19 @@ std::optional<bool> decide_proth_number(const Word* words, std::size_t count) {
+             // criterion: if n is prime, base^((n - 1) / 2) = (base / n) = -1
+             // mod n, so any other value proves n composite. Both are proven
+             // theorems with no unproven assumption.
++            Words n_minus_one(words, words + count);
++            n_minus_one[0] -= 1;
+             return power_is_minus_one(words, count, n_minus_one, m, k_bits, small_base);
+         }
+     }
+     return std::nullopt;
+ }
+ 
+-std::optional<bool> decide_special_form(const std::vector<Word>& n) {
++std::optional<bool> decide_special_form(const std::vector<Word>& n, std::uint32_t maximum_proth_base) {
+     if (const std::optional<bool> mersenne = decide_mersenne_number(n.data(), n.size())) {
+         return mersenne;
+     }
+-    return decide_proth_number(n.data(), n.size());
++    return decide_proth_number(n.data(), n.size(), maximum_proth_base);
+ }
+ 
+ } // namespace prime_capacitor::detail
+diff --git a/src/special-forms.hpp b/src/special-forms.hpp
+index e48f4bb..69863db 100644
+--- a/src/special-forms.hpp
++++ b/src/special-forms.hpp
+@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
+ special-forms.hpp
+ Author(s): Gabriel Mongefranco
+ Created: 2026-11-29
+-Last Modified: 2026-12-02
++Last Modified: 2026-12-06
+ Summary: Internal interface of the exact tests for large numbers of two
+          special forms: Mersenne numbers 2^p - 1 (the Lucas-Lehmer test) and
+          Proth numbers k * 2^m + 1 (Proth's theorem, which includes Pepin's
+@@ -30,6 +30,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
+ #define PRIME_CAPACITOR_SPECIAL_FORMS_HPP
+ 
+ #include <cstddef>
++#include <cstdint>
+ #include <optional>
+ #include <vector>
+ 
+@@ -85,14 +86,17 @@ std::optional<bool> decide_mersenne_number(const Word* words, std::size_t count)
+ /// no base a with Jacobi symbol (a/n) = -1 is found below the search limit;
+ /// the caller then uses another test.
+ ///
+-/// The test costs one modular exponentiation, about as much as one base of
++/// The caller can lower the base limit when it has another test ready. The
++/// test costs one modular exponentiation, about as much as one base of
+ /// the bounded-base test. Fermat numbers 2^(2^j) + 1 are Proth numbers with
+ /// k = 1, and for them this is Pepin's test.
+-std::optional<bool> decide_proth_number(const Word* words, std::size_t count);
++std::optional<bool> decide_proth_number(const Word* words, std::size_t count,
++                                      std::uint32_t maximum_base = UINT32_MAX);
+ 
+ /// Tries decide_mersenne_number and then decide_proth_number. Returns the
+-/// first answer, or no value when neither form applies.
+-std::optional<bool> decide_special_form(const std::vector<Word>& n);
++/// first answer, or no value when neither test can decide within its limit.
++std::optional<bool> decide_special_form(const std::vector<Word>& n,
++                                       std::uint32_t maximum_proth_base = UINT32_MAX);
+ 
+ } // namespace prime_capacitor::detail
+ 

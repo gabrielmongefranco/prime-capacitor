@@ -16,9 +16,12 @@ library built from it. It exists so the same experiments are not repeated. It is
 maintainers, and for anyone who wonders whether the 2026 proof of the Riemann hypothesis makes
 factoring easier. The short answer is that it does not.
 
-Most of the experiments ran outside this repository, and their scripts and full output stay in
-the project's issue tracker. This page repeats their results without checking them again,
-except where it says otherwise. Claims about outside events, such as factoring records, come
+The experiments on this page ran outside this repository, and their scripts and full output
+stay in the project's issue tracker. This page repeats their results without checking them
+again, except where it says otherwise. Later factoring work is kept in the repository instead:
+see [Experiments on finding and proving large prime factors](research-notes/prime-factor-research.md)
+for that study and [the research index](research-notes/README.md) for every factoring idea the
+project has recorded, each with the issue that tracks it. Claims about outside events, such as factoring records, come
 from that work and are repeated here as reported.
 
 ### Main finding

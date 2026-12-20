@@ -318,10 +318,12 @@ never rejects a valid certificate.
 One elliptic curve step whose number has w words costs about w^3 work units:
 m/q and q have about 64w bits together, each bit takes about 1.5 point
 additions, and each addition is dominated by one modular inverse, whose cost
-grows with w^2. A Pocklington step that passes evaluates two modular powers,
-a^(n - 1) and a^((n - 1)/q) modulo n, and one greatest common divisor. Each
-exponent has at most as many bits as n, so the step costs work of the same
-order. A step whose first power is wrong stops there.
+grows with w^2. A Pocklington step that passes evaluates two modular powers
+and one greatest common divisor. The checker computes t = a^((n - 1)/q)
+modulo n first, then t^q modulo n, which equals a^(n - 1) because q divides
+n - 1. The two exponents together have about as many bits as n - 1, so the
+step costs work of the same order as a single modular power with an exponent
+as long as n. A step whose value t^q is not 1 stops there.
 
 The work limit was measured on a 4-core cloud computer with the AVX-512 IFMA
 (integer fused multiply-add) instructions (GCC 13.3, optimized build), with one elliptic curve step whose

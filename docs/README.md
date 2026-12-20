@@ -23,6 +23,10 @@ The guides below cover the library, the project plan, and the repository documen
   factoring and helpers modulo a prime, arithmetic on and factoring of large numbers,
   combinatorial numbers, prime exponents, numbers of the form b^n + c, the key
   audit, the larger prime table, and errors.
+- [Research index](research-notes/README.md): every research idea the project has
+  studied, with its decision, the evidence behind it, and the issue that tracks it.
+  The two studies of prime finding and proving, the questions they put to each
+  other, and the separate factoring study all hang off this page.
 - [Prebuilt packages and supported targets](packaging.md): which systems have a
   ready-made package, what is inside one, how each is built and checked, which
   systems are not covered, and what an ARM microcontroller would need.
