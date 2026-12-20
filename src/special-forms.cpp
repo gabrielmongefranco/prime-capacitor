@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 special-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-20
 Summary: Exact tests for large numbers of two special forms: the
          Lucas-Lehmer test for Mersenne numbers 2^p - 1, and Proth's theorem
          for Proth numbers k * 2^m + 1, which includes Pepin's test of Fermat
@@ -32,6 +32,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstdint>
 
 #include "prime-capacitor/prime-capacitor.hpp"
+#include "big-number-arithmetic.hpp"
 #include "primality-tests.hpp"
 
 namespace prime_capacitor::detail {
@@ -159,6 +160,7 @@ bool passes_lucas_lehmer_test(std::size_t exponent) {
 
 // ### Proth Numbers ###
 
+
 /// The Jacobi symbol (a / n) for an odd n of at least 1: 1, -1, or 0 when a
 /// and n share a factor. Uses the reciprocity law, so it needs no factoring.
 int jacobi_symbol(std::uint64_t a, std::uint64_t n) noexcept {
@@ -239,8 +241,10 @@ void add_modulo(Word* value, const Word* addend, const BigMontgomery& modulus) n
 ///
 /// (n - 1) / 2 is k * 2^(m - 1), so the power is base^k followed by m - 1
 /// squarings, all in Montgomery form.
-bool power_is_minus_one(const Word* words, std::size_t count, const Words& n_minus_one, std::size_t m,
-                        std::size_t k_bits, std::uint32_t base) {
+/// The Proth power with the schoolbook Montgomery arithmetic, which squares
+/// in place.
+bool power_is_minus_one_schoolbook(const Word* words, std::size_t count, const Words& n_minus_one, std::size_t m,
+                                   std::size_t k_bits, std::uint32_t base) {
     const BigMontgomery modulus(words, count);
 
     // The Montgomery form of base is base * R mod n, built from the
@@ -267,6 +271,29 @@ bool power_is_minus_one(const Word* words, std::size_t count, const Words& n_min
     return compare_words(value.data(), modulus.minus_one().data(), count) == 0;
 }
 
+/// The same power with the large-modulus arithmetic, which reduces a whole
+/// product at once and returns a new value each time. The result leaves
+/// Montgomery form at the end, so the answer is compared with n - 1 itself.
+bool power_is_minus_one_large(const Word* words, std::size_t count, const Words& n_minus_one, std::size_t m,
+                              std::size_t k_bits, std::uint32_t base) {
+    const LargeMontgomery modulus(Words(words, words + count));
+    const Words base_form = modulus.to_montgomery(Words{static_cast<Word>(base)});
+
+    Words value = base_form;
+    for (std::size_t bit = k_bits - 1; bit-- > 0;) {
+        value = modulus.square(value);
+        if (bit_is_set(n_minus_one.data(), n_minus_one.size(), m + bit)) {
+            value = modulus.multiply(value, base_form);
+        }
+    }
+    for (std::size_t round = 1; round < m; ++round) {
+        value = modulus.square(value);
+    }
+    Words plain = modulus.from_montgomery(value);
+    plain.resize(count, 0);
+    return compare_words(plain.data(), n_minus_one.data(), count) == 0;
+}
+
 } // namespace
 
 // ### Mersenne Numbers ###
@@ -285,6 +312,13 @@ std::optional<bool> decide_mersenne_number(const Word* words, std::size_t count)
 }
 
 // ### Proth Numbers ###
+
+bool power_is_minus_one(const Word* words, std::size_t count, const Words& n_minus_one, std::size_t m,
+                        std::size_t k_bits, std::uint32_t base, bool use_large_modulus) {
+    return use_large_modulus
+               ? power_is_minus_one_large(words, count, n_minus_one, m, k_bits, base)
+               : power_is_minus_one_schoolbook(words, count, n_minus_one, m, k_bits, base);
+}
 
 std::optional<bool> decide_proth_number(const Word* words, std::size_t count) {
     // ### Check The Form ###
@@ -348,7 +382,8 @@ std::optional<bool> decide_proth_number(const Word* words, std::size_t count) {
             // criterion: if n is prime, base^((n - 1) / 2) = (base / n) = -1
             // mod n, so any other value proves n composite. Both are proven
             // theorems with no unproven assumption.
-            return power_is_minus_one(words, count, n_minus_one, m, k_bits, small_base);
+            return power_is_minus_one(words, count, n_minus_one, m, k_bits, small_base,
+                                      count >= proth_large_modulus_threshold_words);
         }
     }
     return std::nullopt;

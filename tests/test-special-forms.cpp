@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-special-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-20
 Summary: Tests the exact tests for Mersenne numbers and Proth numbers against
          the published lists of primes of those forms, an independent
          Lucas-Lehmer test written with slow reference arithmetic, and the
@@ -472,6 +472,54 @@ ReferenceWords padded_words(const BigInteger& value, std::size_t count) {
 /// The arithmetic modulo M = 2^p - 1 that the Lucas-Lehmer test uses, at the
 /// values where it wraps around: a product equal to M, and 0 - 2 and 1 - 2.
 /// p = 128 fills its top word, so the reduction takes its other path.
+/// The Proth power runs with two kinds of Montgomery arithmetic: the
+/// schoolbook one, which squares in place, and the large-modulus one, which
+/// reduces a whole product and returns a new value. Only the size decides
+/// which runs, and the crossover is far above what a test can afford, so this
+/// compares them directly on small Proth numbers, where both are quick. They
+/// must agree on every number, prime or composite.
+void test_proth_power_arithmetics_agree() {
+    using prime_capacitor::detail::power_is_minus_one;
+
+    const test_support::TierValue<std::size_t> largest_m{120, 300};
+    test_support::RandomGenerator random(0x2C0FFEE17u);
+    std::size_t agreed = 0;
+    std::size_t minus_one_seen = 0;
+    std::size_t other_seen = 0;
+
+    for (std::size_t m = 2; m <= largest_m.value(); m += 3) {
+        for (std::uint32_t k = 1; k < 40; k += 2) {
+            const BigInteger n = proth_number(k, m);
+            if (n.bit_length() <= 64) {
+                continue;
+            }
+            const std::vector<std::uint64_t>& words = n.words();
+            std::vector<std::uint64_t> n_minus_one = words;
+            n_minus_one[0] -= 1;
+            const std::size_t k_bits = n.bit_length() - m;
+            if (k_bits > m) {
+                continue;
+            }
+            // Any odd base will do here; the two arithmetics must give the
+            // same value whatever it is.
+            const std::uint32_t base = static_cast<std::uint32_t>(3 + 2 * (random.next() % 20));
+            const bool schoolbook =
+                power_is_minus_one(words.data(), words.size(), n_minus_one, m, k_bits, base, false);
+            const bool large = power_is_minus_one(words.data(), words.size(), n_minus_one, m, k_bits, base, true);
+            CHECK_EQUAL_AT("k=" + std::to_string(k) + ", m=" + std::to_string(m), schoolbook, large);
+            ++agreed;
+            if (schoolbook) {
+                ++minus_one_seen;
+            } else {
+                ++other_seen;
+            }
+        }
+    }
+    CHECK(agreed > 200);
+    CHECK(minus_one_seen > 0);
+    CHECK(other_seen > 0);
+}
+
 void test_mersenne_modulus() {
     for (const std::size_t exponent : {89u, 127u, 128u}) {
         const std::string name = "modulo 2^" + std::to_string(exponent) + " - 1";
@@ -523,6 +571,7 @@ void run_tests() {
     test_squares_of_proth_form();
 #if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
     test_form_detection();
+    test_proth_power_arithmetics_agree();
     test_mersenne_modulus();
 #endif
 }

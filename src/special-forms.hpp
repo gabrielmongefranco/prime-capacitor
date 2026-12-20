@@ -30,6 +30,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #define PRIME_CAPACITOR_SPECIAL_FORMS_HPP
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -89,6 +90,32 @@ std::optional<bool> decide_mersenne_number(const Word* words, std::size_t count)
 /// the bounded-base test. Fermat numbers 2^(2^j) + 1 are Proth numbers with
 /// k = 1, and for them this is Pepin's test.
 std::optional<bool> decide_proth_number(const Word* words, std::size_t count);
+
+/// The size from which the Proth power uses the large-modulus arithmetic
+/// rather than the schoolbook Montgomery arithmetic.
+///
+/// The two were timed on this project's reference machine, an Intel Xeon with
+/// BMI2, ADX and AVX-512 IFMA, built with GCC 13.3, by squaring in a loop as
+/// the Proth power does. The schoolbook class squares in place, while the
+/// large-modulus class returns a new value each time, and that allocation is
+/// what moves the crossover above the one that power_modulo uses. Time with
+/// the schoolbook class divided by time with the large-modulus class:
+///
+///   words:   256   288   320   352   384   448   512
+///   ratio:  0.96  1.01  1.09  1.13  1.19  1.28  1.24
+///
+/// From 320 words, which is 20,480 bits, the large-modulus arithmetic is
+/// clearly ahead, so that is where the Proth power changes over.
+inline constexpr std::size_t proth_large_modulus_threshold_words = 320;
+
+/// base^((n - 1) / 2) = -1 modulo n, for a Proth-shaped n given as count
+/// words with n - 1 = k * 2^m and k of k_bits bits.
+///
+/// use_large_modulus picks the arithmetic instead of the size doing it, which
+/// only the tests use, so that the two can be compared on numbers small
+/// enough to run quickly. Both compute the same value.
+bool power_is_minus_one(const Word* words, std::size_t count, const std::vector<Word>& n_minus_one, std::size_t m,
+                        std::size_t k_bits, std::uint32_t base, bool use_large_modulus);
 
 /// Tries decide_mersenne_number and then decide_proth_number. Returns the
 /// first answer, or no value when neither form applies.
