@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-cross-check.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-11-29
+Last Modified: 2026-12-19
 Summary: Compares the independent routes to each answer with one another: the
          fixed-base test, the bounded-base test, the prime table, and a slow
          reference test written for this purpose. Also checks that the two
@@ -31,6 +31,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "prime-capacitor/prime-capacitor.hpp"
@@ -397,10 +398,50 @@ void check_find_first_prime() {
 
 #endif // PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
 
+// ### Numbers With Many Twos In n - 1 ###
+
+/// Most of the squarings of the bounded-base test move into the shared power
+/// when n - 1 has many twos, and the few left run per base, with a repeat for
+/// the rare value that cannot be judged. The answers must match the proofs of
+/// strict mode, which share none of that machinery. A prime of this shape
+/// also drives the repeat: about one base in 256 needs it.
+void check_many_twos_in_n_minus_one() {
+    using prime_capacitor::BigInteger;
+    const test_support::TierValue<std::size_t> largest_twos{96, 160};
+    test_support::RandomGenerator random(0x7A1C0FFEEu);
+    std::size_t primes_seen = 0;
+    std::size_t composites_seen = 0;
+
+    for (std::size_t twos = 1; twos <= largest_twos.value(); twos += 7) {
+        // k is too large for the Proth test, so the bounded-base test decides.
+        const std::size_t k_bits = 96;
+        BigInteger k = BigInteger::power_of_two(k_bits - 1).plus(1);
+        for (std::size_t bit = 0; bit + 32 < k_bits; bit += 32) {
+            k = k.plus(BigInteger::power_of_two(bit).times(BigInteger(random.next() & 0xFFFFFFFFu)));
+        }
+        for (int step = 0; step < 60; ++step, k = k.plus(2)) {
+            const BigInteger n = k.times(BigInteger::power_of_two(twos)).plus(1);
+            const std::string label = std::to_string(twos) + " twos, step " + std::to_string(step);
+            const bool standard = prime_capacitor::is_prime(n);
+            CHECK_EQUAL_AT(label, standard, prime_capacitor::is_prime(n, prime_capacitor::Mode::strict));
+            // Every thread count must give the same answer.
+            CHECK_EQUAL_AT(label, prime_capacitor::is_prime(n, prime_capacitor::Mode::standard, 4), standard);
+            if (standard) {
+                ++primes_seen;
+                break;
+            }
+            ++composites_seen;
+        }
+    }
+    CHECK(primes_seen > 0);
+    CHECK(composites_seen > 0);
+}
+
 void run_tests() {
     check_small_integers();
     check_random_values();
     check_searches();
+    check_many_twos_in_n_minus_one();
 #if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
     check_bounded_base_limits();
     check_find_first_prime();

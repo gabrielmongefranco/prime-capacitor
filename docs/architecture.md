@@ -247,6 +247,15 @@ these tests, because almost none of their candidates has a special form. In
 strict mode every candidate goes through the same steps as "is prime", so a
 candidate of a special form uses its test there.
 
+The squarings that follow the shared power would otherwise run one base at a
+time, which costs a number with many twos in n - 1 far more than the shared
+loop does. All but the last eight move into the shared exponent, where one
+iteration serves every base of a group at once. A value of 1 at that point
+does not say which earlier element was a square root of 1, so that base alone
+is raised again over the odd part; for a prime that happens for about one base
+in 256. On a 512-bit prime whose n - 1 has 128 twos the test fell from 183 to
+86 milliseconds, and with one two it is unchanged.
+
 #### Searches for large primes
 
 The searches sieve a range of odd candidates with every odd prime below 4,096.
