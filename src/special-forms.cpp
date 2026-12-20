@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 special-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-19
 Summary: Exact tests for large numbers of two special forms: the
          Lucas-Lehmer test for Mersenne numbers 2^p - 1, and Proth's theorem
          for Proth numbers k * 2^m + 1, which includes Pepin's test of Fermat
@@ -32,6 +32,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <cstdint>
 
 #include "prime-capacitor/prime-capacitor.hpp"
+#include "big-number-arithmetic.hpp"
 #include "primality-tests.hpp"
 
 namespace prime_capacitor::detail {
@@ -146,11 +147,23 @@ bool passes_lucas_lehmer_test(std::size_t exponent) {
     const MersenneModulus modulus(exponent);
     const std::size_t count = modulus.size();
     const bool use_row_kernel = row_kernel_available();
+    // Above the threshold for the loop in use, the Karatsuba square is
+    // faster, and the recurrence squares the same size every round, so one
+    // buffer of working memory serves the whole run.
+    const std::size_t karatsuba_from =
+        use_row_kernel ? repeated_square_karatsuba_threshold_rows : repeated_square_karatsuba_threshold_portable;
+    const bool use_karatsuba = count >= karatsuba_from;
     Words value(count, 0);
     Words product(2 * count, 0);
+    Words scratch(use_karatsuba ? square_scratch_words(count, karatsuba_square_threshold_words) : 0);
     value[0] = 4;
     for (std::size_t round = 2; round < exponent; ++round) {
-        square_words(value.data(), count, product.data(), use_row_kernel);
+        if (use_karatsuba) {
+            square_into(value.data(), count, product.data(), scratch.data(), karatsuba_square_threshold_words,
+                        use_row_kernel);
+        } else {
+            square_words(value.data(), count, product.data(), use_row_kernel);
+        }
         modulus.reduce(product.data(), value.data());
         modulus.subtract_two(value.data());
     }

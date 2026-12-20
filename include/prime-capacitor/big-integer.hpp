@@ -300,8 +300,8 @@ PRIME_CAPACITOR_API BigInteger power_modulo(const BigInteger& base, const BigInt
 ///   The Fermat numbers 2^(2^j) + 1 are Proth numbers.
 ///
 /// Each costs about as much as one Miller-Rabin test or less. On one core,
-/// 2^9941 - 1 takes about 0.06 seconds, 2^44497 - 1 about 5 seconds, and
-/// 2^86243 - 1 about 35 seconds. These tests are the practical way to prove
+/// 2^9941 - 1 takes about 0.05 seconds, 2^44497 - 1 about 2.4 seconds, and
+/// 2^86243 - 1 about 13 seconds. These tests are the practical way to prove
 /// that a number of more than about 4,096 bits is prime.
 ///
 /// Every other input of 2^64 and above first gets the strong test to base 2,

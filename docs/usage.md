@@ -301,7 +301,7 @@ way to prove that a number of more than about 4,096 bits is prime.
 // 2^44497 - 1 has 13,395 digits. Reading it with from_decimal would need a
 // maximum of at least 44,497 bits, but power_of_two needs none.
 BigInteger m44497 = BigInteger::power_of_two(44497).minus(1);
-bool answer = prime_capacitor::is_prime(m44497);  // true, in about 4.7 seconds
+bool answer = prime_capacitor::is_prime(m44497);  // true, in about 2.4 seconds
 ```
 
 - The tests check the form of the number themselves. A number of any other form
@@ -327,9 +327,9 @@ processor and GCC 13.3, measured on 2026-11-29:
 | Number | Size | Is prime |
 |---|---|---|
 | 2^9941 - 1 | 9,941 bits | 0.05 s |
-| 2^19937 - 1 | 19,937 bits | 0.42 s |
-| 2^44497 - 1 | 44,497 bits | 4.7 s |
-| 2^86243 - 1 | 86,243 bits | 34 s |
+| 2^19937 - 1 | 19,937 bits | 0.30 s |
+| 2^44497 - 1 | 44,497 bits | 2.4 s |
+| 2^86243 - 1 | 86,243 bits | 13 s |
 | 3 * 2^3189 + 1 | 3,191 bits | 5 ms |
 | 2^8192 + 1 (composite) | 8,193 bits | 0.08 s |
 | 2^16384 + 1 (composite) | 16,385 bits | 0.68 s |
