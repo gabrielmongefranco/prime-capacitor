@@ -732,6 +732,13 @@ bool decide_candidate(const Words& candidate, Mode mode, unsigned thread_count, 
     if (mode == Mode::strict) {
         return is_prime_strict(candidate, thread_count, hooks);
     }
+    // Mersenne and Proth numbers have their own exact tests, which cost about
+    // as much as one base of the bounded-base test. Almost no candidate of a
+    // search has either form, and one that does is decided here instead of
+    // going through every base.
+    if (const std::optional<bool> special = decide_special_form(candidate)) {
+        return *special;
+    }
     return passes_standard_test(candidate, thread_count);
 }
 

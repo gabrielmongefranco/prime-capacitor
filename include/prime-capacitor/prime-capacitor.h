@@ -282,7 +282,8 @@ PRIME_CAPACITOR_API pc_status pc_nth_prime_u64(uint64_t n, uint64_t *result);
  * Proth numbers k * 2^m + 1 with k odd and k < 2^m, which include the Fermat
  * numbers. These are the practical way to prove a prime of more than about
  * 4,096 bits; for example, 2^44497 - 1 takes about 5 seconds and 2^86243 - 1
- * about 35 seconds on one core. The searches do not use them. These
+ * about 35 seconds on one core. The searches use them too, so a search that
+ * reaches such a number proves it with the same test. These
  * functions never return PC_NO_PROOF; the strict decimal functions further
  * below can.
  *

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-integer.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: C++17 interface for integers of up to 2,097,152 bits: the BigInteger
          class with its arithmetic, and is prime, next prime, and previous
          prime for numbers of up to 131,072 bits.
@@ -364,9 +364,8 @@ PRIME_CAPACITOR_API bool is_prime(const BigInteger& n, Mode mode, unsigned threa
 ///
 /// Every number between n and the result is proven composite, by a small
 /// factor or by a failed Miller-Rabin test or proof, and the result is proven
-/// prime by the test that is_prime uses in the same mode for its size, except
-/// that the search in standard mode skips the tests for Mersenne and Proth
-/// numbers. In strict mode every candidate that survives the sieve goes
+/// prime by the test that is_prime uses in the same mode for its size. In
+/// strict mode every candidate that survives the sieve goes
 /// through the steps of strict mode, and the search throws
 /// ProofNotFoundError when no proof decides a candidate, because skipping it
 /// could skip the answer. Throws std::length_error when n or the result would
