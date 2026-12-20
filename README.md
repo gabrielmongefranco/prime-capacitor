@@ -40,6 +40,9 @@ What you can do with it:
 + **Prove a large number prime instead of guessing.** The library proves a 1,024-bit prime in
   1.3 seconds and a 2,048-bit prime in 17 seconds, and it never reports a "probably prime"
   result.
++ **Build a prime of the size you need, with its proof.** `construct_prime` returns a prime of
+  an exact bit length together with a certificate that checks in milliseconds: 2,048 bits in
+  0.16 seconds with a 2.7 KB certificate. These primes are public values, not secret keys.
 + **Share a proof that a large number is prime.** The library writes a certificate. The bundled
   tool checks it using the library's arithmetic. A 2,048-bit certificate is 154 KB and checks in
   3.6 seconds. You can also write a checker with its own arithmetic using the

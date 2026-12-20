@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 primality-proof.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-07
+Last Modified: 2026-12-19
 Summary: The public primality proofs for large numbers. prove_prime_apr_cl
          runs the APR-CL test, and prove_prime_ecpp runs elliptic curve
          primality proving, then writes its certificate and accepts it only
@@ -111,18 +111,11 @@ namespace detail {
 
 EcppProof checked_ecpp_certificate(const BigInteger& n, const std::vector<CertificateStep>& steps) {
     EcppProof proof;
-    std::string text = write_certificate(n, steps);
-    const CertificateCheck check = check_primality_certificate(text, n);
-    if (check.valid) {
+    if (std::optional<std::string> text = write_checked_certificate(n, steps, "the ECPP proof")) {
         proof.result = ProofResult::prime;
-        proof.certificate = std::move(text);
-        return proof;
+        proof.certificate = std::move(*text);
     }
-    if (check.problem == CertificateProblem::too_much_work) {
-        return proof;
-    }
-    throw InternalError(std::string("The certificate that the ECPP proof wrote failed the certificate check: ") +
-                        certificate_problem_message(check.problem));
+    return proof;
 }
 
 EcppProof confirmed_ecpp_composite(const BigInteger& n, const EcppRun& run) {

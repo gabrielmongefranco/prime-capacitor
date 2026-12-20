@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-primality.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-07
+Last Modified: 2026-12-19
 Summary: Is prime, next prime, and previous prime for numbers of up to
          131,072 bits. Numbers of 2^64 and above are proven prime with the
          tests for Mersenne and Proth numbers when they have one of those
@@ -141,6 +141,15 @@ bool has_small_factor(const Word* words, std::size_t count) {
 // composite.
 
 /// The values that every Miller-Rabin test of one number shares.
+/// How many of the squarings after the shared power stay with each base.
+/// The rest move into the shared exponent, where one iteration serves every
+/// base of a group. A value of t leaves at most t - 1 squarings per base and
+/// makes about one base in 2^t need a repeat, which costs one power for that
+/// base alone, so a larger t trades shared work for repeats. Eight keeps the
+/// repeats near one base in 256 while removing nearly all of the per-base
+/// squarings.
+constexpr unsigned shared_tail_rounds = 8;
+
 class MillerRabinSetup {
 public:
     /// n must be odd, at least 3, and given with no zero word at the top.
@@ -166,6 +175,33 @@ public:
             odd_part_.pop_back();
         }
         odd_part_bits_ = bit_length_of_words(odd_part_.data(), odd_part_.size());
+
+        // The squarings that follow the shared power run one base at a time,
+        // so a number with many twos in n - 1 spends most of its time there.
+        // Moving all but the last few into the shared exponent costs one
+        // extra iteration of the shared loop each, which serves every base of
+        // a group at once, and leaves at most shared_tail_rounds - 1 of them
+        // per base. With few twos the shift is zero and nothing changes.
+        tail_rounds_ = twos_ < shared_tail_rounds ? twos_ : shared_tail_rounds;
+        shared_shift_ = twos_ - tail_rounds_;
+        shared_exponent_ = odd_part_;
+        if (shared_shift_ != 0) {
+            const std::size_t words = shared_shift_ / 64;
+            const unsigned bits = static_cast<unsigned>(shared_shift_ % 64);
+            shared_exponent_.insert(shared_exponent_.begin(), words, 0);
+            if (bits != 0) {
+                shared_exponent_.push_back(0);
+                for (std::size_t i = shared_exponent_.size(); i-- > words;) {
+                    const Word low = shared_exponent_[i] << bits;
+                    const Word carry = i > words ? (shared_exponent_[i - 1] >> (64 - bits)) : 0;
+                    shared_exponent_[i] = low | carry;
+                }
+                while (shared_exponent_.size() > 1 && shared_exponent_.back() == 0) {
+                    shared_exponent_.pop_back();
+                }
+            }
+        }
+        shared_exponent_bits_ = odd_part_bits_ + shared_shift_;
         value_.resize(n.size());
     }
 
@@ -212,7 +248,19 @@ public:
         // by the Montgomery form of 2^(64 * odd_part) at the end removes it.
         // That value is (2^odd_part)^64, and the base-2 test has already
         // computed 2^odd_part, so six squarings give it.
-        Words correction = two_to_odd_part_;
+        odd_part_correction_ = two_to_odd_part_;
+        for (int round = 0; round < 6; ++round) {
+            modulus_.square(odd_part_correction_.data(), odd_part_correction_.data());
+        }
+
+        // The shared loop raises to (n - 1) / 2^tail_rounds_, so its factor
+        // is 2^(-64 * that exponent) and the value that removes it is
+        // 2^odd_part squared shared_shift_ times and then six more.
+        Words two_to_shared = two_to_odd_part_;
+        for (std::size_t round = 0; round < shared_shift_; ++round) {
+            modulus_.square(two_to_shared.data(), two_to_shared.data());
+        }
+        Words correction = two_to_shared;
         for (int round = 0; round < 6; ++round) {
             modulus_.square(correction.data(), correction.data());
         }
@@ -227,7 +275,7 @@ public:
         group_size_ = lanes_of(kernel);
         if (kernel == BaseKernel::ifma) {
             ifma_modulus_.emplace(modulus_);
-            ifma_correction_ = IfmaModulus::correction_for_bases(modulus_, two_to_odd_part_);
+            ifma_correction_ = IfmaModulus::correction_for_bases(modulus_, two_to_shared);
         }
 
         OddPrimeGenerator generator(3, bound);
@@ -284,6 +332,10 @@ private:
 
     bool exponent_bit(std::size_t bit) const noexcept { return ((odd_part_[bit / 64] >> (bit % 64)) & 1u) != 0; }
 
+    bool shared_exponent_bit(std::size_t bit) const noexcept {
+        return ((shared_exponent_[bit / 64] >> (bit % 64)) & 1u) != 0;
+    }
+
     /// Tests groups of bases, using modulus for the scalar arithmetic.
     /// next_group() returns the index of the next group to test, or a value
     /// of at least group_count when no group is left. Returns false as soon as
@@ -318,8 +370,9 @@ private:
                 group_bases[lane] = bases[std::min(first + lane, bases.size() - 1)];
             }
             if (ifma_modulus_) {
-                ifma_modulus_->power_of_small_bases(group_bases.data(), odd_part_.data(), odd_part_bits_,
-                                                    ifma_correction_.data(), lanes.data(), *workspace);
+                ifma_modulus_->power_of_small_bases(group_bases.data(), shared_exponent_.data(),
+                                                    shared_exponent_bits_, ifma_correction_.data(), lanes.data(),
+                                                    *workspace);
                 // The comparisons in finishes need values below n.
                 for (Word* lane : lanes) {
                     modulus.finish(lane, lane);
@@ -330,8 +383,8 @@ private:
             } else {
                 scalar_powers(modulus, group_bases, correction, lanes);
             }
-            for (Words& value : values) {
-                if (!finishes(modulus, value)) {
+            for (std::size_t lane = 0; lane < group_size_; ++lane) {
+                if (!finishes_shared(modulus, values[lane], group_bases[lane])) {
                     return false;
                 }
             }
@@ -354,9 +407,9 @@ private:
             for (std::size_t lane = 0; lane < width; ++lane) {
                 std::copy(modulus.one().begin(), modulus.one().end(), set[lane]);
             }
-            for (std::size_t bit = odd_part_bits_; bit-- > 0;) {
+            for (std::size_t bit = shared_exponent_bits_; bit-- > 0;) {
                 modulus.square_lanes<width>(set);
-                if (exponent_bit(bit)) {
+                if (shared_exponent_bit(bit)) {
                     for (std::size_t lane = 0; lane < width; ++lane) {
                         modulus.multiply_small(set[lane], group_bases[first + lane]);
                     }
@@ -494,6 +547,52 @@ private:
 
     /// The end of a Miller-Rabin test, once value holds base^odd_part in
     /// Montgomery form, using modulus for the arithmetic. The value is changed.
+    /// The tail for a value that the shared loop raised to
+    /// (n - 1) / 2^tail_rounds_, which is the element of the Miller-Rabin
+    /// sequence at index shared_shift_ rather than at index 0.
+    ///
+    /// A value of -1 passes, as it would at any index below twos_. A value of
+    /// anything but 1 means no earlier element was -1 and the first was not
+    /// 1, because either of those would have made this one 1, so the
+    /// remaining squarings decide it exactly as before. A value of 1 says
+    /// only that some earlier element was a square root of 1, without saying
+    /// which, so that base is raised again over the odd part alone. For a
+    /// prime n that happens for about one base in 2^tail_rounds_.
+    bool finishes_shared(const BigMontgomery& modulus, Words& value, std::uint64_t base) const {
+        const std::size_t k = modulus.size();
+        if (compare_words(value.data(), modulus.minus_one().data(), k) == 0) {
+            return true;
+        }
+        if (compare_words(value.data(), modulus.one().data(), k) == 0) {
+            return shared_shift_ == 0 ? true : repeats_over_odd_part(modulus, base);
+        }
+        for (unsigned round = 1; round < tail_rounds_; ++round) {
+            modulus.square(value.data(), value.data());
+            if (compare_words(value.data(), modulus.minus_one().data(), k) == 0) {
+                return true;
+            }
+            // Once the value is 1, every later square is 1, so -1 never comes.
+            if (compare_words(value.data(), modulus.one().data(), k) == 0) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /// Raises one base over the odd part alone and runs the ordinary tail,
+    /// for the rare value that the shared tail cannot judge.
+    bool repeats_over_odd_part(const BigMontgomery& modulus, std::uint64_t base) const {
+        Words value = modulus.one();
+        for (std::size_t bit = odd_part_bits_; bit-- > 0;) {
+            modulus.square(value.data(), value.data());
+            if (exponent_bit(bit)) {
+                modulus.multiply_small(value.data(), base);
+            }
+        }
+        modulus.multiply(value.data(), odd_part_correction_.data(), value.data());
+        return finishes(modulus, value);
+    }
+
     bool finishes(const BigMontgomery& modulus, Words& value) const {
         const std::size_t k = modulus.size();
         if (compare_words(value.data(), modulus.one().data(), k) == 0 ||
@@ -517,6 +616,15 @@ private:
     Words odd_part_;
     std::size_t odd_part_bits_ = 0;
     unsigned twos_ = 0;
+    /// The exponent of the shared power, (n - 1) / 2^tail_rounds_, and the
+    /// squarings left for each base afterwards.
+    Words shared_exponent_;
+    std::size_t shared_exponent_bits_ = 0;
+    std::size_t shared_shift_ = 0;
+    unsigned tail_rounds_ = 0;
+    /// The correction for a power taken over odd_part_, which the rare repeat
+    /// of a single base needs.
+    Words odd_part_correction_;
     Words value_;           // The value of the test in progress, in Montgomery form.
     Words two_to_odd_part_; // 2^odd_part in Montgomery form, from the base-2 test.
 
@@ -623,6 +731,13 @@ bool passes_standard_test(const Words& n, unsigned thread_count) {
 bool decide_candidate(const Words& candidate, Mode mode, unsigned thread_count, StrictRoutingHooks* hooks) {
     if (mode == Mode::strict) {
         return is_prime_strict(candidate, thread_count, hooks);
+    }
+    // Mersenne and Proth numbers have their own exact tests, which cost about
+    // as much as one base of the bounded-base test. Almost no candidate of a
+    // search has either form, and one that does is decided here instead of
+    // going through every base.
+    if (const std::optional<bool> special = decide_special_form(candidate)) {
+        return *special;
     }
     return passes_standard_test(candidate, thread_count);
 }

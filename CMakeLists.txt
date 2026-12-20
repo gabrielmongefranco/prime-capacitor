@@ -2,7 +2,7 @@
 # CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-06
+# Last Modified: 2026-12-19
 # Summary: Build script for the exact library, its tests, its benchmarks, its
 #          verification tools, and the installed package that other projects
 #          build against.
@@ -153,6 +153,7 @@ add_library(prime-capacitor
     src/power-forms.cpp
     src/primality-proof.cpp
     src/primality-tests.cpp
+    src/prime-construction.cpp
     src/prime-count.cpp
     src/prime-table.cpp
     src/quadratic-forms.cpp

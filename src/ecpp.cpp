@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 ecpp.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: Elliptic curve primality proving (ECPP) by the method of Atkin and
          Morain. The down-run finds a chain n = N_0 > N_1 > ... of numbers,
          each a large prime factor of the number of points of a curve with
@@ -30,6 +30,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 #include "ecpp.hpp"
+#include "seeded-sequence.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -106,29 +107,6 @@ const PrimeProductTree& small_prime_tree() {
 }
 
 // ### Small Helpers ###
-
-/// The SplitMix64 generator of S. Vigna: a 64-bit state advanced by a
-/// constant and mixed. It gives the seeded sequences of the up-run, so the
-/// same seed gives the same certificate on every platform.
-std::uint64_t mix(std::uint64_t value) noexcept {
-    value += 0x9e3779b97f4a7c15u;
-    value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9u;
-    value = (value ^ (value >> 27)) * 0x94d049bb133111ebu;
-    return value ^ (value >> 31);
-}
-
-/// A sequence of 64-bit values from a seed and a stream number.
-class SeededSequence {
-public:
-    SeededSequence(std::uint64_t seed, std::uint64_t stream) noexcept : state_(mix(seed ^ mix(stream))) {}
-    std::uint64_t next() noexcept {
-        state_ = mix(state_);
-        return state_;
-    }
-
-private:
-    std::uint64_t state_;
-};
 
 Words words_of(std::uint64_t value) {
     return value == 0 ? Words() : Words{value};

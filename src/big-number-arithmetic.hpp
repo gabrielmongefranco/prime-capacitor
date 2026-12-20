@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-arithmetic.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-01
+Last Modified: 2026-12-19
 Summary: Arithmetic on non-negative integers of any size held as vectors of
          64-bit words: addition, subtraction, comparison, shifts,
          multiplication by the schoolbook and Karatsuba methods, squares,
@@ -78,6 +78,26 @@ inline constexpr std::size_t karatsuba_threshold_words = 32;
 ///
 /// With 64, both stay within about 5 percent of their best.
 inline constexpr std::size_t karatsuba_square_threshold_words = 64;
+
+/// The size from which a repeated square of the same number, such as the one
+/// in the Lucas-Lehmer recurrence, is faster with the Karatsuba method than
+/// with the schoolbook square. This is a separate decision from the
+/// threshold above, which says where the recursion stops once the method is
+/// in use.
+///
+/// Measured on 2026-12-19 on an Intel Xeon processor with BMI2, ADX, and
+/// AVX-512 IFMA, built with GCC 13.3 at -O2, as the best of three passes over
+/// sizes from 48 to 512 words. Karatsuba divided by schoolbook:
+///
+///   words:            48    56    64    72    80    96   128   256   512
+///   MULX/ADCX/ADOX:  0.98  0.99  0.91  0.94  0.97  1.04  1.09  1.31  1.70
+///   portable loop:   1.00  1.00  1.23  1.24  1.23  1.12  1.34  1.54  2.00
+///
+/// The two loops cross over at different sizes, and the library picks the
+/// loop at run time, so each gets its own threshold and no exponent is made
+/// slower.
+inline constexpr std::size_t repeated_square_karatsuba_threshold_rows = 96;
+inline constexpr std::size_t repeated_square_karatsuba_threshold_portable = 64;
 
 /// Divisions whose divisor and quotient both have at least this many words
 /// use divide_recursive; smaller ones use Knuth's algorithm D alone.
@@ -158,6 +178,19 @@ Words multiply(const Words& a, const Words& b);
 /// a^2 by the Karatsuba method on squares; parts with fewer than threshold
 /// words use square_words. A threshold below 2 counts as 2.
 Words square_karatsuba(const Words& a, std::size_t threshold = karatsuba_square_threshold_words);
+
+/// The words of working memory that square_into needs to square a number of
+/// count words at this threshold.
+std::size_t square_scratch_words(std::size_t count, std::size_t threshold) noexcept;
+
+/// product[0 .. 2 * count) = a^2, for a of count words with no leading zero
+/// words required. scratch must have square_scratch_words(count, threshold)
+/// words, and use_row_kernel selects the multiplication loop, as
+/// row_kernel_available() reports it. Squares of fewer than threshold words
+/// use the schoolbook method. This allocates nothing, so a caller that
+/// squares the same size over and over can keep one buffer.
+void square_into(const Word* a, std::size_t count, Word* product, Word* scratch, std::size_t threshold,
+                 bool use_row_kernel) noexcept;
 
 /// a^2, by whichever method is faster for the size.
 Words square(const Words& a);

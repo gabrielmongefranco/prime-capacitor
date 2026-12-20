@@ -302,8 +302,8 @@ PRIME_CAPACITOR_API BigInteger power_modulo(const BigInteger& base, const BigInt
 ///   one possible factorization and a check on k settles it.
 ///
 /// Each costs about as much as one Miller-Rabin test or less. On one core,
-/// 2^9941 - 1 takes about 0.06 seconds, 2^44497 - 1 about 5 seconds, and
-/// 2^86243 - 1 about 35 seconds. These tests are the practical way to prove
+/// 2^9941 - 1 takes about 0.05 seconds, 2^44497 - 1 about 2.4 seconds, and
+/// 2^86243 - 1 about 13 seconds. These tests are the practical way to prove
 /// that a number of more than about 4,096 bits is prime.
 ///
 /// Every other input of 2^64 and above first gets the strong test to base 2,
@@ -366,9 +366,8 @@ PRIME_CAPACITOR_API bool is_prime(const BigInteger& n, Mode mode, unsigned threa
 ///
 /// Every number between n and the result is proven composite, by a small
 /// factor or by a failed Miller-Rabin test or proof, and the result is proven
-/// prime by the test that is_prime uses in the same mode for its size, except
-/// that the search in standard mode skips the tests for Mersenne and Proth
-/// numbers. In strict mode every candidate that survives the sieve goes
+/// prime by the test that is_prime uses in the same mode for its size. In
+/// strict mode every candidate that survives the sieve goes
 /// through the steps of strict mode, and the search throws
 /// ProofNotFoundError when no proof decides a candidate, because skipping it
 /// could skip the answer. Throws std::length_error when n or the result would

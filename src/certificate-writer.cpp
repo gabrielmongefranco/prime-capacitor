@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 certificate-writer.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: Writes primality certificates in the text format of version 1: the
          title, the version, the number, one comment line that names the
          library version, the steps, and the end line.
@@ -27,7 +27,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "certificate-writer.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "prime-capacitor/prime-capacitor.h"
@@ -94,6 +96,20 @@ std::string write_certificate(const BigInteger& n, const std::vector<Certificate
     }
     text += "end\n";
     return text;
+}
+
+std::optional<std::string> write_checked_certificate(const BigInteger& n, const std::vector<CertificateStep>& steps,
+                                                     std::string_view source) {
+    std::string text = write_certificate(n, steps);
+    const CertificateCheck check = check_primality_certificate(text, n);
+    if (check.valid) {
+        return text;
+    }
+    if (check.problem == CertificateProblem::too_much_work) {
+        return std::nullopt;
+    }
+    throw InternalError(std::string("The certificate that ") + std::string(source) +
+                        " wrote failed the certificate check: " + certificate_problem_message(check.problem));
 }
 
 } // namespace prime_capacitor::detail

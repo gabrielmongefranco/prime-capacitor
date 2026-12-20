@@ -52,6 +52,11 @@ There are three kinds of step:
   is not the identity and q times that result is the identity, and q is
   larger than (n^(1/4) + 1)^2, then n is prime when q is prime. This is the
   theorem of Goldwasser and Kilian as refined by Atkin and Morain.
+Two parts of the library write certificates: the elliptic-curve proof, which
+writes elliptic curve steps for a number the caller supplies, and
+`construct_prime`, which builds a prime of a requested size and writes a chain
+of Pocklington steps for it. The checker treats both the same way.
+
 - **Pocklington step** (`step pocklington`). It gives a factor q of n - 1
   with (q + 1)^2 > n and a base a with a^(n-1) = 1 modulo n and
   gcd(a^((n-1)/q) - 1, n) = 1. Then every prime factor p of n has q dividing
@@ -313,10 +318,12 @@ never rejects a valid certificate.
 One elliptic curve step whose number has w words costs about w^3 work units:
 m/q and q have about 64w bits together, each bit takes about 1.5 point
 additions, and each addition is dominated by one modular inverse, whose cost
-grows with w^2. A Pocklington step that passes evaluates two modular powers,
-a^(n - 1) and a^((n - 1)/q) modulo n, and one greatest common divisor. Each
-exponent has at most as many bits as n, so the step costs work of the same
-order. A step whose first power is wrong stops there.
+grows with w^2. A Pocklington step that passes evaluates two modular powers
+and one greatest common divisor. The checker computes t = a^((n - 1)/q)
+modulo n first, then t^q modulo n, which equals a^(n - 1) because q divides
+n - 1. The two exponents together have about as many bits as n - 1, so the
+step costs work of the same order as a single modular power with an exponent
+as long as n. A step whose value t^q is not 1 stops there.
 
 The work limit was measured on a 4-core cloud computer with the AVX-512 IFMA
 (integer fused multiply-add) instructions (GCC 13.3, optimized build), with one elliptic curve step whose

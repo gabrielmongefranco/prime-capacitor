@@ -58,6 +58,10 @@ using test_support::TierValue;
 // Every exponent p from 65 to 4,423 for which 2^p - 1 is prime, from the
 // published list of Mersenne prime exponents (OEIS A000043).
 constexpr std::size_t mersenne_prime_exponents[] = {89, 107, 127, 521, 607, 1279, 2203, 2281, 3217, 4253, 4423};
+
+// Mersenne primes large enough that the recurrence uses the Karatsuba square.
+// 9,689 bits is 152 words, above both thresholds for that choice.
+const TierValue<std::vector<std::size_t>> large_mersenne_prime_exponents{{9689}, {9689, 9941, 11213}};
 constexpr std::size_t first_mersenne_exponent = 65;
 
 // Each TierValue below holds the setting for the quick tier, then for the long
@@ -261,6 +265,14 @@ void test_mersenne_numbers() {
     for (const std::size_t exponent : mersenne_prime_exponents) {
         check_is_prime("2^" + std::to_string(exponent) + " - 1", mersenne_number(exponent), true);
     }
+
+    // Above about 6,100 bits the recurrence squares with the Karatsuba
+    // method, so at least one exponent on that side runs in every tier.
+    for (const std::size_t exponent : large_mersenne_prime_exponents.value()) {
+        check_is_prime("2^" + std::to_string(exponent) + " - 1", mersenne_number(exponent), true);
+    }
+    // A composite exponent of the same size keeps the other answer covered.
+    CHECK_AT("2^9690 - 1", !prime_capacitor::is_prime(mersenne_number(9690)));
     // 2^p - 1 for a prime p whose Mersenne number is composite, with no
     // factor below the trial division limit: 2^101 - 1 = 7,432,339,208,719 *
     // 341,117,531,003,194,129.
@@ -576,6 +588,43 @@ void test_proth_numbers_above_the_old_cutoff() {
             CHECK_AT("square of Proth form", !is_prime(square));
         }
     }
+/// The next and previous prime searches answer with the special-form tests, so
+/// a search that lands on a Mersenne or Proth prime proves it with one
+/// exponentiation instead of every base of the bounded-base test. Without that
+/// step these sizes take from minutes to hours.
+void test_searches_use_special_forms() {
+    std::vector<std::pair<std::string, BigInteger>> primes = {
+        {"2^521 - 1", mersenne_number(521)},
+        {"3 * 2^189 + 1", proth_number(3, 189)},
+    };
+    if (test_support::long_tier()) {
+        primes.emplace_back("2^1279 - 1", mersenne_number(1279));
+        primes.emplace_back("2^4423 - 1", mersenne_number(4423));
+        primes.emplace_back("3 * 2^534 + 1", proth_number(3, 534));
+    }
+    for (const std::pair<std::string, BigInteger>& entry : primes) {
+        const std::string& name = entry.first;
+        const BigInteger& prime = entry.second;
+        CHECK_AT(name, is_prime(prime));
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1)).to_decimal(), prime.to_decimal());
+        const std::optional<BigInteger> previous = previous_prime(prime.plus(1));
+        CHECK_AT(name, previous.has_value());
+        if (previous) {
+            CHECK_EQUAL_AT(name, previous->to_decimal(), prime.to_decimal());
+        }
+        // The answer does not depend on the thread count.
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1), Mode::standard, 4).to_decimal(), prime.to_decimal());
+        // Strict mode already used these tests and must still agree.
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1), Mode::strict, 1).to_decimal(), prime.to_decimal());
+    }
+
+    // A number of the same shape that is composite must not stop a search.
+    // 2^67 - 1 is 193707721 * 761838257287, so the next prime lies above it.
+    const BigInteger composite = mersenne_number(67);
+    CHECK_AT("2^67 - 1", !is_prime(composite));
+    const BigInteger above = next_prime(composite.minus(1));
+    CHECK_AT("2^67 - 1", above.compare(composite) > 0);
+    CHECK_AT("2^67 - 1", is_prime(above));
 }
 
 void run_tests() {
@@ -586,6 +635,7 @@ void run_tests() {
     test_fermat_pseudoprimes_of_proth_form();
     test_squares_of_proth_form();
     test_proth_numbers_above_the_old_cutoff();
+    test_searches_use_special_forms();
 #if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
     test_form_detection();
     test_mersenne_modulus();

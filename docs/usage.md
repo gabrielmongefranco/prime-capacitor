@@ -301,7 +301,7 @@ way to prove that a number of more than about 4,096 bits is prime.
 // 2^44497 - 1 has 13,395 digits. Reading it with from_decimal would need a
 // maximum of at least 44,497 bits, but power_of_two needs none.
 BigInteger m44497 = BigInteger::power_of_two(44497).minus(1);
-bool answer = prime_capacitor::is_prime(m44497);  // true, in about 4.7 seconds
+bool answer = prime_capacitor::is_prime(m44497);  // true, in about 2.4 seconds
 ```
 
 - The tests check the form of the number themselves. A number of any other form
@@ -314,9 +314,10 @@ bool answer = prime_capacitor::is_prime(m44497);  // true, in about 4.7 seconds
   whenever the base limit is below 2^32, which holds up to 94,548 bits. Above
   that size the 2^32 cap could end the search without a base, and the number
   then goes to the next test, so the answer is still exact.
-- The next prime and previous prime searches in standard mode and
-  `is_prime_bounded_base` do not use these tests, in C++ and in C. The strict
-  searches use them.
+- The next prime and previous prime searches use these tests in both modes, in
+  C++ and in C, so a search that reaches a Mersenne or Proth number proves it
+  with one exponentiation. `is_prime_bounded_base` still does not use them,
+  because its whole purpose is to run the bounded-base test alone.
 - The special-form tests run on the calling thread, whatever thread count you
   pass.
 
@@ -326,9 +327,9 @@ processor and GCC 13.3, measured on 2026-11-29:
 | Number | Size | Is prime |
 |---|---|---|
 | 2^9941 - 1 | 9,941 bits | 0.05 s |
-| 2^19937 - 1 | 19,937 bits | 0.42 s |
-| 2^44497 - 1 | 44,497 bits | 4.7 s |
-| 2^86243 - 1 | 86,243 bits | 34 s |
+| 2^19937 - 1 | 19,937 bits | 0.30 s |
+| 2^44497 - 1 | 44,497 bits | 2.4 s |
+| 2^86243 - 1 | 86,243 bits | 13 s |
 | 3 * 2^3189 + 1 | 3,191 bits | 5 ms |
 | 2^8192 + 1 (composite) | 8,193 bits | 0.08 s |
 | 2^16384 + 1 (composite) | 16,385 bits | 0.68 s |
@@ -462,6 +463,62 @@ instructions the bounded-base test took 9.6 seconds at 1,024 bits and 216
 seconds at 2,048 bits, while APR-CL and ECPP took the same time as above. The
 rows for 3,072 and 4,096 bits were timed once each, on 2^3072 - 47 and
 2^4096 - 2549; the 4,096-bit proof used at most 31 MB of memory.
+
+### Building a prime instead of proving one
+
+Proving a prime that somebody else chose is expensive. Choosing a prime
+together with the evidence that proves it is cheap, because you can pick a
+number whose proof is easy. `construct_prime` does that: it builds a prime of
+exactly the size you ask for and hands back a certificate that
+`check_primality_certificate` accepts.
+
+```cpp
+using prime_capacitor::ConstructedPrime;
+
+// A prime of exactly 2,048 bits, with the proof that it is prime.
+ConstructedPrime made = prime_capacitor::construct_prime(2048, 20261219);
+
+bool proven = prime_capacitor::check_primality_certificate(made.certificate, made.prime).valid;
+```
+
+The construction grows a chain of primes. It starts from a prime below 2^64
+and, at each step, searches for an even h so that n = h * q + 1 has the next
+size and Pocklington's theorem proves n from the prime q it already has. Every
+step roughly doubles the size, so a 16,384-bit prime needs nine steps, and the
+certificate is one line of three numbers per step.
+
+| Size | Build | Certificate | Check |
+|---|---|---|---|
+| 256 bits | 0.4 ms | 477 B | under 1 ms |
+| 512 bits | 2.1 ms | 814 B | under 1 ms |
+| 1,024 bits | 83 ms | 1,461 B | 1 ms |
+| 2,048 bits | 160 ms | 2,722 B | 3 ms |
+| 4,096 bits | 0.86 s | 5,219 B | 22 ms |
+| 8,192 bits | 116 s | 10,182 B | 180 ms |
+
+An elliptic-curve certificate for a 2,048-bit prime is about 134,000 bytes and
+takes seconds to check, so a constructed prime is the cheaper choice whenever
+you are free to pick the number.
+
+Most of the build time is the modular powers that test each candidate, and the
+count of candidates grows with the size, so the cost climbs steeply above
+4,096 bits. The search runs on the calling thread.
+
+**A constructed prime is a public value.** It depends only on the size and the
+seed, so anyone who knows the seed can build the same prime. Never use one as
+a secret key, as a factor of an RSA modulus, or as anything else that must
+stay secret. The library does not read the operating system's generator for
+cryptographic use and makes no claim of secrecy. A program that needs a secret
+prime must use a library written for key generation.
+
+In C the same work is one call, which writes the prime into your buffer and
+passes the certificate to a visitor:
+
+```c
+char digits[PC_DECIMAL_BUFFER_SIZE];
+pc_status status = pc_construct_prime_decimal(2048, 20261219, save_certificate, &store,
+                                              digits, sizeof digits);
+```
 
 ### Prime counts and the n-th prime
 
