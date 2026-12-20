@@ -543,7 +543,7 @@ void test_proth_numbers_above_the_old_cutoff() {
     std::size_t primes_found = 0;
     for (std::size_t m = 22; m <= largest_m.value(); ++m) {
         for (int trial = 0; trial < 12; ++trial) {
-            const std::size_t k_bits = m + 1 + random.next_below(m);
+            const std::size_t k_bits = m + 1 + static_cast<std::size_t>(random.next_below(m));
             BigInteger k = BigInteger::power_of_two(k_bits - 1).plus(1);
             for (std::size_t bit = 0; bit + 1 < k_bits; bit += 32) {
                 if ((random.next() & 1u) != 0) {
