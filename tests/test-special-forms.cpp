@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-special-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-19
+Last Modified: 2026-12-21
 Summary: Tests the exact tests for Mersenne numbers and Proth numbers against
          the published lists of primes of those forms, an independent
          Lucas-Lehmer test written with slow reference arithmetic, and the
@@ -484,6 +484,86 @@ ReferenceWords padded_words(const BigInteger& value, std::size_t count) {
 /// The arithmetic modulo M = 2^p - 1 that the Lucas-Lehmer test uses, at the
 /// values where it wraps around: a product equal to M, and 0 - 2 and 1 - 2.
 /// p = 128 fills its top word, so the reduction takes its other path.
+/// The Proth power runs with two kinds of Montgomery arithmetic: the
+/// schoolbook one, which squares in place, and the large-modulus one, which
+/// reduces a whole product and returns a new value. Only the size decides
+/// which runs, and the crossover is far above what a test can afford, so this
+/// compares them directly on small Proth numbers, where both are quick. They
+/// must agree on every number, prime or composite.
+void test_proth_power_arithmetics_agree() {
+    using prime_capacitor::detail::power_is_minus_one;
+
+    const test_support::TierValue<std::size_t> largest_m{120, 300};
+    test_support::RandomGenerator random(0x2C0FFEE17u);
+    std::size_t agreed = 0;
+    std::size_t minus_one_seen = 0;
+    std::size_t other_seen = 0;
+
+    for (std::size_t m = 2; m <= largest_m.value(); m += 3) {
+        for (std::uint32_t k = 1; k < 40; k += 2) {
+            const BigInteger n = proth_number(k, m);
+            if (n.bit_length() <= 64) {
+                continue;
+            }
+            const std::vector<std::uint64_t>& words = n.words();
+            std::vector<std::uint64_t> n_minus_one = words;
+            n_minus_one[0] -= 1;
+            const std::size_t k_bits = n.bit_length() - m;
+            if (k_bits > m) {
+                continue;
+            }
+            // Any odd base will do here; the two arithmetics must give the
+            // same value whatever it is.
+            const std::uint32_t base = static_cast<std::uint32_t>(3 + 2 * (random.next() % 20));
+            const bool schoolbook =
+                power_is_minus_one(words.data(), words.size(), n_minus_one, m, k_bits, base, false);
+            const bool large = power_is_minus_one(words.data(), words.size(), n_minus_one, m, k_bits, base, true);
+            CHECK_EQUAL_AT("k=" + std::to_string(k) + ", m=" + std::to_string(m), schoolbook, large);
+            ++agreed;
+            if (schoolbook) {
+                ++minus_one_seen;
+            } else {
+                ++other_seen;
+            }
+        }
+    }
+    // The widened rule accepts a k of up to 2m bits, which the loop above
+    // never reaches because its k is small. Those numbers run the same power,
+    // so the two arithmetics must agree there as well.
+    std::size_t wide_agreed = 0;
+    for (std::size_t m = 22; m <= largest_m.value(); m += 7) {
+        for (int trial = 0; trial < 4; ++trial) {
+            const std::size_t k_bits = m + 1 + static_cast<std::size_t>(random.next_below(m));
+            BigInteger k = BigInteger::power_of_two(k_bits - 1).plus(1);
+            for (std::size_t bit = 0; bit + 1 < k_bits; bit += 32) {
+                if ((random.next() & 1u) != 0) {
+                    k = k.plus(BigInteger::power_of_two(bit).times(2));
+                }
+            }
+            const BigInteger n = k.times(BigInteger::power_of_two(m)).plus(1);
+            if (n.bit_length() < 65 || n.bit_length() - m > 2 * m) {
+                continue;
+            }
+            const std::vector<std::uint64_t>& words = n.words();
+            std::vector<std::uint64_t> n_minus_one = words;
+            n_minus_one[0] -= 1;
+            const std::uint32_t base = static_cast<std::uint32_t>(3 + 2 * (random.next() % 20));
+            const std::string label = "wide k, m=" + std::to_string(m);
+            CHECK_EQUAL_AT(label,
+                           power_is_minus_one(words.data(), words.size(), n_minus_one, m, n.bit_length() - m, base,
+                                              false),
+                           power_is_minus_one(words.data(), words.size(), n_minus_one, m, n.bit_length() - m, base,
+                                              true));
+            ++wide_agreed;
+        }
+    }
+
+    CHECK(agreed > 200);
+    CHECK(wide_agreed > 20);
+    CHECK(minus_one_seen > 0);
+    CHECK(other_seen > 0);
+}
+
 void test_mersenne_modulus() {
     for (const std::size_t exponent : {89u, 127u, 128u}) {
         const std::string name = "modulo 2^" + std::to_string(exponent) + " - 1";
@@ -640,6 +720,7 @@ void run_tests() {
     test_searches_use_special_forms();
 #if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
     test_form_detection();
+    test_proth_power_arithmetics_agree();
     test_mersenne_modulus();
 #endif
 }

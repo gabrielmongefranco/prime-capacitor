@@ -243,7 +243,11 @@ detecting the form can only send a number to the bounded-base test.
   means that a divides n. With such an a, one exponentiation decides: if
   a^((n - 1) / 2) is -1 modulo n and k < 2^m, n is prime by Proth's theorem, and any other
   value proves n composite by Euler's criterion. The search stops at the base
-  limit of the bounded-base test and then leaves the number to that test.
+  limit of the bounded-base test and then leaves the number to that test. That
+  one exponentiation uses the schoolbook Montgomery arithmetic, which squares
+  in place, up to 320 words, and the large-modulus arithmetic above it, where
+  reducing a whole product at once wins even though it allocates each
+  result.
 
 The searches for the next and previous prime use these tests in both modes.
 Almost no candidate of a search has a special form, so the two cheap checks
