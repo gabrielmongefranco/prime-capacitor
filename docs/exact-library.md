@@ -112,7 +112,7 @@ The sharper bound cuts the number of bases by a little less than half.
 | Prime table | Below the table limit | The sieve of Eratosthenes, which has an elementary proof, and tests of this implementation |
 | Fixed-base test | Below 2^64 | A complete list of base-2 pseudoprimes below 2^64, computed by Jan Feitsma and arranged by William Galway |
 | Bounded-base test | Any size | The theorem of Lamzouri, Li, and Soundararajan for n of at least 3,000, Bach's theorem below that, and the 2026 proof of GRH. The GRH proof is checked in Lean. An outside project reports a Lean proof of Bach's theorem, which this project has not yet reviewed. This project has not checked whether a Lean proof of the sharper theorem exists. |
-| Lucas-Lehmer test and Proth's theorem | Mersenne numbers and Proth numbers of 2^64 and above | Proven theorems that need no unproven hypothesis |
+| Lucas-Lehmer test, Proth's theorem and the pair check | Mersenne numbers of 2^64 and above, and k * 2^m + 1 with k odd and k < 2^(2m) | Proven theorems that need no unproven hypothesis. Proth's theorem covers k < 2^m. Above it the same power shows every prime factor is 1 modulo 2^m, and the pair check of Brillhart, Lehmer and Selfridge (1975) rules out the one factorization that leaves |
 | APR-CL and ECPP | Large numbers, in strict mode and for certificates | Proven theorems that need no unproven hypothesis |
 | Search limit of 1,550 | Below 2^64 | An exhaustive search for prime gaps below 2^64 |
 
@@ -131,7 +131,8 @@ class itself holds up to 2,097,152 bits, which the arithmetic and factoring tool
   dependencies and lets the continuous integration workflow build and test it on every platform.
 - Numbers below 2^64 that arrive as large numbers use the 64-bit code.
 - "Is prime" runs trial division, then the exact tests for Mersenne numbers (the Lucas-Lehmer
-  test) and Proth numbers (Proth's theorem), and then the bounded-base test, or APR-CL from 768
+  test) and numbers k * 2^m + 1 with k < 2^(2m) (Proth's theorem and the pair check), and then
+  the bounded-base test, or APR-CL from 768
   to 4,096 bits in standard mode, where it is faster. Almost every composite number fails at the
   first base, so composites are rejected quickly. In strict mode the library proves large numbers
   with APR-CL and ECPP instead of the bounded-base test, as the

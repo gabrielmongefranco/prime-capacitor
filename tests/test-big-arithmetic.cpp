@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-big-arithmetic.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-02
+Last Modified: 2026-12-19
 Summary: Tests of the arithmetic on natural numbers held as vectors of
          words: addition, subtraction, shifts, the schoolbook and Karatsuba
          products and squares, division, greatest common divisors, inverses,
@@ -415,6 +415,28 @@ void check_one_square(const Words& a, const std::string& label) {
     }
     CHECK_WORDS(label, detail::square(a), expected);
     CHECK_WORDS(label, detail::multiply(a, a), expected); // The same vector twice takes the path of square.
+
+    // square_into writes into buffers the caller owns, which is how the
+    // Lucas-Lehmer recurrence squares the same size every round. It must
+    // agree with the schoolbook square at every threshold and on both
+    // multiplication loops.
+    if (!a.empty()) {
+        const std::size_t count = a.size();
+        for (const std::size_t threshold : {std::size_t{2}, detail::karatsuba_square_threshold_words,
+                                            detail::repeated_square_karatsuba_threshold_rows,
+                                            detail::repeated_square_karatsuba_threshold_portable}) {
+            for (const bool rows : {false, detail::row_kernel_available()}) {
+                Words product(2 * count, 0);
+                Words scratch(detail::square_scratch_words(count, threshold), 0);
+                detail::square_into(a.data(), count, product.data(), scratch.data(), threshold, rows);
+                while (!product.empty() && product.back() == 0) {
+                    product.pop_back();
+                }
+                CHECK_WORDS(label + ", square_into threshold " + std::to_string(threshold) + (rows ? ", rows" : ""),
+                            product, expected);
+            }
+        }
+    }
 }
 
 void check_products() {

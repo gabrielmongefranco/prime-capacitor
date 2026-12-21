@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-special-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-20
+Last Modified: 2026-12-21
 Summary: Tests the exact tests for Mersenne numbers and Proth numbers against
          the published lists of primes of those forms, an independent
          Lucas-Lehmer test written with slow reference arithmetic, and the
@@ -58,6 +58,10 @@ using test_support::TierValue;
 // Every exponent p from 65 to 4,423 for which 2^p - 1 is prime, from the
 // published list of Mersenne prime exponents (OEIS A000043).
 constexpr std::size_t mersenne_prime_exponents[] = {89, 107, 127, 521, 607, 1279, 2203, 2281, 3217, 4253, 4423};
+
+// Mersenne primes large enough that the recurrence uses the Karatsuba square.
+// 9,689 bits is 152 words, above both thresholds for that choice.
+const TierValue<std::vector<std::size_t>> large_mersenne_prime_exponents{{9689}, {9689, 9941, 11213}};
 constexpr std::size_t first_mersenne_exponent = 65;
 
 // Each TierValue below holds the setting for the quick tier, then for the long
@@ -261,6 +265,14 @@ void test_mersenne_numbers() {
     for (const std::size_t exponent : mersenne_prime_exponents) {
         check_is_prime("2^" + std::to_string(exponent) + " - 1", mersenne_number(exponent), true);
     }
+
+    // Above about 6,100 bits the recurrence squares with the Karatsuba
+    // method, so at least one exponent on that side runs in every tier.
+    for (const std::size_t exponent : large_mersenne_prime_exponents.value()) {
+        check_is_prime("2^" + std::to_string(exponent) + " - 1", mersenne_number(exponent), true);
+    }
+    // A composite exponent of the same size keeps the other answer covered.
+    CHECK_AT("2^9690 - 1", !prime_capacitor::is_prime(mersenne_number(9690)));
     // 2^p - 1 for a prime p whose Mersenne number is composite, with no
     // factor below the trial division limit: 2^101 - 1 = 7,432,339,208,719 *
     // 341,117,531,003,194,129.
@@ -515,7 +527,39 @@ void test_proth_power_arithmetics_agree() {
             }
         }
     }
+    // The widened rule accepts a k of up to 2m bits, which the loop above
+    // never reaches because its k is small. Those numbers run the same power,
+    // so the two arithmetics must agree there as well.
+    std::size_t wide_agreed = 0;
+    for (std::size_t m = 22; m <= largest_m.value(); m += 7) {
+        for (int trial = 0; trial < 4; ++trial) {
+            const std::size_t k_bits = m + 1 + static_cast<std::size_t>(random.next_below(m));
+            BigInteger k = BigInteger::power_of_two(k_bits - 1).plus(1);
+            for (std::size_t bit = 0; bit + 1 < k_bits; bit += 32) {
+                if ((random.next() & 1u) != 0) {
+                    k = k.plus(BigInteger::power_of_two(bit).times(2));
+                }
+            }
+            const BigInteger n = k.times(BigInteger::power_of_two(m)).plus(1);
+            if (n.bit_length() < 65 || n.bit_length() - m > 2 * m) {
+                continue;
+            }
+            const std::vector<std::uint64_t>& words = n.words();
+            std::vector<std::uint64_t> n_minus_one = words;
+            n_minus_one[0] -= 1;
+            const std::uint32_t base = static_cast<std::uint32_t>(3 + 2 * (random.next() % 20));
+            const std::string label = "wide k, m=" + std::to_string(m);
+            CHECK_EQUAL_AT(label,
+                           power_is_minus_one(words.data(), words.size(), n_minus_one, m, n.bit_length() - m, base,
+                                              false),
+                           power_is_minus_one(words.data(), words.size(), n_minus_one, m, n.bit_length() - m, base,
+                                              true));
+            ++wide_agreed;
+        }
+    }
+
     CHECK(agreed > 200);
+    CHECK(wide_agreed > 20);
     CHECK(minus_one_seen > 0);
     CHECK(other_seen > 0);
 }
@@ -562,6 +606,109 @@ void test_mersenne_modulus() {
 
 #endif // PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
 
+/// The Proth proof reaches numbers whose k has up to 2m bits, where one power
+/// shows that every prime factor is 1 modulo 2^m and a check on the pair
+/// (k mod 2^m, k div 2^m) settles what is left. These composites pass that
+/// power for the base the library picks, so only the pair check rejects them.
+/// Each is (1 + u * 2^m)(1 + 2u * 2^m) for two primes.
+void test_proth_numbers_above_the_old_cutoff() {
+    static const char* const fooling_composites[] = {
+        "2377351727150467645441",
+        "4416352744454743634686771201",
+        "6955911573863795864245370881",
+        "27285244164548005429468200961",
+        "232969328675659942364493863976961",
+        "4211640528236711555264393143910401",
+        "18341129134028649402304818598379521",
+    };
+    for (const char* const text : fooling_composites) {
+        const BigInteger n = BigInteger::from_decimal(text);
+        CHECK_AT(text, !is_prime(n));
+        CHECK_AT(text, !is_prime(n, Mode::strict));
+    }
+
+    // Numbers of the widened form must get the same answer as the bounded-base
+    // test, which uses none of this reasoning.
+    const test_support::TierValue<std::size_t> largest_m{40, 64};
+    test_support::RandomGenerator random(0x9B07CA51u);
+    std::size_t agreed = 0;
+    std::size_t primes_found = 0;
+    for (std::size_t m = 22; m <= largest_m.value(); ++m) {
+        for (int trial = 0; trial < 12; ++trial) {
+            const std::size_t k_bits = m + 1 + static_cast<std::size_t>(random.next_below(m));
+            BigInteger k = BigInteger::power_of_two(k_bits - 1).plus(1);
+            for (std::size_t bit = 0; bit + 1 < k_bits; bit += 32) {
+                if ((random.next() & 1u) != 0) {
+                    k = k.plus(BigInteger::power_of_two(bit).times(2));
+                }
+            }
+            const BigInteger n = k.times(BigInteger::power_of_two(m)).plus(1);
+            if (n.bit_length() < 65) {
+                continue;
+            }
+            const std::string label = "k*2^" + std::to_string(m) + "+1 of " + std::to_string(n.bit_length()) + " bits";
+            const bool exact = is_prime_bounded_base(n);
+            CHECK_EQUAL_AT(label, is_prime(n), exact);
+            CHECK_EQUAL_AT(label, is_prime(n, Mode::strict), exact);
+            ++agreed;
+            if (exact) {
+                ++primes_found;
+            }
+        }
+    }
+    CHECK(agreed > 100);
+    CHECK(primes_found > 0);
+
+    // A perfect square of the widened form is composite, and the test must say
+    // so without looking for a base.
+    for (const std::size_t m : {24u, 32u}) {
+        const BigInteger root = BigInteger::power_of_two(m).plus(1);
+        const BigInteger square = root.times(root);
+        if (square.minus(1).bit_length() != 0) {
+            CHECK_AT("square of Proth form", !is_prime(square));
+        }
+    }
+}
+
+/// The next and previous prime searches answer with the special-form tests, so
+/// a search that lands on a Mersenne or Proth prime proves it with one
+/// exponentiation instead of every base of the bounded-base test. Without that
+/// step these sizes take from minutes to hours.
+void test_searches_use_special_forms() {
+    std::vector<std::pair<std::string, BigInteger>> primes = {
+        {"2^521 - 1", mersenne_number(521)},
+        {"3 * 2^189 + 1", proth_number(3, 189)},
+    };
+    if (test_support::long_tier()) {
+        primes.emplace_back("2^1279 - 1", mersenne_number(1279));
+        primes.emplace_back("2^4423 - 1", mersenne_number(4423));
+        primes.emplace_back("3 * 2^534 + 1", proth_number(3, 534));
+    }
+    for (const std::pair<std::string, BigInteger>& entry : primes) {
+        const std::string& name = entry.first;
+        const BigInteger& prime = entry.second;
+        CHECK_AT(name, is_prime(prime));
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1)).to_decimal(), prime.to_decimal());
+        const std::optional<BigInteger> previous = previous_prime(prime.plus(1));
+        CHECK_AT(name, previous.has_value());
+        if (previous) {
+            CHECK_EQUAL_AT(name, previous->to_decimal(), prime.to_decimal());
+        }
+        // The answer does not depend on the thread count.
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1), Mode::standard, 4).to_decimal(), prime.to_decimal());
+        // Strict mode already used these tests and must still agree.
+        CHECK_EQUAL_AT(name, next_prime(prime.minus(1), Mode::strict, 1).to_decimal(), prime.to_decimal());
+    }
+
+    // A number of the same shape that is composite must not stop a search.
+    // 2^67 - 1 is 193707721 * 761838257287, so the next prime lies above it.
+    const BigInteger composite = mersenne_number(67);
+    CHECK_AT("2^67 - 1", !is_prime(composite));
+    const BigInteger above = next_prime(composite.minus(1));
+    CHECK_AT("2^67 - 1", above.compare(composite) > 0);
+    CHECK_AT("2^67 - 1", is_prime(above));
+}
+
 void run_tests() {
     test_mersenne_numbers();
     test_proth_numbers_with_k_3();
@@ -569,6 +716,8 @@ void run_tests() {
     test_fermat_numbers();
     test_fermat_pseudoprimes_of_proth_form();
     test_squares_of_proth_form();
+    test_proth_numbers_above_the_old_cutoff();
+    test_searches_use_special_forms();
 #if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
     test_form_detection();
     test_proth_power_arithmetics_agree();

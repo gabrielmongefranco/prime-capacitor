@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-primality-certificate.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-07
+Last Modified: 2026-12-19
 Summary: Tests of the certificate checker: its limits; the name and the
          message of every problem; the committed certificates in
          data/certificates, which it must accept, including the prover's
@@ -1337,6 +1337,102 @@ void check_changed_copies(const std::string& example) {
               << " accepted.\n";
 }
 
+// ### Agreement With The Stated Pocklington Condition ###
+
+/// True when condition P7 of the certificate format holds for the step
+/// (n, q, a): a^(n-1) = 1 modulo n, and gcd(a^((n-1)/q) - 1, n) = 1. Both
+/// powers are raised from a itself, the way the format page states the
+/// condition, so this does not repeat the route the checker takes to them.
+bool stated_pocklington_condition_holds(const BigInteger& n, const BigInteger& q, const BigInteger& a) {
+    const BigInteger n_minus_1 = n.minus(1);
+    if (power_modulo(a, n_minus_1, n) != BigInteger(1)) {
+        return false;
+    }
+    const BigInteger partial = power_modulo(a, n_minus_1.divided_by(q), n);
+    // partial - 1 modulo n. A partial of 0 stands for n - 1.
+    const BigInteger difference = partial.bit_length() == 0 ? n_minus_1 : partial.minus(1);
+    return gcd(difference, n) == BigInteger(1);
+}
+
+/// A certificate whose one large step proves n from the 64-bit prime q. The
+/// base a sits on line 7.
+std::string pocklington_step_certificate(const BigInteger& n, const BigInteger& q, const BigInteger& a) {
+    return certificate_of(n.to_decimal(), {"step pocklington", "n " + n.to_decimal(), "q " + q.to_decimal(),
+                                           "a " + a.to_decimal(), "step small", "n " + q.to_decimal()});
+}
+
+/// Compares the checker's verdict with condition P7 as the format page states
+/// it, over steps n = h * q + 1 that pass every cheap check. Each round tries
+/// a prime n with an ordinary base, the same prime with a base whose partial
+/// power is 1, and a composite n, so both verdicts and both ways of failing
+/// are covered.
+void check_pocklington_condition_agreement() {
+    // Line 7 of a certificate from pocklington_step_certificate holds a.
+    constexpr std::uint64_t a_line = 7;
+    constexpr std::uint64_t smallest_h = std::uint64_t{1} << 32;
+    const test_support::TierValue<std::uint64_t> rounds{40, 400};
+    test_support::RandomGenerator random(0x50C4B1497u);
+    std::uint64_t proved = 0;
+    std::uint64_t refused = 0;
+    for (std::uint64_t index = 0; index < rounds.value(); ++index) {
+        // q is an odd prime of 33 bits, so (q + 1)^2 stays above every n
+        // below, and h is even and under q, which keeps n odd and in range.
+        std::uint64_t q_value = random.next_with_bits(33) | 1u;
+        while (!test_support::is_prime_by_reference_test(q_value)) {
+            q_value += 2;
+        }
+        if (q_value <= smallest_h + 2) {
+            continue;
+        }
+        const BigInteger q(q_value);
+        const std::uint64_t start = smallest_h + (random.next_below(q_value - smallest_h) & ~std::uint64_t{1});
+
+        // A prime n and a composite n built on the same q.
+        BigInteger prime_n;
+        BigInteger composite_n;
+        for (std::uint64_t h = start; h < q_value; h += 2) {
+            const BigInteger candidate = q.times(h).plus(1);
+            if (is_prime(candidate)) {
+                if (prime_n.bit_length() == 0) {
+                    prime_n = candidate;
+                }
+            } else if (composite_n.bit_length() == 0) {
+                composite_n = candidate;
+            }
+            if (prime_n.bit_length() != 0 && composite_n.bit_length() != 0) {
+                break;
+            }
+        }
+        const std::string label = "pocklington agreement " + std::to_string(index);
+        const BigInteger ordinary_base(2 + random.next_below(1000));
+
+        for (const BigInteger& n : {prime_n, composite_n}) {
+            if (n.bit_length() == 0) {
+                continue;
+            }
+            // An ordinary base, then a base that is a q-th power, whose
+            // partial power is 1 and whose greatest common divisor is n.
+            const BigInteger trapped_base = power_modulo(ordinary_base, q, n);
+            for (const BigInteger& a : {ordinary_base, trapped_base}) {
+                if (a.compare(BigInteger(2)) < 0 || a.compare(n.minus(2)) > 0) {
+                    continue;
+                }
+                const std::string text = pocklington_step_certificate(n, q, a);
+                if (stated_pocklington_condition_holds(n, q, a)) {
+                    expect_valid(label, text, n.to_decimal());
+                    ++proved;
+                } else {
+                    expect_problem(label, text, CertificateProblem::pocklington_failed, a_line);
+                    ++refused;
+                }
+            }
+        }
+    }
+    CHECK_AT("agreement saw a proof", proved > 0);
+    CHECK_AT("agreement saw a refusal", refused > 0);
+    std::cout << "Pocklington agreement: " << proved << " proved, " << refused << " refused.\n";
+}
+
 // ### Work Measurement ###
 
 /// A random number of exactly bits bits whose two top bits are set, so at
@@ -1479,6 +1575,7 @@ void run_tests() {
     check_small_steps();
     check_c_interface(example);
     check_tampering();
+    check_pocklington_condition_agreement();
 
     // Every problem has at least one case above.
     for (int value = 1; value < PC_CERTIFICATE_PROBLEM_COUNT; ++value) {

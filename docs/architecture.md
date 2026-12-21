@@ -35,6 +35,7 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Polynomial arithmetic | `src/polynomial-arithmetic.cpp`, `src/polynomial-arithmetic.hpp` | Polynomials whose coefficients are numbers modulo n: products by a number-theoretic transform, product trees, reciprocals, remainders, and evaluation at many points, for the second stage of factor finding |
 | Large-number tests and searches | `src/big-primality.cpp`, `src/big-primality.hpp`, `src/big-arithmetic.hpp` | The bounded-base test, the choice of test for each mode, and the two searches for numbers of 2^64 and above, the arithmetic on arrays of words, and the checks of the processor features |
 | Primality proofs | `include/prime-capacitor/primality-proof.hpp`, `src/primality-proof.cpp` | The public APR-CL and ECPP functions. The ECPP function writes a certificate and returns prime only after the checker accepts it. |
+| Constructed primes | `src/prime-construction.cpp` | Builds a prime of a requested size together with its certificate, by growing a chain in which each prime proves the next through Pocklington's theorem. It returns only after the library's checker accepts the certificate. |
 | APR-CL | `src/apr-cl.cpp`, `src/apr-cl-parameters.cpp`, `src/cyclotomic-ring.cpp`, `src/jacobi-sums.cpp` and their headers | The Jacobi sum test of Cohen and Lenstra: the choice of t and s, the Jacobi sums, the arithmetic in the rings of roots of unity, condition L_p, and the final trial division |
 | ECPP | `src/ecpp.cpp`, `src/weierstrass-curve.cpp`, `src/quadratic-forms.cpp`, `src/polynomial-roots.cpp`, `src/class-polynomials.cpp`, `src/modular-context.hpp`, `src/certificate-writer.cpp` and their headers | Elliptic curve primality proving by the method of Atkin and Morain, its table of class polynomials, and the writer of certificates |
 | Certificate checker | `src/certificate-check.cpp` | Reads a certificate of version 1 as untrusted input and checks every step using the library's arithmetic. |
@@ -229,15 +230,18 @@ detecting the form can only send a number to the bounded-base test.
 - **Mersenne numbers.** Every bit of n = 2^p - 1 is set. If p is composite, so
   is n. Otherwise the Lucas-Lehmer test starts with s = 4 and repeats
   s = s^2 - 2 modulo n, p - 2 times. n is prime exactly when the result is 0.
-  Each square is a plain product of p-bit numbers. Because 2^p is 1 modulo n,
-  the bits of the product at p and above are shifted down and added to the low
-  bits, so the reduction needs no division.
-- **Proth numbers.** n - 1 = k * 2^m with k odd and k < 2^m. A perfect square is
+  Each square is a product of p-bit numbers: the schoolbook square for small
+  exponents, and the Karatsuba square from about 6,100 bits up, where it
+  becomes faster. The recurrence squares the same size every round, so its
+  working memory is allocated once. Because 2^p is 1 modulo n, the bits of the
+  product at p and above are shifted down and added to the low bits, so the
+  reduction needs no division.
+- **Proth numbers.** n - 1 = k * 2^m with k odd and k < 2^(2m). A perfect square is
   composite and is rejected first, using an exact integer square root. The test
   then searches the primes a = 3, 5, 7, ... for one with Jacobi symbol
   (a / n) = -1, computed from n mod a by the reciprocity law. A symbol of 0
   means that a divides n. With such an a, one exponentiation decides: if
-  a^((n - 1) / 2) is -1 modulo n, n is prime by Proth's theorem, and any other
+  a^((n - 1) / 2) is -1 modulo n and k < 2^m, n is prime by Proth's theorem, and any other
   value proves n composite by Euler's criterion. The search stops at the base
   limit of the bounded-base test and then leaves the number to that test. That
   one exponentiation uses the schoolbook Montgomery arithmetic, which squares
@@ -245,10 +249,22 @@ detecting the form can only send a number to the bounded-base test.
   reducing a whole product at once wins even though it allocates each
   result.
 
-The searches for the next and previous prime in standard mode do not use
-these tests, because almost none of their candidates has a special form. In
-strict mode every candidate goes through the same steps as "is prime", so a
-candidate of a special form uses its test there.
+The searches for the next and previous prime use these tests in both modes.
+Almost no candidate of a search has a special form, so the two cheap checks
+cost nothing measurable; the gain comes when a search does reach such a
+number, because proving it then costs one exponentiation instead of every
+base of the bounded-base test. In strict mode every candidate goes through
+the same steps as "is prime", so a candidate of a special form uses its test
+there as well.
+
+The squarings that follow the shared power would otherwise run one base at a
+time, which costs a number with many twos in n - 1 far more than the shared
+loop does. All but the last eight move into the shared exponent, where one
+iteration serves every base of a group at once. A value of 1 at that point
+does not say which earlier element was a square root of 1, so that base alone
+is raised again over the odd part; for a prime that happens for about one base
+in 256. On a 512-bit prime whose n - 1 has 128 twos the test fell from 183 to
+86 milliseconds, and with one two it is unchanged.
 
 #### Searches for large primes
 
