@@ -236,12 +236,12 @@ detecting the form can only send a number to the bounded-base test.
   working memory is allocated once. Because 2^p is 1 modulo n, the bits of the
   product at p and above are shifted down and added to the low bits, so the
   reduction needs no division.
-- **Proth numbers.** n - 1 = k * 2^m with k odd and k < 2^m. A perfect square is
+- **Proth numbers.** n - 1 = k * 2^m with k odd and k < 2^(2m). A perfect square is
   composite and is rejected first, using an exact integer square root. The test
   then searches the primes a = 3, 5, 7, ... for one with Jacobi symbol
   (a / n) = -1, computed from n mod a by the reciprocity law. A symbol of 0
   means that a divides n. With such an a, one exponentiation decides: if
-  a^((n - 1) / 2) is -1 modulo n, n is prime by Proth's theorem, and any other
+  a^((n - 1) / 2) is -1 modulo n and k < 2^m, n is prime by Proth's theorem, and any other
   value proves n composite by Euler's criterion. The search stops at the base
   limit of the bounded-base test and then leaves the number to that test.
 

@@ -526,6 +526,70 @@ void test_mersenne_modulus() {
 
 #endif // PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
 
+/// The Proth proof reaches numbers whose k has up to 2m bits, where one power
+/// shows that every prime factor is 1 modulo 2^m and a check on the pair
+/// (k mod 2^m, k div 2^m) settles what is left. These composites pass that
+/// power for the base the library picks, so only the pair check rejects them.
+/// Each is (1 + u * 2^m)(1 + 2u * 2^m) for two primes.
+void test_proth_numbers_above_the_old_cutoff() {
+    static const char* const fooling_composites[] = {
+        "2377351727150467645441",
+        "4416352744454743634686771201",
+        "6955911573863795864245370881",
+        "27285244164548005429468200961",
+        "232969328675659942364493863976961",
+        "4211640528236711555264393143910401",
+        "18341129134028649402304818598379521",
+    };
+    for (const char* const text : fooling_composites) {
+        const BigInteger n = BigInteger::from_decimal(text);
+        CHECK_AT(text, !is_prime(n));
+        CHECK_AT(text, !is_prime(n, Mode::strict));
+    }
+
+    // Numbers of the widened form must get the same answer as the bounded-base
+    // test, which uses none of this reasoning.
+    const test_support::TierValue<std::size_t> largest_m{40, 64};
+    test_support::RandomGenerator random(0x9B07CA51u);
+    std::size_t agreed = 0;
+    std::size_t primes_found = 0;
+    for (std::size_t m = 22; m <= largest_m.value(); ++m) {
+        for (int trial = 0; trial < 12; ++trial) {
+            const std::size_t k_bits = m + 1 + static_cast<std::size_t>(random.next_below(m));
+            BigInteger k = BigInteger::power_of_two(k_bits - 1).plus(1);
+            for (std::size_t bit = 0; bit + 1 < k_bits; bit += 32) {
+                if ((random.next() & 1u) != 0) {
+                    k = k.plus(BigInteger::power_of_two(bit).times(2));
+                }
+            }
+            const BigInteger n = k.times(BigInteger::power_of_two(m)).plus(1);
+            if (n.bit_length() < 65) {
+                continue;
+            }
+            const std::string label = "k*2^" + std::to_string(m) + "+1 of " + std::to_string(n.bit_length()) + " bits";
+            const bool exact = is_prime_bounded_base(n);
+            CHECK_EQUAL_AT(label, is_prime(n), exact);
+            CHECK_EQUAL_AT(label, is_prime(n, Mode::strict), exact);
+            ++agreed;
+            if (exact) {
+                ++primes_found;
+            }
+        }
+    }
+    CHECK(agreed > 100);
+    CHECK(primes_found > 0);
+
+    // A perfect square of the widened form is composite, and the test must say
+    // so without looking for a base.
+    for (const std::size_t m : {24u, 32u}) {
+        const BigInteger root = BigInteger::power_of_two(m).plus(1);
+        const BigInteger square = root.times(root);
+        if (square.minus(1).bit_length() != 0) {
+            CHECK_AT("square of Proth form", !is_prime(square));
+        }
+    }
+}
+
 /// The next and previous prime searches answer with the special-form tests, so
 /// a search that lands on a Mersenne or Proth prime proves it with one
 /// exponentiation instead of every base of the bounded-base test. Without that
@@ -572,6 +636,7 @@ void run_tests() {
     test_fermat_numbers();
     test_fermat_pseudoprimes_of_proth_form();
     test_squares_of_proth_form();
+    test_proth_numbers_above_the_old_cutoff();
     test_searches_use_special_forms();
 #if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
     test_form_detection();

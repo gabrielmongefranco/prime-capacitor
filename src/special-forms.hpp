@@ -81,8 +81,11 @@ private:
 /// core.
 std::optional<bool> decide_mersenne_number(const Word* words, std::size_t count);
 
-/// Decides a Proth number n = k * 2^m + 1 of at least 2^64, with k odd and
-/// k < 2^m, given as count words with a nonzero top word. Returns no value
+/// Decides a number n = k * 2^m + 1 of at least 2^64, with k odd and
+/// k < 2^(2m), given as count words with a nonzero top word. A k below 2^m
+/// makes n a Proth number, which Proth's theorem settles outright; between
+/// 2^m and 2^(2m) the same power leaves exactly one factorization to rule
+/// out, and a check on k mod 2^m and k div 2^m does that. Returns no value
 /// when n is below 2^64 or not of that form, and also in the rare case that
 /// no base a with Jacobi symbol (a/n) = -1 is found below the search limit;
 /// the caller then uses another test.

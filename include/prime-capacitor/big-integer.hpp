@@ -297,7 +297,9 @@ PRIME_CAPACITOR_API BigInteger power_modulo(const BigInteger& base, const BigInt
 ///
 /// - Mersenne numbers 2^p - 1 use the Lucas-Lehmer test.
 /// - Proth numbers k * 2^m + 1, with k odd and k < 2^m, use Proth's theorem.
-///   The Fermat numbers 2^(2^j) + 1 are Proth numbers.
+///   The Fermat numbers 2^(2^j) + 1 are Proth numbers. The same single power
+///   also decides numbers of that shape with k up to 2^(2m), where it leaves
+///   one possible factorization and a check on k settles it.
 ///
 /// Each costs about as much as one Miller-Rabin test or less. On one core,
 /// 2^9941 - 1 takes about 0.05 seconds, 2^44497 - 1 about 2.4 seconds, and
