@@ -26,7 +26,9 @@ The guides below cover the library, the project plan, and the repository documen
 - [Research index](research-notes/README.md): every research idea the project has
   studied, with its decision, the evidence behind it, and the issue that tracks it.
   The two studies of prime finding and proving, the questions they put to each
-  other, and the separate factoring study all hang off this page.
+  other, the separate factoring study, the open questions on each side, the
+  questions already settled, and the measurements kept from the project's own
+  history are all linked from this page.
 - [Prebuilt packages and supported targets](packaging.md): which systems have a
   ready-made package, what is inside one, how each is built and checked, which
   systems are not covered, and what an ARM microcontroller would need.
