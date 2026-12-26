@@ -2,7 +2,7 @@
 # tests/CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-19
+# Last Modified: 2026-12-26
 # Summary: Builds the test programs and registers each one with CTest, with
 #          the quick tier of checks by default and the long tier when
 #          PRIME_CAPACITOR_LONG_TESTS is ON.
@@ -159,6 +159,7 @@ prime_capacitor_add_test(test-big-arithmetic test-big-arithmetic.cpp HAS_LONG_TI
 prime_capacitor_add_test(test-large-numbers test-large-numbers.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-big-factor test-big-factor.cpp HAS_LONG_TIER)
 prime_capacitor_add_test(test-big-number-theory test-big-number-theory.cpp HAS_LONG_TIER)
+prime_capacitor_add_test(test-certified-order test-certified-order.cpp USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-factor-finding test-factor-finding.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-polynomial-arithmetic test-polynomial-arithmetic.cpp HAS_LONG_TIER USES_INTERNAL_CODE)
 prime_capacitor_add_test(test-big-modular test-big-modular.cpp HAS_LONG_TIER USES_INTERNAL_CODE)

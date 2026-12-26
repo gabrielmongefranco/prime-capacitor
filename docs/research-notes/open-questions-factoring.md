@@ -392,36 +392,83 @@ Evidence: derived only.
 #### Issue #95: carrying a certified order through a split
 
 [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is the
-foundation of this group. The
+foundation of this group, and it is the one idea in it that is built. What follows is
+the mathematics, then what the library does with it and what that cost. The
 [orders and power forms](factor-orders-and-power-forms.md) page proves the
 certificate for one cofactor `C`: if `b^d` is 1 modulo `C`, and `gcd(b^(d/l) - 1, C)`
 is 1 for each prime `l` dividing `d`, then `b` has order exactly `d` at every prime
 dividing `C`, so `d` divides `p - 1` for each such prime.
 
-Inheritance is the actual proposal, and that step is nowhere in the pages. Every
+Inheritance is the actual proposal, and the derivation pages stop short of it. Every
 divisor of the same `C`, including each piece produced by a later split, still has all
 its prime factors congruent to 1 modulo `F`, the least common multiple of the certified
 orders for `C`, and products of such primes are themselves 1 modulo `F`. That
 carried-forward constraint is what can narrow a later search or prove a small enough
 residual prime.
 
-An implementation has to store which cofactor the certificate was proved against, the
-base, the order, and the proven prime divisors of the order. Multiplicities have to be
-preserved, and imported facts have to be reverified before use rather than trusted
-because they were recorded earlier.
-
 A second worked certificate uses base 8. For `C = 4033`, `b = 8` and `d = 12`,
 `8^12` is 1 modulo 4033, and `gcd(8^6 - 1, 4033)` and `gcd(8^4 - 1, 4033)` are both
 1 for the two prime divisors 2 and 3 of 12. Both factors, 37 and 109, are 1 modulo
 12. The pages give the same number through residues rather than as a per-prime check.
-The test plan is to check inherited constraints against a full modular recheck and
-against ordinary factorization on small fixtures, and to confirm that a certified
-split is itself certified at both small factors.
 
-A search of the source found no order, residue-class or certificate metadata anywhere
-in the factoring path. The only order-based reasoning is the small-divisor search plan
-in `src/power-forms.cpp`, which is per call and keeps nothing. This is new state to
-introduce, and nothing has been prototyped, measured or timed. Evidence: derived only.
+This idea is in the library on branch `feature/certified-common-orders`. `FactorOptions`
+takes up to eight claims, each a base, an order and the distinct prime divisors of that
+order, in a new `CertifiedOrder` struct. `src/certified-order.cpp` holds the two checks,
+and the worker in `src/big-number-theory.cpp` runs them on every part between the
+perfect-power reduction and the two size limits.
+
+The design departs from the plan above on one point, and the departure is deliberate.
+The plan said to store which cofactor the claim was proved against. The library stores
+nothing of the kind: it re-proves each claim against the part it holds, every time, with
+arithmetic on that part alone. Re-proving is strictly stronger than remembering. It is
+immune to a wrong carry through a split, to a wrong merge when two parts turn out to
+share a factor, and to a caller who simply supplies a false claim. What is copied to the
+parts of a split is a list of positions, which says which checks to run again, and never a
+result the answer rests on. Part exponents are preserved, as the plan asked: both
+parts of a certified split take the parent's exponent, exactly as an elliptic-curve
+split does. The multiplicities inside the order's own factorization are not stored
+either; completeness is proved by dividing the order by the listed primes until nothing
+is left, which carries the same information with less stored state to get wrong.
+
+The one input the worker cannot derive from the part is whether the list of prime
+divisors is complete, and it is not believed. Every listed number is proven prime with
+the library's exact `is_prime`, and the list is proven complete by that division. An
+incomplete list is refused with `std::invalid_argument` before any factoring starts. A
+shared factor equal to the whole part is never read as a certified order, which is the case
+this page warns about with 91.
+
+The measurements below were taken on one core of the shared cloud computer with an
+Intel Xeon processor, built with GCC 13.3 in a Release build. Each figure is the
+median of three runs of processor time.
+
+| Call | Without a claim | With the claim |
+|---|---|---|
+| `factor(2^1001 - 1)` with `search_digits = 0` | 0.0036 s, 8 parts, one composite of 929 bits | 0.0054 s, 12 parts; the 929-bit part becomes 27, 35, 60, 100 and 709 bits |
+| `factor(2^1001 - 1)` with the default options | 9.55 s, 13 parts | 3.98 s, the same 13 parts |
+| A prime of 161 bits with `maximum_proof_bits = 0` | 0.0019 s, status unknown | 0.0020 s, proven prime |
+| A prime of 9,700 bits, above the screening limit | 0.017 s, status unknown | 0.237 s, proven prime |
+
+The claim for 2^1001 - 1 is base 2, order 1,001, prime divisors 7, 11 and 13. The split
+it finds includes a factor of 100 bits, about 31 decimal digits, which is well past the
+20 digits the default search is set up for. This is a capability gain, not only a speed
+gain. The default-options row was expected to show no difference and did not: the
+claim finds in a few modular powers what the elliptic curve search then does not have to
+look for, and the answer is identical either way.
+
+The 161-bit fixture is `p = q^2 + q + 1` with `q` prime of 81 bits, so `p` is at least
+`q^2` and below `(q + 1)^2`: the tightest size at which the square bound can fire, and a
+bound of `F^2` rather than `(F + 1)^2` would miss it. A full `is_prime` proof of the same
+number takes 0.0029 s, so at this size the rule saves nothing worth having. The 9,700-bit
+fixture is where the rule is worth having: `p = 1746 * (2^9689 - 1) + 1`, which the library
+otherwise returns as unknown because it is above `maximum_tested_cofactor_bits`, and
+which the claim proves prime in a quarter of a second. That 0.237 s includes proving the
+listed prime divisor `2^9689 - 1` prime, which the Lucas-Lehmer test does in 0.045 s.
+
+The empty-list path costs nothing, as it must. Factoring 2^67 - 1, 2^128 + 1 and
+2^256 - 1 with no claim took 0.0044, 0.3310 and 0.3583 s, and with one claim that has
+nothing to do with those numbers took 0.0044, 0.3314 and 0.3567 s.
+
+Evidence: measured, and in the library.
 
 #### Issue #96: a longer stride in Fermat's factor search
 
@@ -908,13 +955,13 @@ have.
 | [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Speculative | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), for the screen that returns a residue |
 | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Sharing setup across elliptic curves | Derived only | None; pairs with [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) |
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Derived only | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |
-| [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured | A certified factor progression from [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) to [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) |
+| [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured | A certified factor progression. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library now and supplies the order; [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) is still open |
 | [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Building a trace with a chosen discriminant | Prototyped | None for the construction; useful with [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) |
 | [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | Prototyped | None |
-| [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | Derived only | None; new per-cofactor metadata in the worker |
-| [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | Derived only | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), plus a Fermat stage in the general worker |
-| [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | Derived only | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) |
-| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Speculative | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), a lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline |
+| [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | In the library, measured | None; the worker now carries the claims and re-proves each one per part |
+| [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | Derived only | A Fermat stage in the general worker. The certified order it needs is in the library through [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) |
+| [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | Derived only | None left: [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library, and the square bound it added is the lower half of this rule |
+| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Speculative | A lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Doubling the trial stride for Fermat numbers | Derived only | None |
 | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Splitting a cyclotomic family without expanding it | Prototyped | None; shares the structured-number recognizer |
 | [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Keeping a power formula alongside the residual | Derived only | An outside research sieve, and a place to hold the formula |
@@ -935,13 +982,14 @@ almost all of them is a measurement rather than an implementation. Three of them
 [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86),
 [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) and
 [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94), need nothing
-from the other issues and are small enough to try on their own. If you want to work on
-the certified-order group, start with
-[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), because
+from the other issues and are small enough to try on their own. The certified-order
+group no longer waits on anything:
+[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the
+library, so the claims that
 [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96),
 [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) and
-[#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) all wait on the
-metadata it would introduce. Open the issue you pick, read the report section this page
+[#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) need are already
+validated and carried through every split. Open the issue you pick, read the report section this page
 links to, and record the numbers in `factor-evidence/` so the next person can trace
 them.
 

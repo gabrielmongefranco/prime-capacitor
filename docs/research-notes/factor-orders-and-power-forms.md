@@ -207,6 +207,19 @@ filtering, the size of each final matrix, and nontrivial factors checked by divi
 Small coefficients and shared work suggest a saving. Only measured results could
 establish one for this family. [CADO-NFS implementation](https://cado-nfs.gitlabpages.inria.fr/)
 
+### What the library now does
+
+The two rules of the first and third sections are in the library. `FactorOptions` takes
+a list of certified orders, and the factoring worker re-proves each one against every
+part it holds before drawing anything from it: a shared factor strictly between 1 and
+the part splits the part, and a part below $(F+1)^2$ is proven prime. The claims are copied
+to the parts of every split to say which checks to run there, never as recorded results. The
+step of $F^2$ in Fermat's search and the decision below the cube bound, the second and
+fourth sections here, are not built. See
+[Open research questions on factoring](open-questions-factoring.md) for what each of
+those still needs, and the
+[factoring guide](../factoring-and-proofs.md) for how a caller uses what exists.
+
 ### Conclusion
 
 A certified order can prove a cofactor prime, identify both factors, or restrict a larger

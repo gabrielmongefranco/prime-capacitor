@@ -3,12 +3,13 @@ This file is part of Prime Capacitor
 number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-26
 Summary: C++17 interface for factoring 64-bit and large integers, for
          removing the small prime factors of large integers, for finding one
          factor with the p - 1, p + 1, and elliptic curve methods, for
-         Miller's method, and for exact helpers modulo a prime: square and
-         k-th roots, primitive roots, sums of squares, primes in a
+         certified orders that say where every prime factor of a part lies,
+         for Miller's method, and for exact helpers modulo a prime: square
+         and k-th roots, primitive roots, sums of squares, primes in a
          progression, and proven prime count bounds.
 Notes: See README file for documentation and full license information.
 
@@ -122,6 +123,10 @@ inline constexpr std::uint64_t maximum_factor_bound = std::uint64_t{1} << 24;
 /// 16,384 bits, and 6 seconds at 32,768 bits, against a few milliseconds to
 /// find the primes up to 2^16 at those sizes. A larger cofactor is returned
 /// untested, as CofactorKind::unknown.
+///
+/// The limit applies to this test alone. In factor, a part above it can
+/// still be proven prime by a certified order, which costs a few modular
+/// powers whatever the size; see FactorOptions::certified_orders.
 inline constexpr std::size_t maximum_tested_cofactor_bits = 8192;
 
 /// What is known about the cofactor of a BoundedFactorization: the part of n
@@ -260,6 +265,11 @@ enum class PartStatus {
     /// than FactorOptions::maximum_proof_bits bits, so it was not proven
     /// prime. Some composite numbers pass both tests. Pass the part to
     /// is_prime for an exact answer. An unknown part is not searched.
+    ///
+    /// A certified order can settle a part that either limit would otherwise
+    /// leave unknown, because it proves a part prime from a few modular
+    /// powers rather than from a full test; see
+    /// FactorOptions::certified_orders.
     unknown = PC_PART_UNKNOWN
 };
 
@@ -274,6 +284,61 @@ struct FactorPart {
 /// The largest search size that FactorOptions::search_digits accepts: 65
 /// digits, the largest row of the curve table that the search follows.
 inline constexpr unsigned maximum_search_digits = PC_MAXIMUM_SEARCH_DIGITS;
+
+/// The largest number of certified orders that FactorOptions accepts: 8.
+/// Every claim that is still alive costs one modular power for each prime
+/// divisor of its order on every part the search visits, so the list is kept
+/// short on purpose.
+inline constexpr std::size_t maximum_certified_orders = 8;
+
+/// A claim that the base has the order order at every prime factor of the
+/// number being factored, together with the distinct prime divisors of
+/// order. The name says "order", not "certificate", because a certificate in
+/// this library is a primality certificate; see primality-proof.hpp.
+///
+/// The claim is a hint, never a fact the answer rests on. factor re-proves it
+/// against each part it holds, with arithmetic on that part alone, before it
+/// draws any conclusion. A claim that is wrong for the number costs a few
+/// modular powers and changes no answer. The claim does not say which number
+/// it was proved against, and factor never asks.
+///
+/// Where such a claim comes from: a number given by a formula often tells you
+/// the order before you know any factor. Every prime factor of the cyclotomic
+/// value Phi_d(b) that does not divide d has order exactly d for the base b,
+/// so a cofactor of b^d - 1 with the smaller cyclotomic values divided out
+/// takes the claim {b, d, the prime divisors of d}. The library does not
+/// discover such a claim by itself; the caller supplies it.
+///
+/// What factor does with a claim that passes on a part:
+///
+/// - Every prime factor p of that part is 1 modulo order, so p is at least
+///   order + 1. When the part is below (F + 1)^2, where F is the least common
+///   multiple of the orders that passed on it, the part has no room for two
+///   such primes and is proven prime.
+/// - A check that finds a factor strictly between 1 and the part splits
+///   the part. The split is verified by division before it is used, and it
+///   can find factors far larger than the search reaches.
+///
+/// The research note docs/research-notes/factor-orders-and-power-forms.md
+/// derives both rules. For example, 4,033 is Phi_12(8), so the claim
+/// {base 8, order 12, order_primes {2, 3}} passes for it, and 91 with the
+/// claim {base 2, order 12, order_primes {2, 3}} splits off 7 instead of
+/// passing, because 2 has order 3 at 7.
+struct CertifiedOrder {
+    /// The base b. At least 2, and at most maximum_big_integer_bits bits.
+    BigInteger base;
+
+    /// The claimed order of the base at every prime factor. At least 2, and
+    /// at most maximum_big_integer_bits bits.
+    BigInteger order;
+
+    /// The distinct prime divisors of order, in ascending order, with no
+    /// repeats. factor proves each one prime with is_prime, and proves the
+    /// list complete by dividing order by its entries until nothing is left.
+    /// An incomplete list is refused rather than believed, because it is the
+    /// one input that could otherwise make a wrong answer.
+    std::vector<BigInteger> order_primes;
+};
 
 /// How much work factor does on a BigInteger. The defaults take about 2
 /// seconds for a 512-bit number with no factor that the search finds; see
@@ -305,6 +370,14 @@ struct FactorOptions {
     /// and at most maximum_thread_count. The search runs on the calling
     /// thread.
     unsigned thread_count = 1;
+
+    /// Claims about the order of a base at every prime factor of n, each
+    /// re-proved against every part before it is used. At most
+    /// maximum_certified_orders of them. The default is an empty list, which
+    /// costs nothing and leaves every other step exactly as it was. See
+    /// CertifiedOrder for what a claim is and what a claim that passes
+    /// allows. This option has no counterpart in the C interface.
+    std::vector<CertifiedOrder> certified_orders;
 };
 
 /// Factor a large number. Returns parts in ascending order of value, each
@@ -318,14 +391,24 @@ struct FactorOptions {
 /// 1. An n below 2^64 is factored completely with the 64-bit factor.
 /// 2. The primes up to options.trial_division_bound are found exactly, as by
 ///    factor_with_bound.
-/// 3. Each part left over is written as a perfect power when it is one,
-///    then tested. A part below 2^64 is factored completely. A part of at most
-///    maximum_tested_cofactor_bits bits gets the strong probable-prime test to
-///    base 2; one that passes and is at most options.maximum_proof_bits is
-///    proven prime or composite with is_prime. A larger one that passes also
-///    gets the test to base 3, which every composite Mersenne number 2^p - 1
-///    fails although it passes the test to base 2.
-/// 4. A part proven composite is searched for a factor with Pollard's p - 1
+/// 3. Each part left over below 2^64 is factored completely. Each larger one
+///    is written as a perfect power when it is one.
+/// 4. Every claim in options.certified_orders is re-proved against the part,
+///    from scratch. A check that finds a factor strictly between 1 and the
+///    part splits it, and the new parts go back to step 3. When the part is
+///    below (F + 1)^2, where F is the least common multiple of the orders
+///    that passed on it, the part is proven prime: every prime factor is 1
+///    modulo F, so two of them would not fit. That proof uses no test from
+///    step 5, so it settles parts above maximum_tested_cofactor_bits and
+///    above options.maximum_proof_bits as well. With the default empty list
+///    this step does nothing at all.
+/// 5. The part is tested. A part of at most maximum_tested_cofactor_bits bits
+///    gets the strong probable-prime test to base 2; one that passes and is
+///    at most options.maximum_proof_bits is proven prime or composite with
+///    is_prime. A larger one that passes also gets the test to base 3, which
+///    every composite Mersenne number 2^p - 1 fails although it passes the
+///    test to base 2.
+/// 6. A part proven composite is searched for a factor with Pollard's p - 1
 ///    method, Williams' p + 1 method, and the elliptic curve method (ECM),
 ///    with the bounds and curve counts that the GMP-ECM program advises for
 ///    factors of options.search_digits digits. Each factor found splits its
@@ -353,11 +436,13 @@ struct FactorOptions {
 /// measured was about 228 MiB, on a part of 512 bits. Searches with 20
 /// digits, and with 25 digits on parts above 320 bits, need only a few MiB.
 ///
-/// Throws std::invalid_argument when n is 0 or an option is outside its
-/// range, std::bad_alloc when memory runs out, and InternalError only if the
-/// library detects a defect in itself, including when the parts do not
-/// multiply back to n. Safe to use from several threads at once. It does not
-/// run in constant time, so do not use it on values that must stay secret.
+/// Throws std::invalid_argument when n is 0, when an option is outside its
+/// range, or when a certified order is malformed, which includes a list of
+/// prime divisors that is incomplete or holds a number that is not prime;
+/// std::bad_alloc when memory runs out; and InternalError only if the library
+/// detects a defect in itself, including when the parts do not multiply back
+/// to n. Safe to use from several threads at once. It does not run in
+/// constant time, so do not use it on values that must stay secret.
 PRIME_CAPACITOR_API std::vector<FactorPart> factor(const BigInteger& n, const FactorOptions& options);
 PRIME_CAPACITOR_API std::vector<FactorPart> factor(const BigInteger& n);
 

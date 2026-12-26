@@ -3,12 +3,12 @@ This file is part of Prime Capacitor
 big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-26
 Summary: Public number theory for large integers: the factoring driver that
-         combines trial division, the base-2 test, proofs, and the p - 1,
-         p + 1, and elliptic curve searches; the public forms of those
-         searches; Miller's method; and square roots and two squares modulo
-         a large prime.
+         combines trial division, caller-supplied certified orders, the
+         base-2 test, proofs, and the p - 1, p + 1, and elliptic curve
+         searches; the public forms of those searches; Miller's method; and
+         square roots and two squares modulo a large prime.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -29,6 +29,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -39,6 +40,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "big-modular.hpp"
 #include "big-number-arithmetic.hpp"
 #include "big-primality.hpp"
+#include "certified-order.hpp"
 #include "factor-finding.hpp"
 #include "prime-table.hpp"
 
@@ -63,16 +65,35 @@ const BigInteger one{1};
 
 /// One part while factor works on it. A settled part has its final status.
 /// power_checked is true once the part is known not to be a perfect power.
+///
+/// order_claims holds the positions, in options.certified_orders, of the
+/// claims still worth checking against this part, in ascending order with no
+/// repeats. It records which checks to run, never their results: every claim
+/// is proved again from scratch against the part's own value before anything
+/// is concluded from it, so a list that is too long only wastes a little time
+/// and a list that is too short only misses an opportunity. Neither can
+/// change an answer.
 struct WorkingPart {
     BigInteger value;
     unsigned exponent;
     PartStatus status;
     bool settled;
     bool power_checked;
+    std::vector<std::size_t> order_claims;
 };
 
-WorkingPart new_part(BigInteger value, unsigned exponent) {
-    return WorkingPart{std::move(value), exponent, PartStatus::unknown, false, false};
+WorkingPart new_part(BigInteger value, unsigned exponent, std::vector<std::size_t> order_claims = {}) {
+    return WorkingPart{std::move(value), exponent, PartStatus::unknown, false, false, std::move(order_claims)};
+}
+
+/// The claims of both parents, in ascending order with no repeats, for a
+/// part that divides both of them.
+std::vector<std::size_t> merged_claims(const std::vector<std::size_t>& first,
+                                       const std::vector<std::size_t>& second) {
+    std::vector<std::size_t> merged;
+    merged.reserve(first.size() + second.size());
+    std::set_union(first.begin(), first.end(), second.begin(), second.end(), std::back_inserter(merged));
+    return merged;
 }
 
 void check_options(const FactorOptions& options) {
@@ -90,6 +111,15 @@ void check_options(const FactorOptions& options) {
     if (options.thread_count > maximum_thread_count) {
         throw std::invalid_argument("The thread count is above 64, the largest the library accepts. Use a count "
                                     "from 0 to 64, where 0 means one thread for each processor.");
+    }
+    if (options.certified_orders.size() > maximum_certified_orders) {
+        throw std::invalid_argument("More than 8 certified orders were given, which is the most the library "
+                                    "accepts. Pass a list of 0 to 8 certified orders.");
+    }
+    // A malformed claim is reported here, at the call, rather than ignored
+    // while the search runs.
+    for (const CertifiedOrder& claim : options.certified_orders) {
+        detail::validate_certified_order(claim);
     }
 }
 
@@ -165,6 +195,7 @@ void make_coprime(std::vector<WorkingPart>& parts) {
                         a.settled = true;
                     }
                     a.power_checked = a.power_checked || b.power_checked;
+                    a.order_claims = merged_claims(a.order_claims, b.order_claims);
                     parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(second));
                     changed = true;
                     break;
@@ -173,15 +204,19 @@ void make_coprime(std::vector<WorkingPart>& parts) {
                 if (common == one) {
                     continue;
                 }
+                // The shared factor divides both parts, so both parents'
+                // checks are worth running on it. Each remainder divides one
+                // parent only and keeps that parent's list.
                 std::vector<WorkingPart> replacements;
-                replacements.push_back(new_part(common, a.exponent + b.exponent));
+                replacements.push_back(
+                    new_part(common, a.exponent + b.exponent, merged_claims(a.order_claims, b.order_claims)));
                 const BigInteger rest_of_a = a.value / common;
                 const BigInteger rest_of_b = b.value / common;
                 if (rest_of_a != one) {
-                    replacements.push_back(new_part(rest_of_a, a.exponent));
+                    replacements.push_back(new_part(rest_of_a, a.exponent, a.order_claims));
                 }
                 if (rest_of_b != one) {
-                    replacements.push_back(new_part(rest_of_b, b.exponent));
+                    replacements.push_back(new_part(rest_of_b, b.exponent, b.order_claims));
                 }
                 parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(second));
                 parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(first));
@@ -276,6 +311,55 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
     }
     part.power_checked = true;
 
+    // ### Certified Orders ###
+    //
+    // Every claim the caller supplied for this part is proved again here,
+    // against this value, with arithmetic on this value alone. Nothing that
+    // came from the parent is trusted. A claim that is false for the
+    // value costs a few modular powers and is then set aside.
+    //
+    // This runs before the size gates below on purpose. A claim settles a
+    // part from a handful of modular powers, so it works at sizes where the
+    // probable-prime test and the proof are too slow to attempt.
+    if (!part.order_claims.empty()) {
+        // The least common multiple of the orders that were proved on this
+        // value. Every prime factor of the value is 1 modulo each of them,
+        // so every prime factor is 1 modulo this.
+        BigInteger common_order = one;
+        std::vector<std::size_t> still_worth_checking;
+        still_worth_checking.reserve(part.order_claims.size());
+        for (const std::size_t index : part.order_claims) {
+            const CertifiedOrder& claim = options.certified_orders[index];
+            const detail::OrderCheckResult checked = detail::check_certified_order(part.value, claim);
+            if (checked.outcome == detail::OrderOutcome::split) {
+                // The proposed factor is confirmed by division before it is
+                // used, so the two parts always multiply back to this one.
+                const BigInteger::DivisionResult divided = part.value.divide(checked.split_factor);
+                if (checked.split_factor <= one || !divided.remainder.is_zero() || divided.quotient <= one) {
+                    throw InternalError("A certified order proposed a factor that does not divide the part. "
+                                        "Please report this with the input.");
+                }
+                return {new_part(checked.split_factor, part.exponent, part.order_claims),
+                        new_part(divided.quotient, part.exponent, part.order_claims)};
+            }
+            if (checked.outcome == detail::OrderOutcome::certified) {
+                common_order = common_order / gcd(common_order, claim.order) * claim.order;
+            }
+            if (!checked.claim_is_dead) {
+                still_worth_checking.push_back(index);
+            }
+        }
+        part.order_claims = std::move(still_worth_checking);
+        // Every prime factor is at least common_order + 1, so two of them
+        // would make the value at least the square of that. Below the
+        // square there is room for one prime factor only.
+        if (common_order > one && part.value < (common_order + one) * (common_order + one)) {
+            part.status = PartStatus::prime;
+            part.settled = true;
+            return {std::move(part)};
+        }
+    }
+
     if (bits > maximum_tested_cofactor_bits) {
         part.status = PartStatus::unknown;
         part.settled = true;
@@ -306,7 +390,8 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
     }
     BigInteger factor_found = BigInteger::from_words(*found);
     BigInteger rest = part.value / factor_found;
-    return {new_part(std::move(factor_found), part.exponent), new_part(std::move(rest), part.exponent)};
+    return {new_part(std::move(factor_found), part.exponent, part.order_claims),
+            new_part(std::move(rest), part.exponent, part.order_claims)};
 }
 
 [[noreturn]] void report_product_mismatch() {
@@ -354,7 +439,14 @@ std::vector<FactorPart> factor(const BigInteger& n, const FactorOptions& options
     // bound, so they never share a factor with the small primes above.
     std::vector<WorkingPart> parts;
     if (bounded.cofactor != one) {
-        parts.push_back(new_part(bounded.cofactor, 1));
+        // The starting part carries every claim. Each one is proved against
+        // the cofactor itself before it is used, and again against every
+        // part that comes out of a split.
+        std::vector<std::size_t> all_claims(options.certified_orders.size());
+        for (std::size_t index = 0; index < all_claims.size(); ++index) {
+            all_claims[index] = index;
+        }
+        parts.push_back(new_part(bounded.cofactor, 1, std::move(all_claims)));
     }
     for (;;) {
         const auto unsettled =

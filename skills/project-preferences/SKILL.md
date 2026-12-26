@@ -121,6 +121,10 @@ messages, help, and documentation. For example, "participant", not "subject" or
   ascending order. "Factor" is the operation that finds it.
 - **rho method:** Pollard's rho method in Brent's form, which `factor` uses to
   split a number with no small prime factor. Not "Pollard-Brent" in prose.
+- **certified order:** a caller's claim, passed to `factor`, that a base has a
+  given order at every prime factor of the number, together with the prime
+  divisors of that order. Never "certificate", which in this project means a
+  primality certificate. The claim is re-proved against each part before use.
 - **helpers modulo a prime:** the exact functions that work modulo a prime p, such
   as `sqrt_mod_prime` and `primitive_root`.
 - **proven bounds:** a lower and an upper value that the true answer is proven to

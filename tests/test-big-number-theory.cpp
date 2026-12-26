@@ -3,12 +3,13 @@ This file is part of Prime Capacitor
 test-big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-26
 Summary: Tests of the public number theory for large integers: the factoring
-         driver with its options and part statuses, the p - 1, p + 1, and
-         elliptic curve searches, Miller's method, and square roots and two
-         squares modulo a large prime. Inputs are built from known primes,
-         and every answer is checked by multiplying it back together.
+         driver with its options, its part statuses, and the certified
+         orders a caller can supply, the p - 1, p + 1, and elliptic curve
+         searches, Miller's method, and square roots and two squares modulo
+         a large prime. Inputs are built from known primes, and every answer
+         is checked by multiplying it back together.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -42,12 +43,56 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 namespace {
 
 using prime_capacitor::BigInteger;
+using prime_capacitor::CertifiedOrder;
 using prime_capacitor::FactorOptions;
 using prime_capacitor::FactorPart;
 using prime_capacitor::PartStatus;
 using test_support::RandomGenerator;
 
 const BigInteger one{1};
+
+/// A certified order, which claims that base has the order order at every
+/// prime factor of the number being factored.
+CertifiedOrder order_claim(BigInteger base, BigInteger order, std::vector<BigInteger> order_primes) {
+    CertifiedOrder claim;
+    claim.base = std::move(base);
+    claim.order = std::move(order);
+    claim.order_primes = std::move(order_primes);
+    return claim;
+}
+
+/// True when the claim can still find a factor of value, which must not
+/// happen for any part factor has finished with: if it could, a claim was
+/// dropped somewhere instead of being asked again. Written with the public
+/// functions only, so it shares no code with the library's own checks.
+bool claim_can_still_split(const BigInteger& value, const CertifiedOrder& claim) {
+    // The greatest common divisor of base^exponent - 1 and value, with the
+    // subtraction done modulo value so it never goes negative.
+    const auto shared_factor = [&value](const BigInteger& base, const BigInteger& exponent) {
+        const BigInteger residue = prime_capacitor::power_modulo(base, exponent, value);
+        return prime_capacitor::gcd((residue + (value - one)) % value, value);
+    };
+    const BigInteger whole = shared_factor(claim.base, claim.order);
+    if (whole != value) {
+        return whole > one;
+    }
+    for (const BigInteger& prime : claim.order_primes) {
+        const BigInteger partial = shared_factor(claim.base, claim.order / prime);
+        if (partial > one && partial < value) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The same, from 64-bit values, for readable fixtures.
+CertifiedOrder small_claim(std::uint64_t base, std::uint64_t order, const std::vector<std::uint64_t>& primes) {
+    std::vector<BigInteger> order_primes;
+    for (const std::uint64_t prime : primes) {
+        order_primes.push_back(BigInteger(prime));
+    }
+    return order_claim(BigInteger(base), BigInteger(order), std::move(order_primes));
+}
 
 /// The name of the exception that operation throws, or "no exception". The
 /// message of an invalid_argument or a length_error must end with a full stop.
@@ -165,6 +210,35 @@ void check_arguments() {
     largest.search_digits = prime_capacitor::maximum_search_digits;
     largest.maximum_proof_bits = prime_capacitor::maximum_big_integer_bits;
     CHECK_EQUAL(answer_text(prime_capacitor::factor(BigInteger(360), largest)), std::string("2^3 3^2 5^1"));
+
+    // Certified orders are checked at the call, before any factoring, so a
+    // malformed claim is reported even for an input that needs no work.
+    const std::vector<CertifiedOrder> bad_claims = {
+        small_claim(0, 12, {2, 3}),   // A base below 2 proves nothing.
+        small_claim(1, 12, {2, 3}),   //
+        small_claim(2, 0, {2}),       // An order below 2 says nothing about the factors.
+        small_claim(2, 1, {2}),       //
+        small_claim(2, 12, {}),       // No prime divisors listed.
+        small_claim(2, 18, {9}),      // 9 is listed as a prime and is not one.
+        small_claim(2, 9, {9}),       // The same, where the list looks complete.
+        small_claim(2, 8, {8}),       //
+        small_claim(2, 12, {13}),     // 13 does not divide 12.
+        small_claim(2, 12, {3, 2}),   // Out of ascending order.
+        small_claim(2, 12, {2, 2, 3}), // A repeat.
+        small_claim(2, 12, {2})};     // Incomplete: 3 also divides 12.
+    for (const CertifiedOrder& claim : bad_claims) {
+        FactorOptions options;
+        options.certified_orders = {claim};
+        CHECK_EQUAL_AT(claim.order.to_decimal(),
+                       exception_thrown_by([&options] { prime_capacitor::factor(BigInteger(10), options); }),
+                       invalid);
+    }
+    FactorOptions too_many;
+    too_many.certified_orders.assign(prime_capacitor::maximum_certified_orders + 1, small_claim(2, 12, {2, 3}));
+    CHECK_EQUAL(exception_thrown_by([&too_many] { prime_capacitor::factor(BigInteger(10), too_many); }), invalid);
+    FactorOptions the_most;
+    the_most.certified_orders.assign(prime_capacitor::maximum_certified_orders, small_claim(2, 12, {2, 3}));
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(BigInteger(360), the_most)), std::string("2^3 3^2 5^1"));
 
     const BigInteger m67 = mersenne(67);
     CHECK_EQUAL(exception_thrown_by([&m67] { prime_capacitor::find_factor_p_minus_1(m67 * 2, 100, 1000); }),
@@ -362,6 +436,183 @@ void check_lambda_multiple() {
                 std::string("2^100"));
 }
 
+/// Certified orders, end to end through factor. Every fixture is built in
+/// the test, and every answer is checked by multiplying it back together.
+///
+/// The claim for 2^1001 - 1 is that 2 has order 1,001 at every prime factor,
+/// which holds for the part of 2^1001 - 1 left after the smaller numbers
+/// 2^d - 1, for d dividing 1,001, are divided out. 1,001 is 7 * 11 * 13.
+void check_certified_orders() {
+    const BigInteger m1001 = mersenne(1001);
+    const CertifiedOrder thousand_and_one =
+        order_claim(BigInteger(2), BigInteger(1001), {BigInteger(7), BigInteger(11), BigInteger(13)});
+
+    // With the search off, the claim splits a part that nothing else in the
+    // library can reach: the remainder is 929 bits, far beyond the size the
+    // elliptic curve search is set up for.
+    FactorOptions no_search;
+    no_search.search_digits = 0;
+    FactorOptions no_search_claimed = no_search;
+    no_search_claimed.certified_orders = {thousand_and_one};
+    const std::vector<FactorPart> unsplit = prime_capacitor::factor(m1001, no_search);
+    const std::vector<FactorPart> split = prime_capacitor::factor(m1001, no_search_claimed);
+    CHECK(is_valid_answer(m1001, unsplit));
+    CHECK(is_valid_answer(m1001, split));
+    CHECK(split.size() > unsplit.size());
+    CHECK(!split.empty() && !unsplit.empty() && split.back().value < unsplit.back().value);
+    // The claim must be used up on every part that comes back. A part the
+    // claim can still split means the claim was dropped on the way down
+    // instead of being asked again.
+    for (const FactorPart& part : split) {
+        CHECK_AT(part.value.bit_length(), !claim_can_still_split(part.value, thousand_and_one));
+    }
+    CHECK(claim_can_still_split(unsplit.back().value, thousand_and_one));
+
+    // The same input squared. The perfect-power step reduces it to the root
+    // with exponent 2, and every part of a certified split must keep that
+    // exponent.
+    const std::vector<FactorPart> squared = prime_capacitor::factor(m1001 * m1001, no_search_claimed);
+    CHECK(is_valid_answer(m1001 * m1001, squared));
+    CHECK_EQUAL(squared.size(), split.size());
+    for (std::size_t index = 0; index < squared.size(); ++index) {
+        CHECK_EQUAL_AT(index, squared[index].exponent, 2u);
+        if (index < split.size()) {
+            CHECK_EQUAL_AT(index, squared[index].value, split[index].value);
+        }
+    }
+
+    // A claim that is false for the input changes nothing: 3 does not have
+    // order 97 at the prime factors of 2^1001 - 1.
+    FactorOptions false_claim = no_search;
+    false_claim.certified_orders = {order_claim(BigInteger(3), BigInteger(97), {BigInteger(97)})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(m1001, false_claim)), answer_text(unsplit));
+
+    // 2^101 - 1 certifies as a whole, because every prime factor of it has
+    // order 101 for base 2, but it is far above (101 + 1)^2, so nothing may
+    // be concluded about primality and the answer must not move.
+    const BigInteger m101 = mersenne(101);
+    const std::vector<FactorPart> composite = prime_capacitor::factor(m101, no_search);
+    CHECK_EQUAL(answer_text(composite), m101.to_decimal() + "^1c");
+    FactorOptions certifies = no_search;
+    certifies.certified_orders = {order_claim(BigInteger(2), BigInteger(101), {BigInteger(101)})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(m101, certifies)), answer_text(composite));
+
+    // The same value with the order doubled. The check at the prime 2 gives
+    // the whole part, which is the case the research note warns about with 91: a
+    // greatest common divisor equal to the part certifies nothing and splits
+    // nothing.
+    FactorOptions whole_part = no_search;
+    whole_part.certified_orders =
+        {order_claim(BigInteger(2), BigInteger(202), {BigInteger(2), BigInteger(101)})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(m101, whole_part)), answer_text(composite));
+
+    // The square bound, at the tightest size it can fire. q is prime and
+    // p = q^2 + q + 1 is prime, so p is at least q^2 and below (q + 1)^2: a
+    // bound of F^2 would miss it and the right bound of (F + 1)^2 catches
+    // it. The base has order exactly q modulo p, because its q-th power is 1
+    // and it is not 1 itself.
+    RandomGenerator random(0x5eed0105);
+    BigInteger q = random_prime(random, 81);
+    BigInteger p = q * q + q + one;
+    while (!prime_capacitor::is_prime(p)) {
+        q = prime_capacitor::next_prime(q);
+        p = q * q + q + one;
+    }
+    BigInteger base;
+    for (std::uint64_t seed = 2;; ++seed) {
+        base = prime_capacitor::power_modulo(BigInteger(seed), q + one, p);
+        if (base != one) {
+            break;
+        }
+    }
+    CHECK(p >= q * q && p < (q + one) * (q + one));
+    // With no proof allowed and no search, the ordinary path can only say
+    // unknown, so a prime answer can come from the certified order alone.
+    FactorOptions no_proof;
+    no_proof.search_digits = 0;
+    no_proof.maximum_proof_bits = 0;
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(p, no_proof)), p.to_decimal() + "^1u");
+    FactorOptions proven = no_proof;
+    proven.certified_orders = {order_claim(base, q, {q})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(p, proven)), p.to_decimal() + "^1");
+
+    // A composite that certifies with the same order but sits above the
+    // square bound: two primes 2 * k * q + 1 whose shared base has order q
+    // modulo each of them, so it has order q modulo the product. The claim
+    // passes and must still not make the product prime.
+    BigInteger first_prime;
+    BigInteger second_prime;
+    BigInteger first_step;
+    BigInteger second_step;
+    for (std::uint64_t step = 1; second_prime.is_zero(); ++step) {
+        const BigInteger candidate = q * (2 * step) + one;
+        if (!prime_capacitor::is_prime(candidate)) {
+            continue;
+        }
+        if (first_prime.is_zero()) {
+            first_prime = candidate;
+            first_step = BigInteger(step);
+        } else {
+            second_prime = candidate;
+            second_step = BigInteger(step);
+        }
+    }
+    BigInteger first_base;
+    for (std::uint64_t seed = 2;; ++seed) {
+        first_base = prime_capacitor::power_modulo(BigInteger(seed), first_step * 2, first_prime);
+        if (first_base != one) {
+            break;
+        }
+    }
+    BigInteger second_base;
+    for (std::uint64_t seed = 2;; ++seed) {
+        second_base = prime_capacitor::power_modulo(BigInteger(seed), second_step * 2, second_prime);
+        if (second_base != one) {
+            break;
+        }
+    }
+    // The Chinese remainder theorem joins the two bases into one base that
+    // has order q modulo the product.
+    const std::optional<BigInteger> inverse =
+        prime_capacitor::inverse_modulo(first_prime % second_prime, second_prime);
+    CHECK(inverse.has_value());
+    const BigInteger shared_base =
+        first_base + first_prime * ((second_base + second_prime - first_base % second_prime) % second_prime *
+                                    *inverse % second_prime);
+    const BigInteger product = first_prime * second_prime;
+    // The claim really does pass for the product: these are the two
+    // conditions the worker checks.
+    CHECK(prime_capacitor::power_modulo(shared_base, q, product) == one);
+    CHECK(prime_capacitor::gcd(shared_base - one, product) == one);
+    CHECK(product > (q + one) * (q + one));
+    const std::vector<FactorPart> unhelped = prime_capacitor::factor(product, no_proof);
+    FactorOptions above_bound = no_proof;
+    above_bound.certified_orders = {order_claim(shared_base, q, {q})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(product, above_bound)), answer_text(unhelped));
+    CHECK(!unhelped.empty() && unhelped[0].status != PartStatus::prime);
+
+    // The default path must not move when a claim has nothing to do with the
+    // input. These are fixtures the file already factors.
+    FactorOptions irrelevant;
+    irrelevant.certified_orders = {small_claim(5, 12, {2, 3})};
+    const std::vector<BigInteger> sweep = {BigInteger(360), mersenne(67), mersenne(67) * 243,
+                                           BigInteger::power_of_two(128) + 1, mersenne(127)};
+    for (const BigInteger& n : sweep) {
+        CHECK_EQUAL_AT(n, answer_text(prime_capacitor::factor(n, irrelevant)),
+                       answer_text(prime_capacitor::factor(n)));
+    }
+
+    // The full default search over 2^1001 - 1 takes seconds, so it runs in
+    // the long tier. The claim finds the same factors the search finds, and
+    // the answer must be identical either way.
+    if (test_support::long_tier()) {
+        FactorOptions searched_claim;
+        searched_claim.certified_orders = {thousand_and_one};
+        CHECK_EQUAL(answer_text(prime_capacitor::factor(m1001, searched_claim)),
+                    answer_text(prime_capacitor::factor(m1001)));
+    }
+}
+
 void check_large_prime_helpers() {
     RandomGenerator random(0x5eed0104);
     const BigInteger m127 = mersenne(127);
@@ -400,6 +651,7 @@ int main(int argc, char** argv) {
         check_shared_factors();
         check_single_searches();
         check_lambda_multiple();
+        check_certified_orders();
         check_large_prime_helpers();
     });
 }

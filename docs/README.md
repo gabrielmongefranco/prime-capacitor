@@ -21,7 +21,7 @@ The guides below cover the library, the project plan, and the repository documen
   strict mode, large numbers, Mersenne and Proth numbers, the APR-CL and ECPP proofs
   and their certificates, threads, prime counts,
   factoring and helpers modulo a prime, arithmetic on and factoring of large numbers,
-  combinatorial numbers, prime exponents, numbers of the form b^n + c, the key
+  certified orders, combinatorial numbers, prime exponents, numbers of the form b^n + c, the key
   audit, the larger prime table, and errors.
 - [Research index](research-notes/README.md): every research idea the project has
   studied, with its decision, the evidence behind it, and the issue that tracks it.
