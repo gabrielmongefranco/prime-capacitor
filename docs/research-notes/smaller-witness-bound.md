@@ -72,6 +72,14 @@ whole-number arithmetic: the limit is the smallest value of
 | 1,024 bits | 503,791 | 486,235 | 3.5% |
 | 4,096 bits | 8,060,663 | 7,974,307 | 1.1% |
 
+The two studies published slightly different limits because they solved the
+condition in different ways. Working with real numbers, the least X with
+`X >= (ln n - ln X)^2` is 1,428.1 at 65 bits, so the limit is 1,429, and the
+same calculation gives 3,412 at 96 bits, 6,394 at 128 and 7,970,682 at 4,096.
+The table above instead takes the smallest `max(2^j, bits_limit(b - j))` over
+whole j, which is what an implementation would compute, so it lands a little
+higher. Either form is valid; neither is in the library.
+
 ### The step that needs review
 
 Everything above is standard except one claim:
