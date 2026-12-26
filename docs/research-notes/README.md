@@ -96,8 +96,10 @@ current round of work.
 
 ### Factoring
 
-This is a later phase. The ideas below are recorded so they are not lost; none
-of them is being built yet, and the
+This is a later phase. The ideas below are recorded so they are not lost. Only
+one of them, the certified order of
+[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), is in
+the library so far, and the
 [factoring research report](prime-factor-research.md) carries the detail. The
 project's existing [factoring guide](../factoring-and-proofs.md) and
 [factoring research page](../research-factoring.md) describe what the library
@@ -133,7 +135,7 @@ geometric ideas are closed, and the reasons are in
 
 | Issue | Idea | Priority | Status |
 |---|---|---|---|
-| [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carry certified common orders to the remaining cofactors of a structured number | high | Open |
+| [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carry certified common orders to the remaining cofactors of a structured number | high | In the library (branch `feature/certified-common-orders`) |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | Skip impossible factor sums in Fermat search using a certified common order | medium | Open |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Use a certified common order to prove or split residual cofactors below the cube bound | medium | Open |
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Evaluate divisor enumeration in a certified residue class above the fourth-root threshold | low | Open |

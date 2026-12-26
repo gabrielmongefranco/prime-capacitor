@@ -800,7 +800,7 @@ const std::vector<FactorPart> parts = prime_capacitor::factor(m67, options);
 |---|---|
 | `PartStatus::prime` | The part is proven prime. |
 | `PartStatus::composite` | The part is proven composite, but the search did not split it. |
-| `PartStatus::unknown` | The part can be prime or composite. It is above the 8,192-bit screening limit, or it passed the tests to bases 2 and 3 and exceeds `maximum_proof_bits`. The factor search skips it. You can call `is_prime` if it has at most 131,072 bits. |
+| `PartStatus::unknown` | The part can be prime or composite. It is above the 8,192-bit screening limit, or it passed the tests to bases 2 and 3 and exceeds `maximum_proof_bits`, and no certified order settled it. The factor search skips it. You can call `is_prime` if it has at most 131,072 bits. |
 
 Only the `prime` and `composite` statuses are proven. `FactorOptions` sets how
 much work `factor` does.
@@ -811,6 +811,7 @@ much work `factor` does.
 | `search_digits` | 20 | The size, in decimal digits, of the factors that the search is set up to find. 0 turns the search off. Other values up to 65 are rounded up to 20, 25, 30, and so on. |
 | `maximum_proof_bits` | 1,024 | The largest part that is proven prime with `is_prime`. From 0 to 131,072. |
 | `thread_count` | 1 | The threads for the proofs, as for `is_prime`. The search runs on the calling thread. |
+| `certified_orders` | empty | Claims you supply about the order of a base at every prime factor of n. Each one is proved again against every part before it is used. See "Certified orders" below. C++ only. |
 
 - The search runs the p - 1 method once, the p + 1 method three times, and
   then the curves of the elliptic curve method (ECM), with the bounds and
@@ -836,8 +837,73 @@ much work `factor` does.
 - A part that is proven prime at 1,024 bits takes about 2 seconds with the
   AVX-512 IFMA instructions and about 10 seconds without them. Raise
   `maximum_proof_bits` only when you can wait for larger proofs.
-- n of 0 and an option outside its range throw `std::invalid_argument`. If the
-  parts do not multiply back to n, the library throws `InternalError`.
+- n of 0, an option outside its range, and a malformed certified order throw
+  `std::invalid_argument`. If the parts do not multiply back to n, the library
+  throws `InternalError`.
+
+#### Certified orders
+
+Sometimes you know something about a number's factors before you know the
+factors. A number written as a formula often tells you the *order* of a base:
+the smallest power of that base that leaves the remainder 1 when divided by a
+prime factor. If you know that order, `factor` can use it.
+
+You pass what you know as a `CertifiedOrder`: a base, the order you claim it
+has at every prime factor of n, and the distinct prime divisors of that order.
+
+```cpp
+// 2^1001 - 1. Every prime factor left after the smaller numbers 2^d - 1 are
+// divided out has order 1,001 for base 2, and 1,001 is 7 * 11 * 13.
+prime_capacitor::CertifiedOrder claim;
+claim.base = BigInteger(2);
+claim.order = BigInteger(1001);
+claim.order_primes = {BigInteger(7), BigInteger(11), BigInteger(13)};
+
+FactorOptions options;
+options.search_digits = 0;          // No elliptic curve search at all.
+options.certified_orders = {claim};
+const std::vector<FactorPart> parts =
+    prime_capacitor::factor(BigInteger::power_of_two(1001) - 1, options);
+// With the claim the answer has 12 parts. Without it, the same call leaves
+// one composite part of 929 bits that the search cannot reach.
+```
+
+A claim can do two things.
+
+- **Split a part.** This is the common result. It costs a few modular powers and
+  can find factors of 30 decimal digits and more, well past what the default
+  20-digit search is set up for.
+- **Prove a part prime.** When a claim passes, every prime factor of the part
+  is 1 more than a multiple of the order. If the part is smaller than the
+  square of one more than the order, there is no room for two such primes, so
+  the part is prime. This proof does not use `is_prime`, so it works above the
+  8,192-bit screening limit and above `maximum_proof_bits`.
+
+Three things are worth knowing.
+
+- **Your claim is never trusted.** `factor` proves it again against each part
+  it holds, using arithmetic on that part alone. A claim that is wrong for your
+  number costs a little time and changes no answer. The claims are copied to the
+  parts of every split, and each one is proved again there from scratch.
+- **The list of prime divisors is checked, not trusted.** `factor` proves every
+  number you list prime, and proves the list complete by dividing the order by
+  your entries until nothing is left. An incomplete list is refused with
+  `std::invalid_argument`, because that is the one input that could otherwise
+  lead to a wrong answer. Those proofs run with `is_prime` in standard mode on
+  `thread_count` threads, before any factoring starts, and `maximum_proof_bits`
+  does not limit them. A prime divisor of a few hundred bits adds a noticeable
+  wait even to a call that has nothing to factor, so keep the order's prime
+  divisors small.
+- **The library will not find a claim for you.** You supply it. Pass at most 8,
+  because each one that survives costs modular powers on every part visited.
+  With the default empty list nothing changes and nothing is spent.
+
+Certified orders are a C++ option. The C struct `pc_factor_options` does not
+carry them.
+
+The research note [Factor orders and numbers given by a
+formula](research-notes/factor-orders-and-power-forms.md) derives both rules
+and works through small examples.
 
 #### Finding one factor
 

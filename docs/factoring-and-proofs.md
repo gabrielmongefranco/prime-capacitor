@@ -126,10 +126,11 @@ method uses Montgomery curves chosen with Suyama's parametrization, with sigma =
 so on, so every run gives the same answer.
 
 The driver `factor` removes the primes up to `trial_division_bound`, which is 2^20 by default.
-It writes each part that is left as a perfect power when it is one, tests it, and proves it
-prime with "is prime" when it is at most `maximum_proof_bits`, which is 1,024 by default. A
-part proven composite is searched with p - 1 once, p + 1 three times, and then the elliptic
-curve method with the curve counts of each row of Table 1 in the
+It writes each part that is left as a perfect power when it is one, applies any certified orders
+the caller supplied, tests it, and proves it prime with "is prime" when it is at most
+`maximum_proof_bits`, which is 1,024 by default. A part proven composite is searched with p - 1
+once, p + 1 three times, and then the elliptic curve method with the curve counts of each row of
+Table 1 in the
 [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README) up to
 `search_digits`, which is 20 by default. Each factor found splits its part, and the new parts
 go through the same steps.
@@ -138,7 +139,44 @@ A part that passes the base-2 test but is larger than `maximum_proof_bits` gets 
 unknown, so a caller can limit the time spent on proofs without the library ever calling a part
 "probably prime". Such a part also gets the test to base 3, because every composite Mersenne
 number 2^p - 1 with an odd prime exponent p passes the test to base 2. The exponent has to be
-an odd prime: 15 = 2^4 - 1 and 511 = 2^9 - 1 both fail the test to base 2.
+an odd prime: 15 = 2^4 - 1 and 511 = 2^9 - 1 both fail the test to base 2. A certified order
+is the one way a part above either limit can still be settled, and it settles it as proven,
+never as probable.
+
+#### Certified orders
+
+A caller who knows a number's shape often knows the order of a base before knowing any factor:
+the smallest power of the base that leaves the remainder 1 at every prime factor. `FactorOptions`
+takes up to eight such claims, each a base, the claimed order, and the distinct prime divisors
+of that order. The research note on
+[factor orders and numbers given by a formula](research-notes/factor-orders-and-power-forms.md)
+derives the two rules the driver uses, and gives worked examples.
+
+Against each part, the driver checks that the base raised to the order leaves the remainder 1,
+and then, for each listed prime l, that the base raised to the order divided by l shares no factor
+with the part. A shared factor strictly between 1 and the part splits it. That split is the cheap
+outcome, and it reaches factors far larger than the search is set up for. When every listed prime
+passes, each prime factor p of the part has the base at order exactly the claimed order, so that
+order divides p - 1 and p is 1 more than a multiple of it. A part below the square of one more than
+the order then has no room for two such primes, so it is prime.
+
+Nothing a caller supplies is trusted. Each claim is proved again against the part the driver holds,
+with arithmetic on that part alone, before anything is concluded; the claims are copied to the
+parts of every split only so the driver knows which check to run there. A claim that is wrong for
+the number costs a few modular powers and changes no answer. The one input the driver cannot
+derive from the part is whether the list of prime divisors is complete, and that is not trusted
+either: every listed number is proven prime with "is prime", and the list is proven complete by
+dividing the order by its entries until nothing is left. An incomplete list is refused with
+`std::invalid_argument` before any factoring starts, because it is the single place a wrong answer
+could otherwise begin. Those primality proofs run before any factoring and are not bounded by the
+option that limits how large a part the driver will prove prime, so a claim whose order has a large
+prime divisor is slow to accept even when the number itself is easy.
+
+A claim that can never work on a part is dropped there and in the parts of every later split, which
+only saves work and cannot change an answer. That happens when the base raised to the order shares
+no factor with the part, since then no divisor of the part can satisfy the first check either, and
+when a later check gives back the whole part. A shared factor equal to the whole part proves nothing and is never read as
+a certified order: 2 has order 12 modulo 91, yet only order 3 at the factor 7.
 
 Square roots use the Tonelli-Shanks method, two squares use Cornacchia's algorithm, and
 Miller's method tries prime bases up to Bach's bound, which the 2026 proof made unconditional.

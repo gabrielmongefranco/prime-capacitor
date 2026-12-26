@@ -76,6 +76,20 @@ takes it in.
 
 When you are unsure, take the static archive.
 
+### Replacing a shared library
+
+The shared library carries the version number 0 in its name, and it keeps that number for
+every 0.x release. That number is the only promise a program gets at load time, and while
+the project is at 0.x there is no promise behind it: a minor release may change the size
+or the layout of a C++ type such as `FactorOptions`, which a program built against an
+earlier 0.x copy would read wrongly, with no error from the linker. Version 0.6.0 does
+exactly that, by adding a field to `FactorOptions`.
+
+So, until version 1.0.0, rebuild your program against the headers of the shared library
+you install. The C interface in `prime-capacitor.h` is the stable one: its structs are
+left alone on purpose, and a C program keeps working across a 0.x update without a
+rebuild.
+
 ### Build and check of a package
 
 One script does the whole job for a target. The workflow calls it once per target and

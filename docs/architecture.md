@@ -49,6 +49,7 @@ maintainers, reviewers, and anyone who wants to judge the answers.
 | Factor finding | `src/factor-finding.cpp`, `src/factor-finding.hpp` | Pollard's p - 1 method, Williams' p + 1 method, the elliptic curve method (ECM), their two second stages, and the table of ECM bounds from GMP-ECM |
 | Helpers for large numbers | `src/big-modular.cpp`, `src/big-modular.hpp` | Exact roots and perfect powers, square roots modulo a prime, two squares, Miller's method, and Bach's bound |
 | Factoring large numbers | `src/big-number-theory.cpp` | The factoring driver, and the public forms of the methods and helpers for large numbers |
+| Certified orders | `src/certified-order.cpp`, `src/certified-order.hpp` | The checks for a caller's claim that a base has a given order at every prime factor: the shape and completeness checks, and the check of one claim against one part, which proves the order, splits the part, or concludes nothing |
 | Combinatorial numbers | `include/prime-capacitor/structured-numbers.hpp`, `src/structured-numbers.cpp` | Recognizing central binomial coefficients, Catalan numbers, and ternary Fuss-Catalan numbers, factoring them, and splitting 4y^4 + 1 |
 | Prime exponents | `include/prime-capacitor/valuations.hpp`, `src/valuations.cpp` | The exponent of a prime in n!, C(n, k), and their q-analogs, and the order of a number modulo a prime |
 | Numbers of the form b^n + c | `include/prime-capacitor/power-forms.hpp`, `src/power-forms.cpp` | Remainders, exact prime exponents, and the search for small prime factors of b^n + c, without building it |
@@ -475,10 +476,23 @@ only the ones below it.
    `src/big-modular.cpp` each use the word arithmetic. Factor finding also
    uses the **polynomial arithmetic** in `src/polynomial-arithmetic.cpp` for
    its second stage.
-4. **The driver** in `src/big-number-theory.cpp` combines bounded factoring,
-   the base-2 test, "is prime", and factor finding into `factor`. The same
-   file has the public forms of the factor-finding methods, Miller's method,
-   and the helpers modulo a large prime.
+4. **Certified orders** in `src/certified-order.cpp` use the public
+   `BigInteger` operations and "is prime" only. The module has no state: it
+   answers one question about one value at a time.
+5. **The driver** in `src/big-number-theory.cpp` combines bounded factoring,
+   certified orders, the base-2 test, "is prime", and factor finding into
+   `factor`. The same file has the public forms of the factor-finding
+   methods, Miller's method, and the helpers modulo a large prime.
+
+Inside the driver, each part the search still holds carries the positions of
+the certified orders still worth checking against it. The list is copied to
+the parts of every split, but it records only which checks to run, never
+their results: the driver proves each claim again against the part's own
+value before it concludes anything. So a list that is too long only wastes a
+little time, and a list that is too short only misses an opportunity. Neither
+can change an answer. The step runs between the perfect-power reduction and
+the two size limits below, because a claim settles a part from a handful of
+modular powers and so works at sizes where the tests below are far too slow.
 
 #### Two size limits
 
@@ -503,6 +517,10 @@ number of 2^21 - 1 bits.
   test is also given the test to base 3, which every composite Mersenne number
   2^p - 1 fails. One that passes both is not proven, and gets the status
   unknown.
+
+A certified order that passes can settle a part that either limit would leave
+unknown, because the square bound proves a part prime from a few modular
+powers rather than from a test whose time grows with the size.
 
 #### Arithmetic
 

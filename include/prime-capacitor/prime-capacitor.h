@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-19
+Last Modified: 2026-12-26
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
          131,072 bits, the optional larger prime table, prime counts,
@@ -418,6 +418,10 @@ typedef enum pc_part_status {
  *   PC_BIG_INTEGER_MAX_BITS.
  * - thread_count: the threads for the proofs, as for
  *   pc_is_prime_decimal_threads.
+ *
+ * The C++ FactorOptions has one further option, certified_orders, which lets
+ * a caller state the order of a base at every prime factor of n. It is not
+ * in this struct, so a C caller gets the steps listed above and no others.
  */
 typedef struct pc_factor_options {
     uint64_t trial_division_bound;
