@@ -3,12 +3,14 @@ This file is part of Prime Capacitor
 big-primality.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-02
+Last Modified: 2026-12-26
 Summary: Internal interface of the primality tests for large numbers: the
          bounded-base test, so that the tests can run it with a small number
-         of bases at a time; the check of a caller's thread count that every
-         test for large numbers shares; and the routing of strict mode, with
-         the settings that let the tests reach its rare outcomes.
+         of bases at a time; the strong test to base 2, which can also report
+         a divisor of a number it rejects; the check of a caller's thread
+         count that every test for large numbers shares; and the routing of
+         strict mode, with the settings that let the tests reach its rare
+         outcomes.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -63,7 +65,17 @@ bool passes_bounded_base_test(const std::vector<Word>& n, unsigned thread_count,
 /// nonzero top word. A false answer proves n composite; a true answer proves
 /// nothing, and another test must decide n. It takes one modular squaring of
 /// n per bit of n, so its time grows with the cube of the length of n.
-bool passes_strong_test_to_base_2(const std::vector<Word>& n);
+///
+/// divisor asks for the divisor of n that a failing test sometimes exposes.
+/// A null pointer means no divisor is wanted; the test then does no extra
+/// work and takes no extra memory. With a pointer, the vector is cleared
+/// first and is left empty unless the test's own sequence of squares reaches
+/// 1 from a square root of 1 other than 1 and -1, which splits n. Any value
+/// written is above 1, below n, and has been checked by dividing it into n.
+/// A true answer never writes a divisor, because a number that passes the
+/// test exposes no such square root. Throws InternalError when a divisor
+/// fails the library's own check.
+bool passes_strong_test_to_base_2(const std::vector<Word>& n, std::vector<Word>* divisor = nullptr);
 
 /// Checks a thread count from a caller and returns the number of threads to
 /// use, from 1 to maximum_thread_count: all_processors (0) becomes the

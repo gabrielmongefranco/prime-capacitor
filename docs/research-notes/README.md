@@ -49,7 +49,8 @@ Four further pages hold the detail that used to live only in the issue tracker.
   takes each prime-side idea that is still open and says what it is, what has been
   measured, and what a person would have to build or settle first.
 - [Open research questions on factoring](open-questions-factoring.md) does the same
-  for the factoring ideas, which are a later phase and none of which is built.
+  for the factoring ideas, which are a later phase of the project. Only issue #87
+  is built so far.
 - [Research questions already settled](settled-questions.md)
   records the ideas that were measured far enough to decide against them, and the
   two that shipped, with the evidence that would reopen each.
@@ -96,8 +97,8 @@ current round of work.
 
 ### Factoring
 
-This is a later phase. The ideas below are recorded so they are not lost; none
-of them is being built yet, and the
+This is a later phase. The ideas below are recorded so they are not lost; only
+issue #87 is built so far, and the
 [factoring research report](prime-factor-research.md) carries the detail. The
 project's existing [factoring guide](../factoring-and-proofs.md) and
 [factoring research page](../research-factoring.md) describe what the library
@@ -114,7 +115,7 @@ geometric ideas are closed, and the reasons are in
 | Issue | Idea | Priority | Status |
 |---|---|---|---|
 | [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Prove recognized Mersenne and Proth cofactors within the caller’s proof budget | high | Open |
-| [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Retain a proper divisor exposed by a Miller–Rabin squaring step | high | Open |
+| [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Retain a proper divisor exposed by a Miller–Rabin squaring step | high | In the library |
 | [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Carry the result of a cofactor’s first primality screen into the factoring worker | medium | Open |
 | [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Reuse inequivalent square roots of minus one to split an odd cofactor | low | Open |
 
@@ -174,8 +175,8 @@ Counted as issues, twenty-four sit on the prime side. Seven are now in the
 library, four were measured and closed without a change, and thirteen are still
 open, each with its own section in
 [Open research questions on finding and proving primes](open-questions-primes.md).
-Twenty-eight factoring ideas are recorded for a later phase; three of them are
-closed and the rest are described in
+Twenty-eight factoring ideas are recorded for a later phase. One is now in the
+library, three were closed, and the remaining twenty-four are described in
 [Open research questions on factoring](open-questions-factoring.md). To pick up
 any one of them, open its issue and read the section the table points to.
 

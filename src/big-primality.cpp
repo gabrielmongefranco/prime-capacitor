@@ -3,15 +3,17 @@ This file is part of Prime Capacitor
 big-primality.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-12-19
+Last Modified: 2026-12-26
 Summary: Is prime, next prime, and previous prime for numbers of up to
          131,072 bits. Numbers of 2^64 and above are proven prime with the
          tests for Mersenne and Proth numbers when they have one of those
          forms. Otherwise standard mode uses APR-CL for the sizes where it
          is faster and the bounded-base test, whose bases can be spread over
          several threads, for the rest; strict mode uses APR-CL and then ECPP
-         and never the bounded-base test. The searches sieve a range of
-         candidates first and test each survivor in the same way.
+         and never the bounded-base test. A failing test to base 2 can also
+         report the divisor of n that its own sequence of squares exposes.
+         The searches sieve a range of candidates first and test each
+         survivor in the same way.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -47,6 +49,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "apr-cl.hpp"
 #include "big-arithmetic.hpp"
+#include "big-number-arithmetic.hpp"
 #include "big-primality.hpp"
 #include "ifma-arithmetic.hpp"
 #include "primality-tests.hpp"
@@ -210,7 +213,10 @@ public:
     /// Multiplying by 2 is one doubling, so this test needs only squarings: it
     /// reads the exponent from its highest bit down, squares, and doubles when
     /// the bit is set.
-    bool passes_base_2() {
+    /// When divisor is not null and the test fails on a value whose square
+    /// is 1, the divisor of n that this value exposes is written there; see
+    /// finishes. A null pointer asks for no divisor and costs nothing.
+    bool passes_base_2(Words* divisor = nullptr) {
         value_ = modulus_.one();
         modulus_.double_value(value_.data());
         for (std::size_t bit = odd_part_bits_ - 1; bit-- > 0;) {
@@ -220,7 +226,7 @@ public:
             }
         }
         two_to_odd_part_ = value_;
-        return finishes(modulus_, value_);
+        return finishes(modulus_, value_, divisor);
     }
 
     /// The Miller-Rabin test with every odd prime base up to bound. Returns
@@ -593,23 +599,77 @@ private:
         return finishes(modulus, value);
     }
 
-    bool finishes(const BigMontgomery& modulus, Words& value) const {
+    /// The ordinary end of a Miller-Rabin test, once value holds
+    /// base^odd_part in Montgomery form. The value is changed.
+    ///
+    /// Each element of the sequence that the test squares again is neither 1
+    /// nor -1, because both of those end the test. So whenever a square turns
+    /// out to be 1, the value that was squared is a square root of 1 other
+    /// than 1 and -1, and such a root splits n. When divisor is not null, that
+    /// divisor is taken and written there; see take_divisor_from_root. A null
+    /// divisor leaves the work and the memory of the test exactly as they are.
+    bool finishes(const BigMontgomery& modulus, Words& value, Words* divisor = nullptr) const {
         const std::size_t k = modulus.size();
         if (compare_words(value.data(), modulus.one().data(), k) == 0 ||
             compare_words(value.data(), modulus.minus_one().data(), k) == 0) {
             return true;
         }
+        // Without a sink each square is written over the value it came from.
+        // With one it goes to a buffer instead, so that the value that was
+        // squared is still there to be read when its square is 1.
+        Words squared(divisor == nullptr ? 0 : k);
+        Word* const result = divisor == nullptr ? value.data() : squared.data();
         for (unsigned round = 1; round < twos_; ++round) {
-            modulus.square(value.data(), value.data());
-            if (compare_words(value.data(), modulus.minus_one().data(), k) == 0) {
+            modulus.square(value.data(), result);
+            const bool reached_minus_one = compare_words(result, modulus.minus_one().data(), k) == 0;
+            // Once the value is 1, every later square is 1, so -1 never comes.
+            const bool reached_one = !reached_minus_one && compare_words(result, modulus.one().data(), k) == 0;
+            if (reached_one && divisor != nullptr) {
+                take_divisor_from_root(modulus, value.data(), *divisor);
+            }
+            if (divisor != nullptr) {
+                std::copy(squared.begin(), squared.end(), value.begin());
+            }
+            if (reached_minus_one) {
                 return true;
             }
-            // Once the value is 1, every later square is 1, so -1 never comes.
-            if (compare_words(value.data(), modulus.one().data(), k) == 0) {
+            if (reached_one) {
                 return false;
             }
         }
+        if (divisor != nullptr) {
+            // The loop stops one squaring short of base^(n - 1). That square
+            // decides nothing, since the test has already failed, but when it
+            // is 1 the value before it is again a square root of 1 that is
+            // neither 1 nor -1. This is the case of a base that n is a Fermat
+            // pseudoprime to without being a strong pseudoprime to it.
+            modulus.square(value.data(), squared.data());
+            if (compare_words(squared.data(), modulus.one().data(), k) == 0) {
+                take_divisor_from_root(modulus, value.data(), *divisor);
+            }
+        }
         return false;
+    }
+
+    /// Writes to out the divisor of n that a square root of 1 exposes. root
+    /// holds that root in Montgomery form: a residue whose square is 1 modulo
+    /// n and which is neither 1 nor -1.
+    ///
+    /// For such a residue n divides (root - 1) * (root + 1) while dividing
+    /// neither factor on its own, so gcd(root - 1, n) is above 1 and below n.
+    /// The result is also divided into n before it is stored. A result that
+    /// fails either check means the library computed something it should not
+    /// have, so it stops the call rather than taking part in an answer.
+    void take_divisor_from_root(const BigMontgomery& modulus, const Word* root, Words& out) const {
+        const Words n(modulus.modulus(), modulus.modulus() + modulus.size());
+        const Words plain_root = from_montgomery(modulus, root);
+        Words divisor = gcd(subtract(plain_root, Words{1}), n);
+        if (compare(divisor, Words{1}) == 0 || compare(divisor, n) == 0 ||
+            !divide(n, divisor).remainder.empty()) {
+            throw InternalError("Prime Capacitor computed a result that failed its own check. This is a defect "
+                                "in the library. Please report it.");
+        }
+        out = std::move(divisor);
     }
 
     BigMontgomery modulus_;
@@ -650,9 +710,12 @@ bool passes_bounded_base_test(const std::vector<Word>& n, unsigned thread_count,
     return setup.passes_odd_prime_bases(bound, thread_count, chunk_size);
 }
 
-bool passes_strong_test_to_base_2(const std::vector<Word>& n) {
+bool passes_strong_test_to_base_2(const std::vector<Word>& n, std::vector<Word>* divisor) {
+    if (divisor != nullptr) {
+        divisor->clear();
+    }
     MillerRabinSetup setup(n);
-    return setup.passes_base_2();
+    return setup.passes_base_2(divisor);
 }
 
 /// Checks a thread count from a caller and returns the number of threads to
