@@ -31,6 +31,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "prime-capacitor/big-integer.hpp"
 #include "prime-capacitor/number-theory.hpp"
+#include "prime-capacitor/prime-capacitor.hpp"
 
 #include "certified-order.hpp"
 
@@ -44,18 +45,21 @@ const BigInteger two{2};
 /// of at least 2.
 ///
 /// BigInteger holds natural numbers only, so the subtraction is done modulo
-/// the value: the residue r of base^exponent satisfies r - 1 congruent to
-/// r + value - 1, and that sum never goes negative. A residue of 1 gives 0,
+/// the value: the residue r of base^exponent stands for r - 1, which is
+/// r - 1 when r is at least 1 and value - 1 when r is 0. Neither form ever
+/// goes negative, and neither is larger than the value, so a value at the
+/// capacity of BigInteger is handled like any other. A residue of 1 gives 0,
 /// and the greatest common divisor of 0 and the value is the value itself,
 /// which is the right answer: the value divides base^exponent - 1 exactly.
 BigInteger gcd_of_power_minus_one(const BigInteger& base, const BigInteger& exponent, const BigInteger& value) {
     const BigInteger residue = power_modulo(base, exponent, value);
-    return gcd((residue + (value - one)) % value, value);
+    const BigInteger shifted = residue.is_zero() ? value - one : residue - one;
+    return gcd(shifted, value);
 }
 
 } // namespace
 
-void validate_certified_order(const CertifiedOrder& claim) {
+void validate_certified_order(const CertifiedOrder& claim, const unsigned thread_count) {
     if (claim.base < two) {
         throw std::invalid_argument("The base of a certified order is below 2. Bases 0 and 1 prove nothing, so "
                                     "pass a base of at least 2.");
@@ -96,7 +100,7 @@ void validate_certified_order(const CertifiedOrder& claim) {
             throw std::invalid_argument("A number listed as a prime divisor of a certified order does not divide "
                                         "the order. List only the prime divisors of the order.");
         }
-        if (!is_prime(prime)) {
+        if (!is_prime(prime, Mode::standard, thread_count)) {
             throw std::invalid_argument("A number listed as a prime divisor of a certified order is not prime. "
                                         "List only the prime divisors of the order.");
         }
@@ -128,14 +132,19 @@ OrderCheckResult check_certified_order(const BigInteger& value, const CertifiedO
         return result;
     }
 
-    // Step 1: the base raised to the whole order must be 1. A failure may
-    // still split the value, but it does not rule the claim out lower down:
-    // the congruence can fail on the value and hold on a divisor of it.
+    // Step 1: the base raised to the whole order must be 1. A shared factor
+    // strictly between 1 and the value splits it, and the claim may still
+    // hold on a divisor of the value even though it failed here. A shared
+    // factor of 1 is different: no prime factor of the value divides
+    // base^order - 1, so no divisor of the value can pass this step either,
+    // and the claim is dead.
     const BigInteger whole = gcd_of_power_minus_one(claim.base, claim.order, value);
     if (whole != value) {
         if (whole > one) {
             result.outcome = OrderOutcome::split;
             result.split_factor = whole;
+        } else {
+            result.claim_is_dead = true;
         }
         return result;
     }

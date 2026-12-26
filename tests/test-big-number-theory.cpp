@@ -67,10 +67,11 @@ CertifiedOrder order_claim(BigInteger base, BigInteger order, std::vector<BigInt
 /// functions only, so it shares no code with the library's own checks.
 bool claim_can_still_split(const BigInteger& value, const CertifiedOrder& claim) {
     // The greatest common divisor of base^exponent - 1 and value, with the
-    // subtraction done modulo value so it never goes negative.
+    // subtraction done modulo value so it never goes negative and never
+    // needs more bits than the value.
     const auto shared_factor = [&value](const BigInteger& base, const BigInteger& exponent) {
         const BigInteger residue = prime_capacitor::power_modulo(base, exponent, value);
-        return prime_capacitor::gcd((residue + (value - one)) % value, value);
+        return prime_capacitor::gcd(residue.is_zero() ? value - one : residue - one, value);
     };
     const BigInteger whole = shared_factor(claim.base, claim.order);
     if (whole != value) {

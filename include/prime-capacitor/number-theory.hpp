@@ -286,9 +286,9 @@ struct FactorPart {
 inline constexpr unsigned maximum_search_digits = PC_MAXIMUM_SEARCH_DIGITS;
 
 /// The largest number of certified orders that FactorOptions accepts: 8.
-/// Every claim that is still alive costs one modular power for each prime
-/// divisor of its order on every part the search visits, so the list is kept
-/// short on purpose.
+/// Every claim that is still alive costs one modular power, and one more for
+/// each prime divisor of its order, on every part the search visits, so the
+/// list is kept short on purpose.
 inline constexpr std::size_t maximum_certified_orders = 8;
 
 /// A claim that the base has the order order at every prime factor of the
@@ -333,10 +333,18 @@ struct CertifiedOrder {
     BigInteger order;
 
     /// The distinct prime divisors of order, in ascending order, with no
-    /// repeats. factor proves each one prime with is_prime, and proves the
-    /// list complete by dividing order by its entries until nothing is left.
-    /// An incomplete list is refused rather than believed, because it is the
+    /// repeats. factor proves each one prime with is_prime, in standard mode
+    /// and on FactorOptions::thread_count threads, and proves the list
+    /// complete by dividing order by its entries until nothing is left. An
+    /// incomplete list is refused rather than believed, because it is the
     /// one input that could otherwise make a wrong answer.
+    ///
+    /// Two things follow from that. The proof happens before any factoring
+    /// and is not bounded by FactorOptions::maximum_proof_bits, so a large
+    /// prime divisor makes even a trivial call slow. And it is standard
+    /// mode, so outside the sizes where APR-CL decides the number, the
+    /// bounded-base test is what proves these primes, exactly as elsewhere
+    /// in factor; see is_prime for what each mode uses.
     std::vector<BigInteger> order_primes;
 };
 

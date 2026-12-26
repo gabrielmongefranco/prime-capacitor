@@ -168,7 +168,14 @@ derive from the part is whether the list of prime divisors is complete, and that
 either: every listed number is proven prime with "is prime", and the list is proven complete by
 dividing the order by its entries until nothing is left. An incomplete list is refused with
 `std::invalid_argument` before any factoring starts, because it is the single place a wrong answer
-could otherwise begin. A shared factor equal to the whole part proves nothing and is never read as
+could otherwise begin. Those primality proofs run before any factoring and are not bounded by the
+option that limits how large a part the driver will prove prime, so a claim whose order has a large
+prime divisor is slow to accept even when the number itself is easy.
+
+A claim that can never work on a part is dropped there and in the parts of every later split, which
+only saves work and cannot change an answer. That happens when the base raised to the order shares
+no factor with the part, since then no divisor of the part can satisfy the first check either, and
+when a later check gives back the whole part. A shared factor equal to the whole part proves nothing and is never read as
 a certified order: 2 has order 12 modulo 91, yet only order 3 at the factor 7.
 
 Square roots use the Tonelli-Shanks method, two squares use Cornacchia's algorithm, and

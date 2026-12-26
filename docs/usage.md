@@ -889,7 +889,11 @@ Three things are worth knowing.
   number you list prime, and proves the list complete by dividing the order by
   your entries until nothing is left. An incomplete list is refused with
   `std::invalid_argument`, because that is the one input that could otherwise
-  lead to a wrong answer.
+  lead to a wrong answer. Those proofs run with `is_prime` in standard mode on
+  `thread_count` threads, before any factoring starts, and `maximum_proof_bits`
+  does not limit them. A prime divisor of a few hundred bits adds a noticeable
+  wait even to a call that has nothing to factor, so keep the order's prime
+  divisors small.
 - **The library will not find a claim for you.** You supply it. Pass at most 8,
   because each one that survives costs modular powers on every part visited.
   With the default empty list nothing changes and nothing is spent.

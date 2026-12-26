@@ -119,7 +119,7 @@ void check_options(const FactorOptions& options) {
     // A malformed claim is reported here, at the call, rather than ignored
     // while the search runs.
     for (const CertifiedOrder& claim : options.certified_orders) {
-        detail::validate_certified_order(claim);
+        detail::validate_certified_order(claim, options.thread_count);
     }
 }
 
@@ -352,8 +352,11 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
         part.order_claims = std::move(still_worth_checking);
         // Every prime factor is at least common_order + 1, so two of them
         // would make the value at least the square of that. Below the
-        // square there is room for one prime factor only.
-        if (common_order > one && part.value < (common_order + one) * (common_order + one)) {
+        // square there is room for one prime factor only. The comparison is
+        // written as a division rather than a square, because the square of
+        // the largest order the options accept does not fit in a BigInteger.
+        const BigInteger least_prime_factor = common_order + one;
+        if (common_order > one && part.value / least_prime_factor < least_prime_factor) {
             part.status = PartStatus::prime;
             part.settled = true;
             return {std::move(part)};

@@ -76,9 +76,12 @@ struct OrderCheckResult {
 /// than take the caller's word, this divides the order by each listed prime
 /// as often as it goes and insists that exactly 1 is left.
 ///
-/// Each listed prime is proven prime with the library's exact is_prime,
-/// which is why the order is capped at the size is_prime accepts.
-void validate_certified_order(const CertifiedOrder& claim);
+/// Each listed prime is proven prime with the library's exact is_prime, in
+/// standard mode and on thread_count threads, which is why the order is
+/// capped at the size is_prime accepts. That proof is extra work that
+/// FactorOptions::maximum_proof_bits does not bound, because it is about
+/// the claim rather than about a part.
+void validate_certified_order(const CertifiedOrder& claim, unsigned thread_count);
 
 /// Checks one claim against one value, using arithmetic on that value alone.
 /// The claim must already have passed validate_certified_order, and value
@@ -89,9 +92,12 @@ void validate_certified_order(const CertifiedOrder& claim);
 /// base and d for the order.
 ///
 /// 1. b^d modulo value must be 1. If it is not, the greatest common divisor
-///    of b^d - 1 and the value may still split the value; otherwise the
-///    claim is left unproven, because the congruence can hold on a divisor
-///    of the value even when it fails on the value itself.
+///    of b^d - 1 and the value splits the value when it lies strictly
+///    between 1 and the value, and the claim stays alive, because the
+///    congruence can hold on a divisor of the value even when it fails on
+///    the value itself. A divisor of 1 leaves the claim unproven and dead:
+///    no prime factor of the value divides b^d - 1, so no divisor of the
+///    value can clear this step either.
 /// 2. For each listed prime l, the greatest common divisor of b^(d/l) - 1
 ///    and the value must be 1. A divisor strictly between 1 and the value
 ///    splits it. A divisor equal to the value leaves the claim unproven and

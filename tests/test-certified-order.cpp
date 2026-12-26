@@ -116,6 +116,11 @@ void check_worked_examples() {
     CHECK_EQUAL(checked(7, claim_of(2, 12, {2, 3})), std::string("uncertified and dead"));
     // 13 is the other factor of 91, where base 2 does have order 12.
     CHECK_EQUAL(checked(13, claim_of(2, 12, {2, 3})), std::string("certified"));
+
+    // 2^5 - 1 is 31, which shares no factor with 9, so the first check gives
+    // 1. No divisor of 9 divides 31 either, so the claim is dead rather than
+    // merely unproven.
+    CHECK_EQUAL(checked(9, claim_of(2, 5, {5})), std::string("uncertified and dead"));
 }
 
 /// Values for which the claim is false, and the splits that fall out of it.
@@ -127,15 +132,17 @@ void check_failed_and_split() {
     // fails on the product and splits off 11.
     CHECK_EQUAL(checked(11 * 31, claim_of(3, 5, {5})), std::string("split 11"));
     // A claim with nothing to say about the value: 2^3 is 7 modulo 97, and
-    // the greatest common divisor of 6 and 97 is 1. The claim stays alive,
-    // because the congruence can still hold on a divisor of a larger value.
-    CHECK_EQUAL(checked(97, claim_of(2, 3, {3})), std::string("uncertified"));
+    // the greatest common divisor of 6 and 97 is 1. Nothing is proven, and
+    // the claim is dead for this value, because 97 is the only divisor
+    // above 1 and it does not divide 2^3 - 1 either.
+    CHECK_EQUAL(checked(97, claim_of(2, 3, {3})), std::string("uncertified and dead"));
     // A base that is 1 modulo the value passes the first check and then
     // fails every later one with the whole value, so it is dead.
     CHECK_EQUAL(checked(97, claim_of(98, 6, {2, 3})), std::string("uncertified and dead"));
     // A base that the value divides: every power is 0, so the first check
-    // fails and the greatest common divisor is 1.
-    CHECK_EQUAL(checked(97, claim_of(97 * 2, 6, {2, 3})), std::string("uncertified"));
+    // fails with the greatest common divisor 1, and no divisor of the value
+    // can do better, because the base is 0 modulo each of them too.
+    CHECK_EQUAL(checked(97, claim_of(97 * 2, 6, {2, 3})), std::string("uncertified and dead"));
 }
 
 /// Claims whose shape is wrong. Each must be refused before any factoring
@@ -143,7 +150,7 @@ void check_failed_and_split() {
 void check_refused_claims() {
     const std::string invalid = "std::invalid_argument";
     const auto refuse = [&invalid](const CertifiedOrder& claim) {
-        CHECK_EQUAL(exception_thrown_by([&claim] { prime_capacitor::detail::validate_certified_order(claim); }),
+        CHECK_EQUAL(exception_thrown_by([&claim] { prime_capacitor::detail::validate_certified_order(claim, 1); }),
                     invalid);
     };
 
@@ -185,13 +192,13 @@ void check_refused_claims() {
     huge_order.order = BigInteger::power_of_two(prime_capacitor::maximum_big_integer_bits);
     huge_order.order_primes = {BigInteger(2)};
     CHECK_EQUAL(exception_thrown_by([&huge_order] {
-                    prime_capacitor::detail::validate_certified_order(huge_order);
+                    prime_capacitor::detail::validate_certified_order(huge_order, 1);
                 }),
                 invalid);
     CertifiedOrder huge_base = claim_of(2, 12, {2, 3});
     huge_base.base = BigInteger::power_of_two(prime_capacitor::maximum_big_integer_bits);
     CHECK_EQUAL(exception_thrown_by([&huge_base] {
-                    prime_capacitor::detail::validate_certified_order(huge_base);
+                    prime_capacitor::detail::validate_certified_order(huge_base, 1);
                 }),
                 invalid);
 
@@ -202,7 +209,7 @@ void check_refused_claims() {
                                                   claim_of(2, 2147483647, {2147483647})};
     for (const CertifiedOrder& claim : accepted) {
         CHECK_EQUAL_AT(claim.order.to_decimal(),
-                       exception_thrown_by([&claim] { prime_capacitor::detail::validate_certified_order(claim); }),
+                       exception_thrown_by([&claim] { prime_capacitor::detail::validate_certified_order(claim, 1); }),
                        std::string("no exception"));
     }
 }
@@ -223,10 +230,22 @@ void check_large_value() {
         prime_capacitor::detail::check_certified_order(m101, claim_of(2, 202, {2, 101}));
     CHECK_EQUAL(outcome_text(dead), std::string("uncertified and dead"));
 
-    // A claim that is simply false for this value leaves it untouched.
+    // A claim that is simply false for this value proves nothing. Base 3
+    // raised to 97 shares no factor with 2^101 - 1, so no divisor of it can
+    // pass the first check either and the claim is dead.
     const OrderCheckResult wrong = prime_capacitor::detail::check_certified_order(m101, claim_of(3, 97, {97}));
     CHECK_EQUAL(wrong.outcome, OrderOutcome::uncertified);
-    CHECK(!wrong.claim_is_dead);
+    CHECK(wrong.claim_is_dead);
+
+    // A value at the capacity of BigInteger. The first check shifts the
+    // remainder of base^order down by one, which must not need a bit more
+    // than the value itself: 81 - 1 shares the factor 5 with this value, so
+    // the answer is a split rather than an exception.
+    const BigInteger capacity_value =
+        BigInteger::from_words(std::vector<std::uint64_t>(prime_capacitor::big_integer_capacity_bits / 64, ~0ULL));
+    const OrderCheckResult at_capacity =
+        prime_capacitor::detail::check_certified_order(capacity_value, claim_of(3, 4, {2}));
+    CHECK_EQUAL(outcome_text(at_capacity), std::string("split 5"));
 
     // Every split the check returns really divides the value. 2^202 - 1 is
     // divisible by 2^101 - 1 and by much else, so the claim of order 101
