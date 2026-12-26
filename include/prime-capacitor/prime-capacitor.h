@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-19
+Last Modified: 2026-12-26
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
          131,072 bits, the optional larger prime table, prime counts,
@@ -393,7 +393,14 @@ PRIME_CAPACITOR_API pc_status pc_prime_power_u64(uint64_t n, uint64_t *prime, ui
 typedef enum pc_part_status {
     PC_PART_PRIME = 0,     /* Proven prime. */
     PC_PART_COMPOSITE = 1, /* Proven composite, but not split. */
-    PC_PART_UNKNOWN = 2    /* Not proven either way: too large to test or to prove. */
+    /*
+     * Not proven either way: too large to test or to prove. A part above the
+     * 8,192-bit screening limit that is a Mersenne or Proth number and is
+     * within maximum_proof_bits is proven instead, by the exact test for its
+     * shape, unless the Proth test finds no usable base, which leaves the part
+     * unknown.
+     */
+    PC_PART_UNKNOWN = 2
 } pc_part_status;
 
 /* The defaults and limits of pc_factor_options. */
@@ -414,8 +421,10 @@ typedef enum pc_part_status {
  * - search_digits: the size, in decimal digits, of the factors that the
  *   search is set up to find. 0 turns the search off. Other values up to
  *   PC_MAXIMUM_SEARCH_DIGITS are rounded up to 20, 25, 30, and so on.
- * - maximum_proof_bits: the largest part that is proven prime. From 0 to
- *   PC_BIG_INTEGER_MAX_BITS.
+ * - maximum_proof_bits: the largest part that is proven prime. It also
+ *   decides whether a part above the 8,192-bit screening limit that is a
+ *   Mersenne or Proth number is settled by the exact test for its shape.
+ *   From 0 to PC_BIG_INTEGER_MAX_BITS.
  * - thread_count: the threads for the proofs, as for
  *   pc_is_prime_decimal_threads.
  */

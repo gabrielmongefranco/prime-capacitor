@@ -25,6 +25,8 @@ cmake --build build-factor-study --config Release --parallel 4 --target prime-ca
 python3 docs/research-notes/factor-evidence/factor-baseline.py build-factor-study/libprime-capacitor.so
 ```
 
+The probe now expects `3 * M9941` to come back as two prime parts. The library used to report the Mersenne part as unknown, and a library built before the factoring worker began using the exact tests for Mersenne and Proth parts still does; the probe fails against such a build. [Before and after the change][special]
+
 The probe requires the two exact outputs of the current factorer and checks that all reported parts multiply to the input. It separately proves the Mersenne cofactor and verifies both factors recovered from the 121-bit fixture's square root of 1. CPU seconds, wall seconds and the library binary hash can differ across builds and systems. The saved transcript includes machine and compiler information, the three original proof timings and a separate rerun. [C interface probe][probe] · [Recorded baseline results][baseline]
 
 ### Williams endpoint census
@@ -68,7 +70,7 @@ The baseline compares two public interfaces on the same integers. The census can
 ### Additional resources
 
 - [Factor research report][report] and [tested library revision][source].
-- [Public C interface probe][probe] and [recorded output][baseline].
+- [Public C interface probe][probe], [recorded output][baseline] and [the special-form change, before and after][special].
 - [Williams endpoint script][census], [saved counts][counts] and [tabular data license][data-license].
 - [Mathematical checks][checks], [order arguments][orders], [curve experiments][curves] and [geometric methods][geometry].
 
@@ -76,6 +78,7 @@ The baseline compares two public interfaces on the same integers. The census can
 [report]: ../prime-factor-research.md
 [probe]: factor-baseline.py
 [baseline]: factor-baseline.txt
+[special]: factor-special-form.txt
 [census]: williams-endpoints.py
 [counts]: williams-endpoints.tsv
 [data-license]: williams-endpoints.tsv.LICENSE.txt

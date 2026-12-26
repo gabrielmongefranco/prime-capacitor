@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-26
 Summary: Tests of the public number theory for large integers: the factoring
          driver with its options and part statuses, the p - 1, p + 1, and
          elliptic curve searches, Miller's method, and square roots and two
@@ -259,6 +259,122 @@ void check_statuses() {
     CHECK_EQUAL(answer_text(square), std::string("3^2 618970019642690137449562111^2"));
 }
 
+/// Parts above the 8,192-bit screening limit that have a shape with an exact
+/// test of its own. The caller's proof budget decides whether that test runs.
+void check_special_form_parts() {
+    // 2^9941 - 1 is prime. It is above the screening limit, so the only
+    // exact test it can get is the Lucas-Lehmer test, and the proof budget
+    // has to allow it.
+    const BigInteger m9941 = mersenne(9941);
+    FactorOptions within;
+    within.maximum_proof_bits = 9941;
+    const std::vector<FactorPart> proven = prime_capacitor::factor(m9941 * 3, within);
+    CHECK_EQUAL(proven.size(), std::size_t{2});
+    CHECK(proven.size() == 2 && proven[0].value == BigInteger(3) && proven[0].status == PartStatus::prime);
+    CHECK(proven.size() == 2 && proven[1].value == m9941 && proven[1].exponent == 1
+          && proven[1].status == PartStatus::prime);
+    CHECK(is_valid_answer(m9941 * 3, proven));
+    // is_valid_answer only reproves parts of at most 1,024 bits, so the large
+    // part is checked against the public primality test here.
+    CHECK(prime_capacitor::is_prime(m9941));
+
+    // One bit below the size of the part, the budget forbids the proof.
+    FactorOptions just_below;
+    just_below.maximum_proof_bits = 9940;
+    const std::vector<FactorPart> refused = prime_capacitor::factor(m9941 * 3, just_below);
+    CHECK_EQUAL(refused.size(), std::size_t{2});
+    CHECK(refused.size() == 2 && refused[1].value == m9941 && refused[1].status == PartStatus::unknown);
+
+    // The default budget of 1,024 bits is far below the part, so the default
+    // options leave it unknown.
+    const std::vector<FactorPart> by_default = prime_capacitor::factor(m9941 * 3);
+    CHECK_EQUAL(by_default.size(), std::size_t{2});
+    CHECK(by_default.size() == 2 && by_default[1].value == m9941
+          && by_default[1].status == PartStatus::unknown);
+
+    // A square of a Mersenne prime becomes its root with exponent 2 in the
+    // perfect-power step, and the root is what the exact test receives.
+    const BigInteger m9689 = mersenne(9689);
+    FactorOptions for_9689;
+    for_9689.maximum_proof_bits = 9689;
+    const BigInteger square = m9689 * m9689 * 7;
+    const std::vector<FactorPart> squared = prime_capacitor::factor(square, for_9689);
+    CHECK_EQUAL(squared.size(), std::size_t{2});
+    CHECK(squared.size() == 2 && squared[0].value == BigInteger(7) && squared[0].exponent == 1);
+    CHECK(squared.size() == 2 && squared[1].value == m9689 && squared[1].exponent == 2
+          && squared[1].status == PartStatus::prime);
+    CHECK(is_valid_answer(square, squared));
+
+    // 2^8209 - 1 is composite with a prime exponent and no small factor, so
+    // it keeps its shape and the Lucas-Lehmer test proves it composite. A
+    // part proven composite above the screening limit is settled rather than
+    // searched, so it comes back whole.
+    FactorOptions roomy;
+    roomy.maximum_proof_bits = 9000;
+    const BigInteger m8209 = mersenne(8209);
+    const std::vector<FactorPart> composite_mersenne = prime_capacitor::factor(m8209 * 3, roomy);
+    CHECK_EQUAL(composite_mersenne.size(), std::size_t{2});
+    CHECK(composite_mersenne.size() == 2 && composite_mersenne[1].value == m8209
+          && composite_mersenne[1].exponent == 1
+          && composite_mersenne[1].status == PartStatus::composite);
+    CHECK(is_valid_answer(m8209 * 3, composite_mersenne));
+
+    // The Fermat number 2^8192 + 1 is a Proth number with k = 1 and 8,193
+    // bits. Pepin's test proves it composite, which keeps the Proth path
+    // covered as well as the Mersenne one.
+    const BigInteger fermat = BigInteger::power_of_two(8192) + one;
+    const std::vector<FactorPart> composite_proth = prime_capacitor::factor(fermat * 5, roomy);
+    CHECK_EQUAL(composite_proth.size(), std::size_t{2});
+    CHECK(composite_proth.size() == 2 && composite_proth[1].value == fermat
+          && composite_proth[1].status == PartStatus::composite);
+    CHECK(is_valid_answer(fermat * 5, composite_proth));
+
+    // A Proth prime of 8,214 bits, proven by Proth's theorem inside the
+    // budget and left unknown one bit below it.
+    const BigInteger proth = BigInteger(13011) * BigInteger::power_of_two(8200) + one;
+    CHECK_EQUAL(proth.bit_length(), std::size_t{8214});
+    CHECK(prime_capacitor::is_prime(proth));
+    FactorOptions for_proth;
+    for_proth.maximum_proof_bits = 8214;
+    const std::vector<FactorPart> proth_proven = prime_capacitor::factor(proth * 3, for_proth);
+    CHECK_EQUAL(proth_proven.size(), std::size_t{2});
+    CHECK(proth_proven.size() == 2 && proth_proven[1].value == proth
+          && proth_proven[1].status == PartStatus::prime);
+    for_proth.maximum_proof_bits = 8213;
+    const std::vector<FactorPart> proth_refused = prime_capacitor::factor(proth * 3, for_proth);
+    CHECK_EQUAL(proth_refused.size(), std::size_t{2});
+    CHECK(proth_refused.size() == 2 && proth_refused[1].value == proth
+          && proth_refused[1].status == PartStatus::unknown);
+
+    // A part of neither shape stays unknown even with the largest budget, and
+    // must stay fast: nothing above the screening limit may be handed to the
+    // general proof.
+    const BigInteger ordinary = mersenne(4423) * mersenne(4253) * mersenne(2281);
+    FactorOptions largest_budget;
+    largest_budget.maximum_proof_bits = prime_capacitor::maximum_big_integer_bits;
+    largest_budget.search_digits = 0;
+    const std::vector<FactorPart> unrecognized = prime_capacitor::factor(ordinary, largest_budget);
+    CHECK_EQUAL(unrecognized.size(), std::size_t{1});
+    CHECK(unrecognized.size() == 1 && unrecognized[0].value == ordinary
+          && unrecognized[0].status == PartStatus::unknown);
+
+    // 2^10007 - 1 has the small factor 240169, which trial division removes.
+    // What is left is no longer of Mersenne shape, so it stays unknown. The
+    // shape must be read from the part in hand, never from the input.
+    FactorOptions for_10007;
+    for_10007.maximum_proof_bits = 10007;
+    for_10007.search_digits = 0;
+    const BigInteger m10007 = mersenne(10007);
+    const std::vector<FactorPart> stripped = prime_capacitor::factor(m10007 * 3, for_10007);
+    CHECK(stripped.size() >= 3);
+    for (const FactorPart& part : stripped) {
+        if (part.value.bit_length() > prime_capacitor::maximum_tested_cofactor_bits) {
+            CHECK_AT(part.value.bit_length(), part.status == PartStatus::unknown);
+        }
+    }
+    CHECK(is_valid_answer(m10007 * 3, stripped));
+}
+
 /// Products of random primes of 30 to 40 bits, which the default search
 /// finds, times a large random prime. Every part must come back prime.
 void check_built_numbers() {
@@ -396,6 +512,7 @@ int main(int argc, char** argv) {
         check_arguments();
         check_known_numbers();
         check_statuses();
+        check_special_form_parts();
         check_built_numbers();
         check_shared_factors();
         check_single_searches();
