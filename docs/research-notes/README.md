@@ -137,7 +137,7 @@ geometric ideas are closed, and the reasons are in
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | Skip impossible factor sums in Fermat search using a certified common order | medium | Open |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Use a certified common order to prove or split residual cofactors below the cube bound | medium | Open |
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Evaluate divisor enumeration in a certified residue class above the fourth-root threshold | low | Open |
-| [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Double the trial-factor stride for Fermat numbers with index at least two | high | Open |
+| [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Double the trial-factor stride for Fermat numbers with index at least two | high | In the library |
 | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Split the cyclotomic family Φ₅(5u²) before expanding the full integer | medium | Open |
 
 #### Number field sieve selection

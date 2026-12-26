@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 power-forms.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-26
 Summary: C++17 interface for numbers of the form b^n + c that works without
          building the number: the remainder of b^n + c modulo m, whether m
          divides it, the exact exponent of a prime in b^n - 1 and b^n + 1,
@@ -161,8 +161,11 @@ enum class PowerFormSign {
 /// whose order is small enough that b^order - 1 fits in 64 bits are found by
 /// factoring that number. For each larger order o, the search tries
 /// p = 1 + j * s for j = 1, 2, 3, ..., with s the least common multiple of 2
-/// and o, and a step that is a multiple of another step is skipped. For b = 2
-/// and an odd n it also skips the numbers outside the classes 1 and 7 modulo 8
+/// and o, and a step that is a multiple of another step is skipped. For the
+/// Fermat numbers 2^(2^j) + 1 with j of at least 2, every prime factor is
+/// 1 modulo 2^(j+2), which is twice the order, so the search steps by twice
+/// the order there and tries half as many numbers. For b = 2 and an odd n it
+/// also skips the numbers outside the classes 1 and 7 modulo 8
 /// (for 2^n - 1) or 1 and 3 modulo 8 (for 2^n + 1). The project's research
 /// page notes that the Great Internet Mersenne Prime Search (GIMPS) trial
 /// factors 2^p - 1, for a prime p, by trying only numbers of the form
@@ -191,7 +194,7 @@ enum class PowerFormSign {
 ///    a base other than 2 needs a full modular power with an exponent of 14
 ///    bits and has no classes modulo 8.
 ///  - (2, 2^32, plus_one, 2^30) returns an empty list at once, because the
-///    only possible order is 2^33, whose step is above the limit.
+///    only possible order is 2^33, whose step, 2^34, is above the limit.
 ///
 /// Throws std::invalid_argument when b is below 2, when n is 0, when limit is
 /// below 2, or when sign is not one of the two values above. Throws std::length_error in the extreme case that

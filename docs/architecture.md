@@ -820,7 +820,9 @@ The diagram shows which parts each new module uses. In words:
   2n but not n. When b^o - 1 fits in 64 bits, the library factors it to find
   the primes of that order. For each larger order, it tries p = 1 + j * s,
   with s the least common multiple of 2 and o, and skips a step that is a
-  multiple of another step. For b = 2 and an odd n, it also skips the numbers
+  multiple of another step. For the Fermat numbers 2^(2^j) + 1 with j of at
+  least 2, every prime factor is 1 modulo 2^(j+2), so the step is twice the
+  order and half as many numbers are tried. For b = 2 and an odd n, it also skips the numbers
   outside the two classes modulo 8 that a factor must lie in. Each number left
   is divided by 3, 5, 7, 11, and 13, then gets one modular power. A number
   that passes is proven prime with the 64-bit "is prime" before it is

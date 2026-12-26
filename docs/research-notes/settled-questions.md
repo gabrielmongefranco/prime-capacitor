@@ -11,9 +11,9 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-This page records nine research questions that are now closed. Seven of them were
+This page records ten research questions that are now closed. Seven of them were
 measured or worked out far enough to show that the library should not change, and
-two closed because the work shipped. Each section says what was asked, what was
+three closed because the work shipped. Each section says what was asked, what was
 measured, and how far the answer really reaches. Read it before you reopen any of
 these ideas, because most of the measuring has already been done.
 
@@ -102,6 +102,38 @@ holds `bench.cpp`, `run.py` and the CSV files, but not the follow-up's `build.sh
 build mode `PRIME_CAPACITOR_FORCE_PORTABLE_MULTIPLY`, the `taskset` run recipe, or the
 macro dump that records which multiplication kernel each build selected. Anyone repeating
 the sweep has to rebuild those parts.
+
+### A doubled trial stride for Fermat numbers, now in the library
+
+Issue [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) asked the
+small-factor search to try half as many numbers for a Fermat number, that is a number
+2^(2^j) + 1. It shipped, so it closes for the same reason as the two changes above.
+
+The argument is short. If an odd prime p divides 2^(2^j) + 1, then the order of 2
+modulo p is exactly 2^(j+1). For j of at least 2 that order is a multiple of 8, so p is
+1 modulo 8, and the supplementary law of quadratic reciprocity then says 2 is a square
+modulo p. The order therefore divides half of p - 1, which makes p equal to 1 modulo
+2^(j+2). The [orders and power forms](factor-orders-and-power-forms.md) page carries the
+same derivation. `plan_search` in `src/power-forms.cpp` now pushes twice the order as
+the step for base 2 with the plus-one form and an exponent that is a power of two of at
+least 4, and keeps the order itself in every other case.
+
+Three details are worth keeping.
+
+- The saving is exact rather than statistical. For 2^64 + 1 up to a limit of 2^30, the
+  search used to walk 8,388,607 numbers at a step of 128 and now walks 4,194,303 at a
+  step of 256. The numbers that survive division by 3, 5, 7, 11 and 13, and so cost a
+  modular power, fall from 3,218,008 to 1,609,005. Elapsed time was measured on a shared
+  container rather than the project's reference machine, so the candidate count is the
+  figure to quote; the timings are in the pull request rather than here.
+- The condition that j be at least 2 is the precondition of the proof, not a reachable
+  branch. For j = 1 the number is 5 and its factor 5 is 5 modulo 8, so the stronger
+  stride would be wrong there. Every Fermat number with j below 6 is small enough that
+  the library factors it outright, so no call through the public interface can reach the
+  condition. It is written down because the direct-factoring threshold could move.
+- Base 4 and the other powers of two are left on the generic path. 4^(2^j) + 1 is a
+  Fermat number too, but the proof above is written about the order of 2, so widening
+  the case carries its own proof obligation.
 
 ### Parallel screening before the exact neighbor proof
 
@@ -301,6 +333,7 @@ square form factorization on the same inputs and came in below N^(1/4).
 | [#71](https://github.com/gabrielmongefranco/prime-capacitor/issues/71) | Remove small primes from the cofactor only, or raise the stripping bound to 2^22? | No. Residuals matched on 76 curve orders, stock was about 15 percent faster at a median of 0.412 against 0.474 seconds, the end-to-end control was a wash, and the raised bound proved nothing new. | A re-test that charges the prime-product build and every repeated greatest common divisor, including memory, and still shows a repeatable gain. |
 | [#72](https://github.com/gabrielmongefranco/prime-capacitor/issues/72) | Generate an exact-size prime with a transferable certificate? | Yes, and it shipped as `construct_prime`, with fixed bases, a 4,096 sieve bound and sizes from 2 to 16,384 bits. | Nothing. Threads and batching are [#74](https://github.com/gabrielmongefranco/prime-capacitor/issues/74); a guaranteed search window is [#114](https://github.com/gabrielmongefranco/prime-capacitor/issues/114). |
 | [#76](https://github.com/gabrielmongefranco/prime-capacitor/issues/76) | Square with Karatsuba and one shared scratch buffer in the Lucas-Lehmer loop? | Yes, and it shipped in pull request [#119](https://github.com/gabrielmongefranco/prime-capacitor/pull/119). All 193 median ratios beat the schoolbook square, the smallest by 1.041 times. | Nothing. Which outer threshold to ship on a given processor is a release tuning choice, not research. |
+| [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Step by twice the order when searching for factors of a Fermat number? | Yes, and it shipped. Every prime factor of 2^(2^j) + 1 with j of at least 2 is 1 modulo 2^(j+2), so half the candidates can never be factors. For 2^64 + 1 up to 2^30 the candidate count falls from 8,388,607 to 4,194,303. | Nothing for base 2. Widening it to base 4, or to any other power of two, needs its own proof and its own measurement. |
 | [#80](https://github.com/gabrielmongefranco/prime-capacitor/issues/80) | Use a smaller witness bound for the exact Miller-Rabin test? | No. Built and measured, then left out, because the exactness would rest on an unreviewed lemma and the saving is 7 to 13 percent. See [the page on it](smaller-witness-bound.md). | A number theorist's review of the containment lemma. |
 | [#83](https://github.com/gabrielmongefranco/prime-capacitor/issues/83) | Find the least prime above an integer by bisection on exact prime counts? | No. Bisection lost to direct search by four to five orders of magnitude, and a prefix query would have to cost about 19 nanoseconds to match it. | A published counting engine with finite operation and memory estimates over a useful input range. |
 | [#107](https://github.com/gabrielmongefranco/prime-capacitor/issues/107) | Split N from the integer points on the unit slice of the cone u^2 - v^2 = 4Nz^2? | No. For odd N the slice is Fermat's difference of squares, which the library already has, and points above the slice such as (19, -11, 2) for N = 15 dehomogenize to fractions such as 30 / 4. | A cheap way to produce integer points at z > 1 that dehomogenize to whole numbers, beating `fermat_search` on the same inputs. |
@@ -309,7 +342,7 @@ square form factorization on the same inputs and came in below N^(1/4).
 
 ### Conclusion
 
-Seven of these nine questions were answered no, and the library stays as it is. Two
+Seven of these ten questions were answered no, and the library stays as it is. Three
 shipped, and their real parameters are recorded above. If you are thinking about any of
 them again, start from the last column of the table above, because the rest of the work
 has already been done and repeating it will not change the answer. The scripts and raw
