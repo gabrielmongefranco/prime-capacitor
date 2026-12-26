@@ -96,8 +96,8 @@ current round of work.
 
 ### Factoring
 
-This is a later phase. The ideas below are recorded so they are not lost; none
-of them is being built yet, and the
+This is a later phase. The ideas below are recorded so they are not lost. One
+of them, issue #99, is now in the library, and the rest are unbuilt. The
 [factoring research report](prime-factor-research.md) carries the detail. The
 project's existing [factoring guide](../factoring-and-proofs.md) and
 [factoring research page](../research-factoring.md) describe what the library
@@ -174,8 +174,9 @@ Counted as issues, twenty-four sit on the prime side. Seven are now in the
 library, four were measured and closed without a change, and thirteen are still
 open, each with its own section in
 [Open research questions on finding and proving primes](open-questions-primes.md).
-Twenty-eight factoring ideas are recorded for a later phase; three of them are
-closed and the rest are described in
+Twenty-eight factoring ideas are recorded for a later phase. Three of them are
+closed, one is now in the library, and the other twenty-four are open. The
+twenty-five that are not closed are described in
 [Open research questions on factoring](open-questions-factoring.md). To pick up
 any one of them, open its issue and read the section the table points to.
 

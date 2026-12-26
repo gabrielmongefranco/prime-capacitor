@@ -11,12 +11,13 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-Factoring is a later phase of this project, and none of the ideas below is built.
-This page records what each open factoring issue adds on top of the four factoring
-reports: the proofs that were only sketched there, the worked examples, the exact
-costs, the work that has to come first, and the parts nobody has measured. Read it
-when you are about to pick one of these issues up, so you start from what is already
-settled instead of rediscovering it.
+Factoring is a later phase of this project. One idea below,
+[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99), is now in the
+library, and the rest are unbuilt. This page records what each factoring issue adds
+on top of the four factoring reports: the proofs that were only sketched there, the
+worked examples, the exact costs, the work that has to come first, and the parts
+nobody has measured. Read it when you are about to pick one of these issues up, so
+you start from what is already settled instead of rediscovering it.
 
 ### Scope of this page
 
@@ -34,13 +35,14 @@ A cofactor is the part of a number that is left once the factors found so far ha
 been divided out. The greatest common divisor of two numbers, written `gcd` here, is
 the largest number that divides both.
 
-Each issue below, and the table at the end, carries one of four labels for how
+Each issue below, and the table at the end, carries one of these labels for how
 strong its evidence is.
 
 - Measured: somebody ran it and recorded numbers.
 - Prototyped: the mathematics is checked by a small program, with no timing.
 - Derived only: the mathematics is proved on paper, with no program and no timing.
 - Speculative: the idea rests on published work that nobody here has tried.
+- In the library: the idea is built, and the row is kept so it is not lost.
 
 ### Cofactors and divisors that appear on the way
 

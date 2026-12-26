@@ -458,9 +458,9 @@ void check_search_examples() {
                                                                   largest_64_bit_value),
                       {});
 
-    // A control for the minus-one form: 257 divides 2^128 - 1 and not
-    // 2^128 + 1, so both the old step of 256 and the doubled step of 512 give
-    // an empty answer here, and the minus-one search is unaffected.
+    // A control for the minus-one form: 257 is 1 modulo 256 but not 1 modulo
+    // 512, and it divides 2^128 - 1 rather than 2^128 + 1, so the plus-one
+    // answer is empty whichever stride the search takes.
     check_factor_list("2^128 + 1 up to 1000", find_small_factors_of_power(2, 128, plus, 1000), {});
     check_factor_list("2^128 - 1 up to 1000", find_small_factors_of_power(2, 128, minus, 1000),
                       {{3, 1}, {5, 1}, {17, 1}, {257, 1}, {641, 1}});

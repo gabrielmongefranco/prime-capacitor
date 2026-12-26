@@ -160,7 +160,7 @@ enum class PowerFormSign {
 /// it divides n for b^n - 1, or divides 2n but not n for b^n + 1. The primes
 /// whose order is small enough that b^order - 1 fits in 64 bits are found by
 /// factoring that number. For each larger order o, the search tries
-/// p = 1 + j * s for j = 1, 2, 3, ..., with s the least common multiple of 2
+/// p = 1 + k * s for k = 1, 2, 3, ..., with s the least common multiple of 2
 /// and o, and a step that is a multiple of another step is skipped. For the
 /// Fermat numbers 2^(2^j) + 1 with j of at least 2, every prime factor is
 /// 1 modulo 2^(j+2), which is twice the order, so the search steps by twice

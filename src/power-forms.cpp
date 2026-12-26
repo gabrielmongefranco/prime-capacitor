@@ -349,7 +349,7 @@ bool power_is_plus_or_minus_one(std::uint64_t b, std::uint64_t exponent, std::ui
     return power == (plus_one ? arithmetic.minus_one() : arithmetic.one());
 }
 
-/// Tries every candidate p = 1 + j * step up to limit and adds to found each
+/// Tries every candidate p = 1 + k * step up to limit and adds to found each
 /// prime p that divides b^n - 1 or b^n + 1.
 void search_class(std::uint64_t b, std::uint64_t n, bool plus_one, std::uint64_t step, std::uint64_t limit,
                   bool use_classes_modulo_8, std::vector<std::uint64_t>& found) {

@@ -125,7 +125,7 @@ Three details are worth keeping.
   step of 256. The numbers that survive division by 3, 5, 7, 11 and 13, and so cost a
   modular power, fall from 3,218,008 to 1,609,005. Elapsed time was measured on a shared
   container rather than the project's reference machine, so the candidate count is the
-  figure to quote; the timings are in the pull request rather than here.
+  figure to quote and no timing is recorded here.
 - The condition that j be at least 2 is the precondition of the proof, not a reachable
   branch. For j = 1 the number is 5 and its factor 5 is 5 modulo 8, so the stronger
   stride would be wrong there. Every Fermat number with j below 6 is small enough that
