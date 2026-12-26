@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-big-factor.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-26
 Summary: Tests of bounded factoring of large integers: factor_with_bound,
          SmallPrimeProducts, and the tree of prime products and trial
          division behind them. Each input is built from known primes with
@@ -764,31 +764,107 @@ void check_tree_shape() {
     }
 }
 
+/// Requires that divisor is a proper divisor of n: above 1, below n, and
+/// leaving no remainder.
+void check_divides(const std::string& name, const ReferenceWords& n, const ReferenceWords& divisor) {
+    CHECK_AT(name, detail::compare(divisor, reference_from(1)) > 0);
+    CHECK_AT(name, detail::compare(divisor, n) < 0);
+    CHECK_AT(name, detail::divide(n, divisor).remainder.empty());
+}
+
 /// The strong probable-prime test to base 2 that classifies cofactors, on
 /// numbers whose answers are known: the primes 3 and 2^127 - 1 pass, and so
 /// do the composite numbers 2,047 = 23 * 89, 2^67 - 1, and 2^128 + 1, which
 /// are strong pseudoprimes to base 2. 9, (2^61 - 1) * (2^31 - 1), and
 /// 2^8192 - 1 fail.
+///
+/// Each number is also tested with a divisor sink. The answer must be the
+/// same, and the sink must hold the divisor that the test's own sequence of
+/// squares exposes, or nothing when that sequence never reaches 1 from a
+/// square root of 1 other than 1 and -1. The divisors below were computed
+/// from the definition of the test.
+///
+/// (2^122 - 1) / 3 and 1,296,198,694,153,288,947,529, which is
+/// 6,000,307 * 12,000,613 * 18,000,919, expose a divisor inside the loop of
+/// squarings, and so does 341 = 11 * 31 on a one-word number. 645 and 1,387
+/// expose one only on the squaring that follows the loop, which is the step
+/// that reaches 2^(n - 1). The divisor of 1,296,198,694,153,288,947,529 is
+/// composite, so a caller must not assume a prime divisor.
 void check_strong_test_to_base_2() {
     const ReferenceWords two_to_128_plus_1{1, 0, 1};
+    // (2^122 - 1) / 3 = 768,614,336,404,564,651 * 2,305,843,009,213,693,951.
+    ReferenceWords mersenne_122_third = mersenne_number(122);
+    CHECK_EQUAL(reference_divide_small(mersenne_122_third, 3), std::uint64_t{0});
+    const ReferenceWords carmichael_71_bit = test_support::multiply_words(
+        test_support::multiply_words(reference_from(6000307), reference_from(12000613)),
+        reference_from(18000919));
     struct Case {
         std::string name;
         ReferenceWords n;
         bool passes;
+        /// The divisor the test exposes, or empty when it exposes none.
+        ReferenceWords divisor;
     };
     const Case cases[] = {
-        {"3", reference_from(3), true},
-        {"2047", reference_from(2047), true},
-        {"9", reference_from(9), false},
-        {"2^67 - 1", mersenne_number(67), true},
-        {"2^127 - 1", mersenne_number(127), true},
-        {"2^128 + 1", two_to_128_plus_1, true},
+        {"3", reference_from(3), true, {}},
+        {"2047", reference_from(2047), true, {}},
+        {"9", reference_from(9), false, {}},
+        {"2^67 - 1", mersenne_number(67), true, {}},
+        {"2^127 - 1", mersenne_number(127), true, {}},
+        {"2^128 + 1", two_to_128_plus_1, true, {}},
         {"(2^61 - 1) * (2^31 - 1)", test_support::multiply_words(mersenne_number(61), reference_from(2147483647)),
-         false},
-        {"2^8192 - 1", mersenne_number(8192), false},
+         false, {}},
+        {"2^8192 - 1", mersenne_number(8192), false, {}},
+        {"(2^122 - 1) / 3", mersenne_122_third, false, reference_from(2305843009213693951ULL)},
+        {"6000307 * 12000613 * 18000919", carmichael_71_bit, false, reference_from(108011040282133ULL)},
+        {"341", reference_from(341), false, reference_from(31)},
+        {"645", reference_from(645), false, reference_from(129)},
+        {"1387", reference_from(1387), false, reference_from(73)},
     };
     for (const Case& test : cases) {
         CHECK_EQUAL_AT(test.name, detail::passes_strong_test_to_base_2(test.n), test.passes);
+        // A sink that already holds something must not be mistaken for a
+        // divisor of this number.
+        ReferenceWords sink = reference_from(12345);
+        CHECK_EQUAL_AT(test.name, detail::passes_strong_test_to_base_2(test.n, &sink), test.passes);
+        CHECK_AT(test.name, sink == test.divisor);
+        if (!sink.empty()) {
+            check_divides(test.name, test.n, sink);
+        }
+    }
+}
+
+/// Random odd numbers with no factor below 2^20, through the strong test to
+/// base 2 with a divisor sink. The answer must be the one the test gives
+/// without a sink, and the sink must be empty or hold a checked proper
+/// divisor. Numbers of this size almost never expose one, which is the
+/// honest expectation: the invariant is what is being checked here, not a
+/// rate.
+void check_screen_divisor_sweep() {
+    RandomGenerator random(0x5eed0107);
+    const int rounds = test_support::TierValue<int>{64, 4000}.value();
+    for (int round = 0; round < rounds; ++round) {
+        ReferenceWords value(static_cast<std::size_t>(2 + random.next_below(3)));
+        for (std::uint64_t& word : value) {
+            word = random.next();
+        }
+        value.back() |= std::uint64_t{1} << 63;
+        value[0] |= 1u;
+        const BigInteger n = to_big(value);
+        if (prime_capacitor::factor_with_bound(n, 1u << 20).cofactor != n) {
+            continue; // It has a factor below 2^20, which is not this sweep.
+        }
+        const std::string input = "random number " + std::to_string(round);
+        ReferenceWords sink;
+        const bool with_sink = detail::passes_strong_test_to_base_2(value, &sink);
+        CHECK_EQUAL_AT(input, with_sink, detail::passes_strong_test_to_base_2(value));
+        if (with_sink) {
+            CHECK_AT(input, sink.empty());
+            continue;
+        }
+        if (!sink.empty()) {
+            check_divides(input, value, sink);
+        }
     }
 }
 
@@ -836,6 +912,7 @@ int main(int argc, char** argv) {
         check_tree_against_trial_division();
         check_tree_shape();
         check_strong_test_to_base_2();
+        check_screen_divisor_sweep();
         check_trial_division_threshold();
         check_defect_detection();
 #endif

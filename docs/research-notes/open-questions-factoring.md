@@ -79,24 +79,46 @@ cofactors, composite Mersenne inputs, and checks that multiplicities, the
 reconstructed product and the three-way prime, composite and unknown distinction all
 survive through both public interfaces. Evidence: measured.
 
-#### Issue #87: keeping a divisor found during a primality check
+#### Issue #87: keeping a divisor found during a primality check (in the library)
 
-[#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) would keep
-the divisor that a Miller-Rabin squaring step exposes. The
+[#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) is built. The
+strong test to base 2 that `factor` uses to screen a part now keeps the divisor that
+its own squaring step exposes, and the factoring worker splits the part with it
+before any search. The notes below are what the work found; they correct two claims
+that were written before it. The
 [factoring report](prime-factor-research.md) gives the 121-bit example. The general
 identity behind it is short: for odd `N`, `N` divides `(x - 1)(x + 1)` and
 `gcd(x - 1, x + 1)` divides 2, so a residue `x` that is neither `+1` nor `-1` spreads
 the odd prime powers of `N` across the two sides and `1 < gcd(x - 1, N) < N`.
 
 The honest limit is that most Miller-Rabin failures produce no nontrivial square
-root of 1 at all. Those still prove the number composite but give no divisor, and
-how often that happens on ordinary inputs has never been counted.
+root of 1 at all. Those still prove the number composite but give no divisor. The
+counts, taken while the work was done and reproducible from the definition of the
+test:
+
+- Of the 421,502 odd composites below 10^6, 421,257 fail the Fermat test to base 2
+  and so can never expose a square root of 1. Of the 245 that are Fermat
+  pseudoprimes to base 2, 46 pass the strong test, 96 expose a root inside the loop
+  of squarings, and 103 expose one only on the squaring that follows the loop. Every
+  base-2 Fermat pseudoprime that fails the strong test gives a divisor, which is what
+  the identity predicts, but only about half of them give it without that last
+  squaring, which is why the library takes it.
+- Of 20,000 random odd 128-bit numbers with no factor below 2^20, 5,579 are prime and
+  none of the 14,421 composites exposed a root. At that size the divisor is a windfall
+  on a path that has already failed, not a factoring method.
+- Of the first 300 Carmichael numbers of Chernick's form above 2^64, 42 pass the
+  strong test to base 2 and all 258 that fail it expose a root inside the loop.
 
 The negative baseline used a trial bound of 1,048,576, a proof budget of 1,024 bits
 and no elective factor search. That call cost 2.026 milliseconds of processor time
 and returned the single composite part
 1772303994379887830538409413707126101. A separate exact primality call on the same
-fixture cost 14.5 microseconds. Reproduce the identity by running the test
+fixture cost 14.5 microseconds. The same call on the machine the work was done on,
+with a release build, took 1.81 milliseconds before the change and 1.80
+milliseconds after it, and now returns the two primes 768614336404564651 and
+2305843009213693951. With the default search switched on, the same call fell from
+131 milliseconds to 1.8 milliseconds, because the split arrives before the search
+starts. Reproduce the identity by running the test
 `test_m121_square_root` from
 `docs/research-notes/factor-evidence/factor-identities.py`. It asserts that
 `N - 1 = 4d` with `d` odd, that `2^d` is `2^61`, that `(2^61)^2` is 1, and that the
@@ -105,23 +127,34 @@ two greatest common divisors multiply back to `N`.
 Three practical points sit outside the report. The residue is held in Montgomery
 form, a representation that speeds up repeated multiplication, so it has to be
 converted back before any greatest common divisor is taken. Each proposed divisor
-should be verified by division before both parts go to the existing worker. The
-library already contains the exact pattern to copy, in `factor_from_base` in
-`src/big-modular.cpp`: it squares into a separate buffer, converts the previous value
-out of Montgomery form when the new one is 1, takes the greatest common divisor, and
-treats a trivial result as an internal defect. The cost is one extra buffer and one
-copy per squaring.
+is verified by division before both parts go to the existing worker. The pattern came
+from `factor_from_base` in `src/big-modular.cpp`: square into a separate buffer,
+convert the previous value out of Montgomery form when the new one is 1, take the
+greatest common divisor, and treat a trivial result as an internal defect. The cost
+is one extra buffer and one copy per squaring, and only for a caller that asks for a
+divisor. One detail does not carry over: `factor_from_base` swaps its two buffers,
+which `finishes` must not do, because the tail that the lanes share is handed a
+reference into a vector that a separate array of pointers also points into. The
+screen copies instead.
 
-The issue is pinned to an older commit, and the shared-tail work from issue
-[#82](https://github.com/gabrielmongefranco/prime-capacitor/issues/82) has landed since.
-`finishes_shared` now enters the tail at a shifted sequence index, and when the entering
-value is already 1 the preceding residue was never computed, so no divisor is available
-on that path. For the 121-bit fixture this does not matter, because `N - 1` has only two
-factors of two and the shift is zero. For a modulus with many factors of two, the useful
-residue will often be missing unless the retry path is instrumented too. The issue also
-leaves one contract question open: whether a divisor found during screening should be
-kept at all when the caller has switched elective factor search off. Evidence:
-prototyped.
+An earlier version of this section said that the shared-tail work from issue
+[#82](https://github.com/gabrielmongefranco/prime-capacitor/issues/82) hides the
+residue. Reading the code settled it the other way. The screen this issue is about,
+`passes_base_2` in `src/big-primality.cpp`, raises 2 over the odd part and calls
+`finishes` directly, so it never uses the shared exponent, whatever the number of
+factors of two in `N - 1`. On the path that does use it, `finishes_shared` already
+raises the base over the odd part again whenever its shift is not zero, so the tail
+that `finishes` runs sees the whole sequence there too. The only case with no residue
+at all is a shift of zero with an entering value of 1, and then the whole sequence is
+1 and no square root of 1 exists to find.
+
+The contract question the issue left open was whether a divisor found during screening
+should be kept when the caller has switched the elective search off. It is kept, always.
+The arithmetic has already been done, the result is checked by division, and the issue's
+own reproduction switches the search off. The documented sentence that 0 finds "only the
+primes up to `trial_division_bound`" was reworded for it, and a caller with the search
+off can now get two parts where one composite part came back before. Evidence: in the
+library.
 
 #### Issue #88: reusing the first screening result
 
@@ -130,7 +163,9 @@ library testing the same cofactor to base 2 twice. The reuse is sound because fo
 `N - 1 = 2^s * d` with `d` odd, the value `2^d mod N` and the whole squaring sequence
 are fixed by `N` and the base. It is sound for the same number and the same base
 only, and it does not transfer to a divisor, to a quotient, or to a part already
-recorded as unknown.
+recorded as unknown. It also does not transfer to the divisor that the base-2 test now
+exposes: a cache that records only the true-or-false answer would throw that divisor
+away, and the work of issue #87 with it, so any cache has to carry the divisor too.
 
 Two states have to stay apart. A base-2 pass proves nothing above the fixed-base
 range, so an unknown status can mean either that the number was tested and passed

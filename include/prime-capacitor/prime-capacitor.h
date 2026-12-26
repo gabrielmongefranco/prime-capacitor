@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-19
+Last Modified: 2026-12-26
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
          131,072 bits, the optional larger prime table, prime counts,
@@ -392,7 +392,7 @@ PRIME_CAPACITOR_API pc_status pc_prime_power_u64(uint64_t n, uint64_t *prime, ui
 /* What is known about one part of a large factorization. */
 typedef enum pc_part_status {
     PC_PART_PRIME = 0,     /* Proven prime. */
-    PC_PART_COMPOSITE = 1, /* Proven composite, but not split. */
+    PC_PART_COMPOSITE = 1, /* Proven composite, but no divisor of it was found. */
     PC_PART_UNKNOWN = 2    /* Not proven either way: too large to test or to prove. */
 } pc_part_status;
 
@@ -412,7 +412,9 @@ typedef enum pc_part_status {
  * - trial_division_bound: the primes up to it are found exactly. From 2 to
  *   PC_MAXIMUM_TRIAL_DIVISION_BOUND.
  * - search_digits: the size, in decimal digits, of the factors that the
- *   search is set up to find. 0 turns the search off. Other values up to
+ *   search is set up to find. 0 turns the search off, so no time is spent
+ *   looking for a factor; a part is still split when the test to base 2
+ *   exposes a divisor of it at no extra cost. Other values up to
  *   PC_MAXIMUM_SEARCH_DIGITS are rounded up to 20, 25, 30, and so on.
  * - maximum_proof_bits: the largest part that is proven prime. From 0 to
  *   PC_BIG_INTEGER_MAX_BITS.
