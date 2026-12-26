@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-power-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-26
 Summary: Tests for numbers of the form b^n + c without building them: the
          remainder and divisibility checks against expanded numbers and an
          independent modular power, the exact prime exponents against
@@ -420,8 +420,50 @@ void check_search_examples() {
     // The order of 2 is 64, and 2^32 + 1 fits in 64 bits, so it is factored.
     check_factor_list("2^32 + 1", find_small_factors_of_power(2, 32, plus, std::uint64_t{1} << 23),
                       {{641, 1}, {6700417, 1}});
-    // The order of 2 is 128, and 2^64 + 1 does not fit, so the step is 128.
+    // The order of 2 is 128, and 2^64 + 1 does not fit, so it is searched.
+    // Every prime factor of a Fermat number 2^(2^j) + 1 is 1 modulo 2^(j+2),
+    // so the step is 256 rather than the order 128.
     check_factor_list("2^64 + 1", find_small_factors_of_power(2, 64, plus, std::uint64_t{1} << 20), {{274177, 1}});
+    // The published factor 274177 is 1071 * 256 + 1, so it is the first
+    // member of its class that the search reaches, and the limits on either
+    // side of it pin down where the walk starts and stops.
+    check_factor_list("2^64 + 1 up to 274176", find_small_factors_of_power(2, 64, plus, 274176), {});
+    check_factor_list("2^64 + 1 up to 274177", find_small_factors_of_power(2, 64, plus, 274177), {{274177, 1}});
+    check_factor_list("2^64 + 1 up to 274178", find_small_factors_of_power(2, 64, plus, 274178), {{274177, 1}});
+
+    // Completeness for the two Fermat numbers that take the search path,
+    // checked against divisibility one prime at a time, which shares no code
+    // with the search. 2^256 + 1 has no factor anywhere near this limit, and
+    // the sweep proves the empty answer rather than assuming it.
+    const std::uint64_t fermat_limit = std::uint64_t{1} << 20;
+    const std::uint64_t fermat_exponents[] = {64, 256};
+    for (const std::uint64_t exponent : fermat_exponents) {
+        const std::vector<PrimeFactor> found = find_small_factors_of_power(2, exponent, plus, fermat_limit);
+        std::size_t next_fermat = 0;
+        for (const std::uint64_t prime : primes_up_to(fermat_limit)) {
+            const bool divides = divides_power_plus_constant(prime, 2, exponent, 1);
+            const bool listed = next_fermat < found.size() && found[next_fermat].prime == prime;
+            CHECK_EQUAL_AT(prime, listed, divides);
+            if (listed) {
+                ++next_fermat;
+            }
+        }
+        CHECK_EQUAL_AT(exponent, next_fermat, found.size());
+    }
+
+    // n = 2^62 is the largest exponent whose doubled step would need 2^64.
+    // No 64-bit number above 1 is 1 modulo 2^64, so the answer is empty and
+    // the search must not form a step at all.
+    check_factor_list("2^(2^62) + 1", find_small_factors_of_power(2, std::uint64_t{1} << 62, plus,
+                                                                  largest_64_bit_value),
+                      {});
+
+    // A control for the minus-one form: 257 is 1 modulo 256 but not 1 modulo
+    // 512, and it divides 2^128 - 1 rather than 2^128 + 1, so the plus-one
+    // answer is empty whichever stride the search takes.
+    check_factor_list("2^128 + 1 up to 1000", find_small_factors_of_power(2, 128, plus, 1000), {});
+    check_factor_list("2^128 - 1 up to 1000", find_small_factors_of_power(2, 128, minus, 1000),
+                      {{3, 1}, {5, 1}, {17, 1}, {257, 1}, {641, 1}});
 
     // 2^64 - 1 has the divisors 51, 85, 257, and others, which give several
     // steps. Each prime up to 10^4 is also checked on its own.
@@ -452,7 +494,7 @@ void check_search_examples() {
     check_factor_list("3^1 - 1 up to 2", find_small_factors_of_power(3, 1, minus, 2), {{2, 1}});
     check_factor_list("3^4 - 1 up to 4", find_small_factors_of_power(3, 4, minus, 4), {{2, 4}});
     // The only possible order of a prime factor of 2^(2^32) + 1 is 2^33, whose
-    // step is above the limit, so nothing is tried.
+    // step, 2^34, is above the limit, so nothing is tried.
     check_factor_list("2^(2^32) + 1", find_small_factors_of_power(2, two_to_32, plus, std::uint64_t{1} << 30), {});
     // With the largest limit, the one candidate for 2^q - 1 with
     // q = 2^63 - 25, a prime, is 2q + 1 = 2^64 - 49, which is composite (a
