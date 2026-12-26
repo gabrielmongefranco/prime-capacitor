@@ -288,11 +288,14 @@ struct FactorOptions {
     /// The size, in decimal digits, of the prime factors that the search is
     /// set up to find. 0 turns the search off, so no time is spent looking
     /// for a factor. A part can still be split without the search, when the
-    /// strong probable-prime test to base 2 exposes a divisor of it at no
-    /// extra cost; see step 3 of factor. Other values from 1 to
-    /// maximum_search_digits are rounded up to the next row of the curve
-    /// table: 20, 25, 30, and so on to 65. Each row takes several times as
-    /// long as the one before it. The default is 20.
+    /// strong probable-prime test to base 2 exposes a divisor of it as a
+    /// by-product of work it has already done. The divisor itself is nearly
+    /// free, but splitting is not: the two new parts go through the rest of
+    /// the steps, so a part that splits can cost one or two primality proofs
+    /// of parts no larger than maximum_proof_bits. See step 3 of factor.
+    /// Other values from 1 to maximum_search_digits are rounded up to the
+    /// next row of the curve table: 20, 25, 30, and so on to 65. Each row
+    /// takes several times as long as the one before it. The default is 20.
     unsigned search_digits = PC_DEFAULT_SEARCH_DIGITS;
 
     /// The largest part, in bits, that is proven prime with is_prime. A part

@@ -414,7 +414,10 @@ typedef enum pc_part_status {
  * - search_digits: the size, in decimal digits, of the factors that the
  *   search is set up to find. 0 turns the search off, so no time is spent
  *   looking for a factor; a part is still split when the test to base 2
- *   exposes a divisor of it at no extra cost. Other values up to
+ *   exposes a divisor of it as a by-product of work already done. The
+ *   divisor itself is nearly free, but the two new parts go through the rest
+ *   of the steps, so a part that splits can cost one or two primality proofs
+ *   of parts no larger than maximum_proof_bits. Other values up to
  *   PC_MAXIMUM_SEARCH_DIGITS are rounded up to 20, 25, 30, and so on.
  * - maximum_proof_bits: the largest part that is proven prime. From 0 to
  *   PC_BIG_INTEGER_MAX_BITS.

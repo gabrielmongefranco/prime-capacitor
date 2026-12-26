@@ -11,12 +11,12 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-Factoring is a later phase of this project, and none of the ideas below is built.
-This page records what each open factoring issue adds on top of the four factoring
-reports: the proofs that were only sketched there, the worked examples, the exact
-costs, the work that has to come first, and the parts nobody has measured. Read it
-when you are about to pick one of these issues up, so you start from what is already
-settled instead of rediscovering it.
+Factoring is a later phase of this project. Of the ideas below, only issue #87 is
+built so far. This page records what each open factoring issue adds on top of the
+four factoring reports: the proofs that were only sketched there, the worked
+examples, the exact costs, the work that has to come first, and the parts nobody
+has measured. Read it when you are about to pick one of these issues up, so you
+start from what is already settled instead of rediscovering it.
 
 ### Scope of this page
 
@@ -133,9 +133,12 @@ convert the previous value out of Montgomery form when the new one is 1, take th
 greatest common divisor, and treat a trivial result as an internal defect. The cost
 is one extra buffer and one copy per squaring, and only for a caller that asks for a
 divisor. One detail does not carry over: `factor_from_base` swaps its two buffers,
-which `finishes` must not do, because the tail that the lanes share is handed a
-reference into a vector that a separate array of pointers also points into. The
-screen copies instead.
+while the screen copies the square back instead. It has to, because the sink needs
+the residue that was squared, so the square goes to the second buffer and is copied
+back once that residue has been read, which leaves `value` the same vector the
+caller handed in. The buffer that lanes alias is a separate matter: `finishes_shared`
+is handed `values[lane]` while `lanes[lane]` points into it, so that path cannot
+exchange buffers at all.
 
 An earlier version of this section said that the shared-tail work from issue
 [#82](https://github.com/gabrielmongefranco/prime-capacitor/issues/82) hides the

@@ -808,7 +808,7 @@ much work `factor` does.
 | Option | Default | Meaning |
 |---|---|---|
 | `trial_division_bound` | 2^20 (1,048,576) | The primes up to this bound are found exactly, as by `factor_with_bound`. From 2 to 2^24. |
-| `search_digits` | 20 | The size, in decimal digits, of the factors that the search is set up to find. 0 turns the search off, so no time is spent looking for a factor; a part is still split when the base-2 test exposes a divisor of it at no extra cost. Other values up to 65 are rounded up to 20, 25, 30, and so on. |
+| `search_digits` | 20 | The size, in decimal digits, of the factors that the search is set up to find. 0 turns the search off, so no time is spent looking for a factor; a part is still split when the base-2 test exposes a divisor of it as a by-product of work already done. The divisor itself is nearly free, but the two new parts go through the rest of the steps, so a part that splits can cost one or two primality proofs of parts no larger than `maximum_proof_bits`. Other values up to 65 are rounded up to 20, 25, 30, and so on. |
 | `maximum_proof_bits` | 1,024 | The largest part that is proven prime with `is_prime`. From 0 to 131,072. |
 | `thread_count` | 1 | The threads for the proofs, as for `is_prime`. The search runs on the calling thread. |
 
