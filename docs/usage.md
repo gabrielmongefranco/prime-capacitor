@@ -800,7 +800,7 @@ const std::vector<FactorPart> parts = prime_capacitor::factor(m67, options);
 |---|---|
 | `PartStatus::prime` | The part is proven prime. |
 | `PartStatus::composite` | The part is proven composite, but the search did not split it. |
-| `PartStatus::unknown` | The part can be prime or composite. It is above the 8,192-bit screening limit, or it passed the tests to bases 2 and 3 and exceeds `maximum_proof_bits`. The factor search skips it. You can call `is_prime` if it has at most 131,072 bits. |
+| `PartStatus::unknown` | The part can be prime or composite. It is above the 8,192-bit screening limit and is not a Mersenne or Proth number within `maximum_proof_bits`, or it passed the tests to bases 2 and 3 and exceeds `maximum_proof_bits`. The factor search skips it. You can call `is_prime` if it has at most 131,072 bits. |
 
 Only the `prime` and `composite` statuses are proven. `FactorOptions` sets how
 much work `factor` does.
@@ -809,7 +809,7 @@ much work `factor` does.
 |---|---|---|
 | `trial_division_bound` | 2^20 (1,048,576) | The primes up to this bound are found exactly, as by `factor_with_bound`. From 2 to 2^24. |
 | `search_digits` | 20 | The size, in decimal digits, of the factors that the search is set up to find. 0 turns the search off. Other values up to 65 are rounded up to 20, 25, 30, and so on. |
-| `maximum_proof_bits` | 1,024 | The largest part that is proven prime with `is_prime`. From 0 to 131,072. |
+| `maximum_proof_bits` | 1,024 | The largest part that is proven prime with `is_prime`. It also decides whether a part above the 8,192-bit screening limit that is a Mersenne number 2^p - 1 or a Proth number k \* 2^m + 1 is settled by the exact test for its shape. From 0 to 131,072. |
 | `thread_count` | 1 | The threads for the proofs, as for `is_prime`. The search runs on the calling thread. |
 
 - The search runs the p - 1 method once, the p + 1 method three times, and

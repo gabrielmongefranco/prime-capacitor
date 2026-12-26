@@ -11,7 +11,9 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-Factoring is a later phase of this project, and none of the ideas below is built.
+Factoring is a later phase of this project, and only one of the ideas below is
+built: [issue #86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86),
+whose section records what was built and what it cost.
 This page records what each open factoring issue adds on top of the four factoring
 reports: the proofs that were only sketched there, the worked examples, the exact
 costs, the work that has to come first, and the parts nobody has measured. Read it
@@ -65,19 +67,50 @@ processor time and 32.866 milliseconds of elapsed time, and returned 3 as prime 
 rerun's median. The options used were a trial bound of 1,048,576, 20 search digits,
 a proof budget of 9,941 bits and a single thread.
 
-The reason the library gives up is in `work_on` in `src/big-number-theory.cpp`,
-which tests `bits > maximum_tested_cofactor_bits` and returns an unknown status
-before it ever reads the caller's proof budget. That limit is 8,192, set in
-`include/prime-capacitor/number-theory.hpp`. The same worker already reasons about
+The reason the library gave up was in `work_on` in `src/big-number-theory.cpp`,
+which tested `bits > maximum_tested_cofactor_bits` and returned an unknown status
+before it ever read the caller's proof budget. That limit is 8,192, set in
+`include/prime-capacitor/number-theory.hpp`. The same worker already reasoned about
 Mersenne numbers in one place: a part that passes base 2 but exceeds the proof
 budget is retested to base 3, because every composite `2^p - 1` passes the base-2
-test. That path sits below the 8,192-bit gate, so `M9941` never reaches it.
+test. That path sits below the 8,192-bit gate, so `M9941` never reached it.
 
-What is missing is the work itself and the test matrix the issue proposes:
-cofactors just below and just above the configured proof budget, ordinary oversized
-cofactors, composite Mersenne inputs, and checks that multiplicities, the
-reconstructed product and the three-way prime, composite and unknown distinction all
-survive through both public interfaces. Evidence: measured.
+**What was built.** `work_on` now has one more branch, placed between the
+perfect-power step and that gate. A part larger than
+`maximum_tested_cofactor_bits` but within `maximum_proof_bits` is offered to
+`detail::decide_special_form`, the same pair of deciders that `is_prime` already
+uses. Each decider checks the shape of the number itself and answers only when it
+can prove the answer, so a part of any other shape falls through to the unchanged
+unknown path. A part proven composite there is settled rather than searched,
+because `search_for_factor` is built for parts of at most 8,192 bits. With the
+default proof budget of 1,024 bits the branch can never fire, so the default
+answers did not move.
+
+**What it cost, measured on one container with a Release build of the library
+before and after the change.** These numbers come from a shared cloud machine, not
+the project's reference Xeon, so read the ratios rather than the absolute times.
+
+| Input | Proof budget | Before | After |
+|---|---|---|---|
+| `3 * M9941` | 9,941 bits | 0.022 s, unknown | 0.064 s, prime |
+| `3 * M9941` | 9,940 bits | 0.017 s, unknown | 0.017 s, unknown |
+| `3 * M9941` | default, 1,024 bits | 0.017 s, unknown | 0.017 s, unknown |
+| `7 * M9689^2` | 9,689 bits | 0.019 s, unknown | 0.066 s, prime, exponent 2 |
+| `3 * M8209` | 9,000 bits | 0.016 s, unknown | 0.046 s, composite |
+| `5 * (2^8192 + 1)` | 9,000 bits | 0.016 s, unknown | 0.102 s, composite |
+| `3 * (13011 * 2^8200 + 1)` | 8,214 bits | 0.016 s, unknown | 0.107 s, prime |
+| `3 * (13011 * 2^8200 + 1)` | 8,213 bits | 0.016 s, unknown | 0.016 s, unknown |
+| `M4423 * M4253 * M2281` | 131,072 bits | 0.017 s, unknown | 0.017 s, unknown |
+| `3 * M10007` | 10,007 bits | 0.017 s, unknown | 0.017 s, unknown |
+
+The last two rows are the guards. A number of neither shape costs nothing extra
+even with the largest budget, and `2^10007 - 1` loses its shape to the small
+factor 240,169, so what is left stays unknown.
+
+The test matrix the issue proposed is in `tests/test-big-number-theory.cpp`, in
+`check_special_form_parts`, with one case for each row above, and in
+`tests/test-c-interface.c`, in `test_special_form_parts`, which runs the same path
+through the C interface at 9,689 and 9,688 bits. Evidence: measured and built.
 
 #### Issue #87: keeping a divisor found during a primality check
 
@@ -895,14 +928,16 @@ complete-sum control would have to be written. Evidence: prototyped.
 
 ### Issue status and prerequisites
 
-Every issue on this page is open, and none is being built. "None" in the last column
+Every issue on this page is open except
+[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86), which is
+built. "None" in the last column
 means the issue needs nothing from another issue, which is not the same as needing
 nothing at all; several still need code or an outside tool that the project does not
 have.
 
 | Issue | Short name | Evidence | Prerequisites |
 |---|---|---|---|
-| [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Proving a leftover factor of known shape | Measured | None |
+| [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Proving a leftover factor of known shape | Built and measured | None |
 | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Keeping a divisor found during a primality check | Prototyped | None; shares a contract question with [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) |
 | [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Reusing the first screening result | Derived only | None; shares a contract question with [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) |
 | [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Speculative | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), for the screen that returns a residue |
@@ -931,11 +966,12 @@ have.
 ### Conclusion
 
 Most of these ideas are proved on paper and unmeasured in practice, so the next step for
-almost all of them is a measurement rather than an implementation. Three of them, namely
-[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86),
+almost all of them is a measurement rather than an implementation. Two of them, namely
 [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) and
 [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94), need nothing
-from the other issues and are small enough to try on their own. If you want to work on
+from the other issues and are small enough to try on their own.
+[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) was the third
+of that group and is now built. If you want to work on
 the certified-order group, start with
 [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), because
 [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96),

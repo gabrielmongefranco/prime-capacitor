@@ -50,6 +50,15 @@ Base-2 residue before squaring to 1 modulo the fixture = 2305843009213693952
 Exact factors from the residue = 2305843009213693951 * 768614336404564651
 All result checks passed.
 
+A later change to the factoring driver
+
+The output above was recorded before the factoring worker began offering a
+part above the 8,192-bit screening limit to the exact tests for Mersenne and
+Proth numbers. From that change on, the same call reports M9941 as prime
+rather than unknown, and the probe expects it. The run above remains the
+record of the earlier behavior. See factor-special-form.txt for the probe
+output before and after the change on one machine.
+
 Original standalone timing samples
 
 An earlier run of the M9941 primality call reported CPU times of

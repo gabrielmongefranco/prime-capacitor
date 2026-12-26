@@ -113,7 +113,7 @@ geometric ideas are closed, and the reasons are in
 
 | Issue | Idea | Priority | Status |
 |---|---|---|---|
-| [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Prove recognized Mersenne and Proth cofactors within the caller’s proof budget | high | Open |
+| [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Prove recognized Mersenne and Proth cofactors within the caller’s proof budget | high | In the library |
 | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Retain a proper divisor exposed by a Miller–Rabin squaring step | high | Open |
 | [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Carry the result of a cofactor’s first primality screen into the factoring worker | medium | Open |
 | [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Reuse inequivalent square roots of minus one to split an odd cofactor | low | Open |

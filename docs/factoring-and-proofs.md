@@ -128,6 +128,10 @@ so on, so every run gives the same answer.
 The driver `factor` removes the primes up to `trial_division_bound`, which is 2^20 by default.
 It writes each part that is left as a perfect power when it is one, tests it, and proves it
 prime with "is prime" when it is at most `maximum_proof_bits`, which is 1,024 by default. A
+part above the 8,192-bit screening limit is normally left unknown, but when it is a Mersenne
+number 2^p - 1 or a Proth number k * 2^m + 1 and is within `maximum_proof_bits`, the exact
+test for its shape settles it; a part settled composite there is not searched, because the
+search is built for parts of at most 8,192 bits. A
 part proven composite is searched with p - 1 once, p + 1 three times, and then the elliptic
 curve method with the curve counts of each row of Table 1 in the
 [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README) up to

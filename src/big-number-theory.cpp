@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-26
 Summary: Public number theory for large integers: the factoring driver that
          combines trial division, the base-2 test, proofs, and the p - 1,
          p + 1, and elliptic curve searches; the public forms of those
@@ -41,6 +41,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "big-primality.hpp"
 #include "factor-finding.hpp"
 #include "prime-table.hpp"
+#include "special-forms.hpp"
 
 namespace prime_capacitor {
 namespace {
@@ -275,6 +276,21 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
         }
     }
     part.power_checked = true;
+
+    // A part above the screening limit can still have a shape with an exact
+    // test of its own: the Lucas-Lehmer test for 2^p - 1, and Proth's theorem
+    // for k * 2^m + 1. Those tests cost about one modular exponentiation
+    // rather than the cube of the length that the general base-2 screen
+    // costs, so the caller's proof budget is what decides whether they run.
+    // A part of any other shape gets no answer here and falls through to the
+    // unknown status below.
+    if (bits > maximum_tested_cofactor_bits && bits <= options.maximum_proof_bits) {
+        if (const std::optional<bool> special = detail::decide_special_form(part.value.words())) {
+            part.status = *special ? PartStatus::prime : PartStatus::composite;
+            part.settled = true;
+            return {std::move(part)};
+        }
+    }
 
     if (bits > maximum_tested_cofactor_bits) {
         part.status = PartStatus::unknown;

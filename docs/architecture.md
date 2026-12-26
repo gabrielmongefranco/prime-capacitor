@@ -499,6 +499,12 @@ number of 2^21 - 1 bits.
   tested or searched, and gets the status unknown. The base-2 test takes one
   modular squaring per bit, so its time grows with the cube of the length:
   about 0.1 seconds at 8,192 bits and 6 seconds at 32,768 bits.
+- A part above that limit is still decided when it is a Mersenne number
+  2^p - 1 or a Proth number k * 2^m + 1 and is within `maximum_proof_bits`.
+  Those shapes have exact tests of their own, and each costs about one
+  modular exponentiation rather than the cube of the length that the base-2
+  screen costs, so the caller's proof size is what decides whether they run.
+  A part of any other shape gets no answer from them and stays unknown.
 - A part above `maximum_proof_bits`, 1,024 by default, that passes the base-2
   test is also given the test to base 3, which every composite Mersenne number
   2^p - 1 fails. One that passes both is not proven, and gets the status
@@ -647,7 +653,12 @@ flowchart TD
     F -- yes --> G[Replace the part by its root and multiply the exponent]
     G --> E
     F -- no --> I{More than 8,192 bits?}
-    I -- yes --> J[Status unknown]
+    I -- yes --> S{Within maximum_proof_bits and of Mersenne or Proth form?}
+    S -- no --> J[Status unknown]
+    S -- yes --> T{Does the exact test for the form answer?}
+    T -- no --> J
+    T -- prime --> O
+    T -- composite --> R
     I -- no --> K{Passes the base-2 test?}
     K -- yes --> L{At most maximum_proof_bits?}
     L -- no --> M{Passes the base-3 test?}
@@ -671,13 +682,21 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
 3. A part left over that is below 2^64 is factored with the 64-bit `factor`.
    Any other part is replaced by its root when it is a perfect power, and its
    exponent is multiplied.
-4. A part of more than 8,192 bits gets the status unknown.
+4. A part of more than 8,192 bits is offered to the exact test for its form
+   when it is a Mersenne number 2^p - 1 or a Proth number k * 2^m + 1 and is
+   within `maximum_proof_bits`: the Lucas-Lehmer test or Proth's theorem. An
+   answer gives the part the status prime or composite, and a part composite
+   here is not searched, because the search is built for parts of at most
+   8,192 bits. The Proth test gives no answer in the rare case where it finds
+   no usable base, which the header for `decide_proth_number` describes. Any
+   other part of more than 8,192 bits, and any part the test leaves open,
+   gets the status unknown.
 5. A part that passes the strong probable-prime test to base 2 and is larger
    than `maximum_proof_bits` is also tested to base 3. If it passes, it gets
    the status unknown; if it fails, it is composite and goes to step 6. A part
    that is not larger is proven prime or composite with "is prime".
-6. A composite part is searched, following the GMP-ECM README for factors of
-   `search_digits` digits: the p - 1 method once with 10 times B1, the p + 1
+6. A composite part of at most 8,192 bits is searched, following the GMP-ECM
+   README for factors of `search_digits` digits: the p - 1 method once with 10 times B1, the p + 1
    method three times with 5 times B1, and then the curves of each row of
    Table 1 of that README up to that size, smaller rows first. Every row uses
    the B2 of the table, including the rows for 60 and 65 digits, whose B2 is
