@@ -49,7 +49,9 @@ Four further pages hold the detail that used to live only in the issue tracker.
   takes each prime-side idea that is still open and says what it is, what has been
   measured, and what a person would have to build or settle first.
 - [Open research questions on factoring](open-questions-factoring.md) does the same
-  for the factoring ideas, which are a later phase and none of which is built.
+  for the factoring ideas, which are a later phase. One of them,
+  [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86), is in the
+  library; the rest are not built.
 - [Research questions already settled](settled-questions.md)
   records the ideas that were measured far enough to decide against them, and the
   two that shipped, with the evidence that would reopen each.
@@ -96,8 +98,9 @@ current round of work.
 
 ### Factoring
 
-This is a later phase. The ideas below are recorded so they are not lost; none
-of them is being built yet, and the
+This is a later phase. The ideas below are recorded so they are not lost. Only
+[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) is in the
+library so far, and the
 [factoring research report](prime-factor-research.md) carries the detail. The
 project's existing [factoring guide](../factoring-and-proofs.md) and
 [factoring research page](../research-factoring.md) describe what the library

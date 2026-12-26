@@ -928,12 +928,11 @@ complete-sum control would have to be written. Evidence: prototyped.
 
 ### Issue status and prerequisites
 
-Every issue on this page is open except
-[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86), which is
-built. "None" in the last column
-means the issue needs nothing from another issue, which is not the same as needing
-nothing at all; several still need code or an outside tool that the project does not
-have.
+Every issue on this page is open, and one of them,
+[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86), is built in
+the library. "None" in the last column means the issue needs nothing from another
+issue, which is not the same as needing nothing at all; several still need code or an
+outside tool that the project does not have.
 
 | Issue | Short name | Evidence | Prerequisites |
 |---|---|---|---|
@@ -970,10 +969,9 @@ almost all of them is a measurement rather than an implementation. Two of them, 
 [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) and
 [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94), need nothing
 from the other issues and are small enough to try on their own.
-[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) was the third
-of that group and is now built. If you want to work on
-the certified-order group, start with
-[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), because
+[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) was the third of
+that group and is now built. If you want to work on the certified-order group, start
+with [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), because
 [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96),
 [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) and
 [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) all wait on the

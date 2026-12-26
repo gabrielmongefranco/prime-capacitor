@@ -395,8 +395,10 @@ typedef enum pc_part_status {
     PC_PART_COMPOSITE = 1, /* Proven composite, but not split. */
     /*
      * Not proven either way: too large to test or to prove. A part above the
-     * screening limit that is a Mersenne or Proth number and is within
-     * maximum_proof_bits is proven instead, by the exact test for its shape.
+     * 8,192-bit screening limit that is a Mersenne or Proth number and is
+     * within maximum_proof_bits is proven instead, by the exact test for its
+     * shape, unless the Proth test finds no usable base, which leaves the part
+     * unknown.
      */
     PC_PART_UNKNOWN = 2
 } pc_part_status;

@@ -501,10 +501,12 @@ number of 2^21 - 1 bits.
   about 0.1 seconds at 8,192 bits and 6 seconds at 32,768 bits.
 - A part above that limit is still decided when it is a Mersenne number
   2^p - 1 or a Proth number k * 2^m + 1 and is within `maximum_proof_bits`.
-  Those shapes have exact tests of their own, and each costs about one
-  modular exponentiation rather than the cube of the length that the base-2
-  screen costs, so the caller's proof size is what decides whether they run.
-  A part of any other shape gets no answer from them and stays unknown.
+  Those shapes have exact tests of their own. Each costs about one modular
+  exponentiation, the same order of work as the base-2 test above, and the
+  Mersenne reduction is a shift and an add, so that test is the cheaper of the
+  two. What these tests follow is the caller's proof size rather than the
+  screening limit, because they are exact where the screen is not. A part of
+  any other shape gets no answer from them and stays unknown.
 - A part above `maximum_proof_bits`, 1,024 by default, that passes the base-2
   test is also given the test to base 3, which every composite Mersenne number
   2^p - 1 fails. One that passes both is not proven, and gets the status
@@ -696,13 +698,13 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
    the status unknown; if it fails, it is composite and goes to step 6. A part
    that is not larger is proven prime or composite with "is prime".
 6. A composite part of at most 8,192 bits is searched, following the GMP-ECM
-   README for factors of `search_digits` digits: the p - 1 method once with 10 times B1, the p + 1
-   method three times with 5 times B1, and then the curves of each row of
-   Table 1 of that README up to that size, smaller rows first. Every row uses
-   the B2 of the table, including the rows for 60 and 65 digits, whose B2 is
-   above `maximum_search_bound`, because the polynomial second stage accepts
-   it. The curves use sigma = 6, 7, 8, and so on, so the same n and options
-   always give the same answer.
+   README for factors of `search_digits` digits: the p - 1 method once with 10
+   times B1, the p + 1 method three times with 5 times B1, and then the curves
+   of each row of Table 1 of that README up to that size, smaller rows first.
+   Every row uses the B2 of the table, including the rows for 60 and 65 digits,
+   whose B2 is above `maximum_search_bound`, because the polynomial second stage
+   accepts it. The curves use sigma = 6, 7, 8, and so on, so the same n and
+   options always give the same answer.
 7. A factor found splits its part into two. Parts that share a factor are
    split by greatest common divisors until no two share one, and the new parts
    go back to step 3. A part in which the search found nothing gets the status

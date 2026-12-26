@@ -262,8 +262,9 @@ enum class PartStatus {
     /// when it is a Mersenne number 2^p - 1 or a Proth number k * 2^m + 1 and
     /// is within FactorOptions::maximum_proof_bits bits: those shapes have
     /// exact tests of their own, so such a part is proven prime or composite
-    /// instead. Some composite numbers pass both probable-prime tests. Pass
-    /// the part to is_prime for an exact answer. An unknown part is not
+    /// instead, unless the Proth test finds no usable base, which leaves the
+    /// part unknown. Some composite numbers pass both probable-prime tests.
+    /// Pass the part to is_prime for an exact answer. An unknown part is not
     /// searched.
     unknown = PC_PART_UNKNOWN
 };
@@ -309,9 +310,8 @@ struct FactorOptions {
     /// Mersenne and Proth tests cost about one modular exponentiation, far
     /// less than a general proof, but their time still grows quickly with the
     /// size too, so a budget near maximum_big_integer_bits can leave factor
-    /// running for minutes on a part of one of those shapes. See
-    /// decide_mersenne_number and decide_proth_number in the library sources
-    /// for their costs.
+    /// running for minutes on a part of one of those shapes. The Lucas-Lehmer
+    /// test on 2^44497 - 1, for example, takes about 2.4 seconds on one core.
     std::size_t maximum_proof_bits = PC_DEFAULT_MAXIMUM_PROOF_BITS;
 
     /// The number of threads for the proofs, as for is_prime: 1 for the

@@ -279,11 +279,13 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
 
     // A part above the screening limit can still have a shape with an exact
     // test of its own: the Lucas-Lehmer test for 2^p - 1, and Proth's theorem
-    // for k * 2^m + 1. Those tests cost about one modular exponentiation
-    // rather than the cube of the length that the general base-2 screen
-    // costs, so the caller's proof budget is what decides whether they run.
-    // A part of any other shape gets no answer here and falls through to the
-    // unknown status below.
+    // for k * 2^m + 1. Each costs about one modular exponentiation, the same
+    // order of work as the general base-2 screen, and the Mersenne reduction
+    // is a shift and an add, so that test is the cheaper of the two. What
+    // makes the caller's proof budget rather than the screening limit decide
+    // whether they run is that they are exact where the screen is not. A part
+    // of any other shape gets no answer here and falls through to the unknown
+    // status below.
     if (bits > maximum_tested_cofactor_bits && bits <= options.maximum_proof_bits) {
         if (const std::optional<bool> special = detail::decide_special_form(part.value.words())) {
             part.status = *special ? PartStatus::prime : PartStatus::composite;
