@@ -157,11 +157,20 @@ std::uint64_t searchable_b2(std::uint64_t b1, std::uint64_t b2, const Words& n) 
     return below_search_bound(b2);
 }
 
+/// How many starting values the p - 1 step of the search may try. A second
+/// one is reached only when the first raised its power to 1 modulo every
+/// prime factor at once, which finds nothing, so the usual run costs exactly
+/// what it did before. Three is enough: each one separates two primes with
+/// probability at least one half; see pollard_p_minus_1.
+constexpr unsigned search_p_minus_1_bases = 3;
+
 /// Looks for a factor of an odd composite part with no small prime factors,
 /// following the advice in the GMP-ECM README for factors of digits digits:
 /// p - 1 once with 10 B1, p + 1 three times with 5 B1, and then the curves of
 /// each row of the table up to that size, smaller rows first. The curves use
 /// sigma = 6, 7, 8, ... in order, so the search always gives the same answer.
+/// The p - 1 step may try another starting value when one leaves nothing to
+/// go on, which keeps the same answer for the same input.
 std::optional<Words> search_for_factor(const Words& n, unsigned digits) {
     if (digits == 0) {
         return std::nullopt;
@@ -173,7 +182,8 @@ std::optional<Words> search_for_factor(const Words& n, unsigned digits) {
     const detail::EcmScheduleRow& target = detail::gmp_ecm_schedule[last_row];
     const std::uint64_t minus_b1 = below_search_bound(target.b1 * detail::gmp_ecm_p_minus_1_b1_multiplier);
     if (std::optional<Words> found =
-            detail::pollard_p_minus_1(n, minus_b1, searchable_b2(minus_b1, target.gmp_ecm_b2, n))) {
+            detail::pollard_p_minus_1(n, minus_b1, searchable_b2(minus_b1, target.gmp_ecm_b2, n),
+                                      detail::StageTwoKind::automatic, search_p_minus_1_bases)) {
         return found;
     }
     const std::uint64_t plus_b1 = below_search_bound(target.b1 * detail::gmp_ecm_p_plus_1_b1_multiplier);
@@ -601,12 +611,17 @@ std::vector<FactorPart> factor(const BigInteger& n) {
 // ### Finding One Factor ###
 
 std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2) {
+    return find_factor_p_minus_1(n, b1, b2, 1);
+}
+
+std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2,
+                                                unsigned bases) {
     // The public methods keep b2 below maximum_search_bound, as their header
     // states, although the internal methods accept larger bounds.
     if (b2 >= maximum_search_bound) {
         throw std::invalid_argument("The bounds B1 and B2 must be below 1,099,540,988,100. Use smaller bounds.");
     }
-    return to_optional_big(detail::pollard_p_minus_1(n.words(), b1, b2));
+    return to_optional_big(detail::pollard_p_minus_1(n.words(), b1, b2, detail::StageTwoKind::automatic, bases));
 }
 
 std::optional<BigInteger> find_factor_p_plus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2,

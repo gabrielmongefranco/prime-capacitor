@@ -813,7 +813,9 @@ much work `factor` does.
 | `thread_count` | 1 | The threads for the proofs, as for `is_prime`. The search runs on the calling thread. |
 | `certified_orders` | empty | Claims you supply about the order of a base at every prime factor of n. Each one is proved again against every part before it is used. See "Certified orders" below. |
 
-- The search runs the p - 1 method once, the p + 1 method three times, and
+- The search runs the p - 1 method with three starting values, of which it
+  uses the second and third only when the first leaves nothing to go on, the
+  p + 1 method three times, and
   then the curves of the elliptic curve method (ECM), with the bounds and
   curve counts that the GMP-ECM program advises. The same n and options
   always give the same answer.
@@ -946,6 +948,7 @@ d = prime_capacitor::find_factor_ecm(m67, 11000, 1900000, 74, 6);  // 193707721
 | Function | Finds a prime p of n when |
 |---|---|
 | `find_factor_p_minus_1(n, b1, b2)` | p - 1 is made of the prime powers up to b1 and at most one prime up to b2 |
+| `find_factor_p_minus_1(n, b1, b2, bases)` | The same, allowed `bases` starting values, from 1 to 8. A second one is tried only when the first raised its power to 1 modulo every prime factor at once, which finds nothing. So a count above 1 costs nothing except in that case. |
 | `find_factor_p_plus_1(n, b1, b2, seeds)` | p + 1 or p - 1, depending on the starting value, has that form. `seeds` is the number of starting values, from 1 to 10. |
 | `find_factor_ecm(n, b1, b2, curve_count, first_sigma)` | The number of points of one of the curves modulo p has that form. Each new curve is a new chance. |
 

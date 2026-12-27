@@ -665,7 +665,14 @@ row of the GMP-ECM table took 0.20 seconds on the polynomial stage, against
 0.58 seconds on the standard continuation.
 
 - **Pollard's p - 1 method** starts from 3 and works in the units modulo p,
-  which have p - 1 elements.
+  which have p - 1 elements. It may be given more than one starting value.
+  A second one is reached only when the first raised its power to 1 modulo
+  every prime factor at once, so that the greatest common divisor was the
+  whole number: that finds nothing and says nothing. Another starting value
+  usually has a larger order at one of the primes, and separates two of them
+  with probability at least one half. A run that simply reaches the end of
+  its bounds is not retried, because another starting value would run the
+  same bounds again for a smaller chance.
 - **Williams' p + 1 method** uses Lucas sequences, with up to 10 starting
   values. The first two, 2/7 and 6/5, come first because the GMP-ECM README
   notes that they give a group order divisible by 6 and by 4.
@@ -736,8 +743,9 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
    divisor of it, which costs one greatest common divisor and skips the
    search; the two new parts go to step 7.
 6. A composite part of at most 8,192 bits that is still whole is searched, following the GMP-ECM
-   README for factors of `search_digits` digits: the p - 1 method once with 10
-   times B1, the p + 1 method three times with 5 times B1, and then the curves
+   README for factors of `search_digits` digits: the p - 1 method with 10
+   times B1, allowed three starting values, the p + 1 method three times with
+   5 times B1, and then the curves
    of each row of Table 1 of that README up to that size, smaller rows first.
    Every row uses the B2 of the table, including the rows for 60 and 65 digits,
    whose B2 is above `maximum_search_bound`, because the polynomial second stage

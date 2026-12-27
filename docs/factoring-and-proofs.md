@@ -137,7 +137,8 @@ right there when that test exposed a divisor of it: the sequence of squares the 
 sometimes reaches 1 from a square root of 1 that is neither 1 nor -1, and such a root splits
 the part. That costs one greatest common divisor on a part the library has already given up
 on, so it happens whatever `search_digits` says. A part proven composite that is still whole
-is searched with p - 1 once, p + 1 three times, and then the elliptic curve method with the
+is searched with p - 1, allowed three starting values, p + 1 three times, and then the elliptic
+curve method with the
 curve counts of each row of Table 1 in the
 [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README) up to
 `search_digits`, which is 20 by default. Each factor found splits its part, and the new parts

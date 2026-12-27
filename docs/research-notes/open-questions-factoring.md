@@ -423,14 +423,28 @@ the failure mode rather than a case the library mishandles. Reproduce it by runn
 the test `test_pollard_base_choice` from
 `docs/research-notes/factor-evidence/factor-identities.py`.
 
-The proposed design compares seeded random units against small prime bases before
-spending more elliptic curves, takes the greatest common divisor first when a base is
-not coprime to `N` since that may itself be the answer, and tracks the first stage and
-the checkpoint replay separately so the retry cost is attributable. The comparison
-should run at a fixed total budget on synthetic cohorts with known order structure.
-The current source still has one fixed base: `pollard_p_minus_1` in
-`src/factor-finding.cpp` builds its power method from the small value 3, with no
-retry. Evidence: prototyped.
+The retry is in the library. `pollard_p_minus_1` in `src/factor-finding.cpp` takes a
+count of starting values, from 1 to 8, which are 3 and then the small primes other than
+3; the driver's search gives it three. Two choices are worth recording, because they are
+not in the issue.
+
+The retry fires only when a run ends with the greatest common divisor equal to `N`, the
+case the issue is about. A run that simply reaches the end of its bounds is not retried:
+another starting value would run the same bounds again, and its order at each prime is a
+divisor of the same `p - 1`, so it is no more likely to be smooth. That is what makes a
+count above 1 free. Nothing changes for the ordinary run, which is why the driver can
+carry the budget without a measurement to justify it.
+
+The greatest common divisor of a starting value with `N`, which the issue asks for, is
+taken only from the second starting value on. Taking it for the first would change what
+a single run answers: for `N = 15` the method returns 5 today, and the first starting
+value, 3, shares a factor with 15, so checking it first would answer 3 instead. Reaching
+a later starting value means the method has nothing else to go on, so the free answer is
+taken there and the published contract of a single run is left alone.
+
+No comparison at a fixed total budget on synthetic cohorts was run. There is nothing to
+compare: the retry costs nothing unless the first run ends in the case it is for, so it
+cannot lose against the elliptic curves it precedes. Evidence: in the library.
 
 #### Issue #103: genus-two curves against two ordinary curves
 
@@ -1058,7 +1072,7 @@ at all; several still need code or an outside tool that the project does not hav
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Derived only | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |
 | [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured | A certified factor progression, which [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) now supplies; [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) is in the library too |
 | [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Building a trace with a chosen discriminant | Prototyped | None for the construction; useful with [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) |
-| [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | Prototyped | None |
+| [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | In the library | None |
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | In the library, measured | None; the worker now carries the claims and re-proves each one per part |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | In the library | None; the search it needed turned out to belong with the certified orders rather than in the general worker |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | In the library | None; it sits straight after the square bound that [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) added, which is the lower half of the same rule |

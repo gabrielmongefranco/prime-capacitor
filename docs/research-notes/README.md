@@ -141,7 +141,7 @@ geometric ideas are closed, and the reasons are in
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Schedule independent ECM curves in bounded, repeatable batches | medium | Open |
 | [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Choose the Williams p+1 seed order using known factor residue classes | medium | Open |
 | [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Construct Williams traces with a prescribed discriminant square class | low | Open |
-| [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retry Pollard p−1 with additional bases when one base hits both factors | medium | Open |
+| [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retry Pollard p−1 with additional bases when one base hits both factors | medium | In the library |
 | [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Compare split genus-two ECM with two ordinary elliptic curves at equal cost | low | Open |
 
 #### Certified common orders and structured numbers

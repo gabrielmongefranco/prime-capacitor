@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 factor-finding.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-02
+Last Modified: 2026-12-27
 Summary: Pollard's p - 1 method, Williams' p + 1 method, and the elliptic
          curve method, which each look for one factor of a large odd
          composite number. The arithmetic is Montgomery multiplication modulo
@@ -92,6 +92,14 @@ constexpr std::uint64_t polynomial_bytes_per_coefficient_beyond_data = 40;
 /// prime to it and the baby steps are few. Each prime factor of a candidate
 /// is at most half of it, which stage_two_step relies on.
 constexpr std::uint64_t stage_two_step_candidates[] = {30030, 2310, 210, 30, 6};
+
+/// The starting values of the p - 1 method, in the order they are tried.
+/// The first is 3, which is what a single-base run uses and what every
+/// earlier release used. The rest are the small primes, skipping 3. A later
+/// value is reached only when an earlier one raised its power to 1 modulo
+/// every prime factor at once, which proves nothing and finds nothing; see
+/// pollard_p_minus_1.
+constexpr std::uint64_t p_minus_1_bases[maximum_p_minus_1_bases] = {3, 2, 5, 7, 11, 13, 17, 19};
 
 /// The starting values of the p + 1 method as fractions, numerator first.
 /// The header explains the choice.
@@ -950,14 +958,6 @@ StageResult curve_stage_two(const ModularContext& context, CurveArithmetic& curv
     return run_stage_two(context, plan, babies, giants, b1, b2);
 }
 
-/// Turns a stage result into the value that the public functions return.
-std::optional<Words> factor_of(StageResult result) {
-    if (result.progress == Progress::found) {
-        return std::move(result.factor);
-    }
-    return std::nullopt;
-}
-
 } // namespace
 
 // ### Factor Finding ###
@@ -1034,15 +1034,18 @@ std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::ui
 }
 
 std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::uint64_t b2, StageTwoKind kind) {
-    const Words modulus = checked_modulus(n);
-    check_bounds(b1, b2);
-    const StageTwoChoice choice = choose_stage_two(b1, b2, modulus.size(), kind);
-    const ModularContext context(modulus);
+    return pollard_p_minus_1(n, b1, b2, kind, 1);
+}
 
-    PowerMethod method(context, context.from_small(3));
+namespace {
+
+/// One run of the p - 1 method from one starting value.
+StageResult p_minus_1_from(const ModularContext& context, Words start, std::uint64_t b1, std::uint64_t b2,
+                           const StageTwoChoice& choice) {
+    PowerMethod method(context, std::move(start));
     StageResult result = run_stage_one(context, method, b1);
     if (result.progress != Progress::searching || !choice.runs) {
-        return factor_of(std::move(result));
+        return result;
     }
 
     // The second stage works on V_k(x + 1/x) = x^k + 1/x^k, which lets one
@@ -1051,11 +1054,52 @@ std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::ui
     Words inverse(context.size());
     Words common;
     if (!context.invert(x, inverse, common)) {
-        return factor_of(classify(std::move(common), context.n()));
+        return classify(std::move(common), context.n());
     }
     Words p(context.size());
     context.add(x, inverse, p);
-    return factor_of(lucas_stage_two(context, p, b1, b2, choice));
+    return lucas_stage_two(context, p, b1, b2, choice);
+}
+
+} // namespace
+
+std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::uint64_t b2, StageTwoKind kind,
+                                       unsigned bases) {
+    const Words modulus = checked_modulus(n);
+    check_bounds(b1, b2);
+    if (bases < 1 || bases > maximum_p_minus_1_bases) {
+        throw std::invalid_argument("The p - 1 method takes from 1 to 8 starting values. "
+                                    "Use a count in that range.");
+    }
+    const StageTwoChoice choice = choose_stage_two(b1, b2, modulus.size(), kind);
+    const ModularContext context(modulus);
+
+    for (unsigned index = 0; index < bases; ++index) {
+        const Words start = context.from_small(p_minus_1_bases[index]);
+        // From the second starting value on, a value that shares a factor
+        // with n is not a unit, and the shared factor is itself the answer.
+        // The first starting value is run as it always was, so that a single
+        // run answers exactly what it answered before. Reaching a later one
+        // means the method has nothing else to go on, which is why the free
+        // answer is taken there.
+        if (index > 0) {
+            const StageResult shared = classify(context.gcd_with_n(start), context.n());
+            if (shared.progress == Progress::found) {
+                return shared.factor;
+            }
+        }
+        StageResult result = p_minus_1_from(context, start, b1, b2, choice);
+        if (result.progress == Progress::found) {
+            return std::move(result.factor);
+        }
+        if (result.progress == Progress::searching) {
+            // The method ran out of its bounds rather than stalling. Another
+            // starting value would run the same bounds again for a smaller
+            // chance, so the caller's budget is better spent elsewhere.
+            return std::nullopt;
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<Words> williams_p_plus_1(const Words& n, std::uint64_t b1, std::uint64_t b2, unsigned seeds) {
