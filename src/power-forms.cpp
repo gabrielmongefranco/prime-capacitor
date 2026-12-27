@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 power-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-26
 Summary: Numbers of the form b^n + c without building them: remainders
          modulo any 64-bit modulus, divisibility, exact prime exponents in
          b^n - 1 and b^n + 1, and the search for their prime factors up to a
@@ -234,6 +234,18 @@ SearchPlan plan_search(std::uint64_t b, std::uint64_t n, PowerFormSign sign, std
                     odd_factors.push_back(factor);
                 }
             }
+            // A Fermat number 2^(2^j) + 1 has an odd part of 1 in its
+            // exponent. For j of at least 2 the order 2^(j+1) of a prime
+            // factor is a multiple of 8, so the prime is 1 modulo 8, 2 is a
+            // square modulo it, and the order divides half of p - 1. Every
+            // prime factor is then 1 modulo 2^(j+2), so the search can step by
+            // twice the order. The j of at least 2 condition is the
+            // precondition of that proof: for j = 1 the number is 5, whose
+            // factor 5 is 5 modulo 8. No call can reach it, because every
+            // Fermat number with j below 6 is small enough to be factored
+            // directly below, so the condition states the requirement rather
+            // than guarding a reachable case.
+            const bool fermat_number = b == 2 && (n >> twos_in_n) == 1 && twos_in_n >= 2;
             for (const std::uint64_t odd_divisor : all_divisors(odd_factors)) {
                 if (odd_divisor > largest_useful_step / power_of_two) {
                     continue;
@@ -247,8 +259,13 @@ SearchPlan plan_search(std::uint64_t b, std::uint64_t n, PowerFormSign sign, std
                     half_order < 64 ? detail::checked_power(b, static_cast<unsigned>(half_order)) : std::nullopt;
                 if (power && *power != UINT64_MAX) {
                     add_prime_factors_up_to(*power + 1, limit, plan.factored_primes);
-                } else {
+                } else if (!fermat_number) {
                     plan.steps.push_back(order); // The order is even, so it is its own step.
+                } else if (twos_in_n + 2 < 64) {
+                    // Twice the order. When that doubled step would be 2^64 or
+                    // more, the only 64-bit number in its class is 1, which is
+                    // not prime, so no step is needed at all.
+                    plan.steps.push_back(2 * order);
                 }
             }
         }
@@ -332,7 +349,7 @@ bool power_is_plus_or_minus_one(std::uint64_t b, std::uint64_t exponent, std::ui
     return power == (plus_one ? arithmetic.minus_one() : arithmetic.one());
 }
 
-/// Tries every candidate p = 1 + j * step up to limit and adds to found each
+/// Tries every candidate p = 1 + k * step up to limit and adds to found each
 /// prime p that divides b^n - 1 or b^n + 1.
 void search_class(std::uint64_t b, std::uint64_t n, bool plus_one, std::uint64_t step, std::uint64_t limit,
                   bool use_classes_modulo_8, std::vector<std::uint64_t>& found) {
