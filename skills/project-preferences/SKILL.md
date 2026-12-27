@@ -119,8 +119,10 @@ messages, help, and documentation. For example, "participant", not "subject" or
 - **work area:** one of the four parts of the project listed in the roadmap.
 - **factorization:** the primes that divide a number, each with its exponent, in
   ascending order. "Factor" is the operation that finds it.
-- **rho method:** Pollard's rho method in Brent's form, which `factor` uses to
-  split a number with no small prime factor. Not "Pollard-Brent" in prose.
+- **rho method:** Pollard's rho method in Brent's form, which the 64-bit `factor`
+  uses to split a number with no small prime factor. Not "Pollard-Brent" in prose.
+  The large-number `factor` does not use it: its search runs the p - 1 method, the
+  p + 1 method and the elliptic curve method instead.
 - **certified order:** a caller's claim, passed to `factor`, that a base has a
   given order at every prime factor of the number, together with the prime
   divisors of that order. Never "certificate", which in this project means a
