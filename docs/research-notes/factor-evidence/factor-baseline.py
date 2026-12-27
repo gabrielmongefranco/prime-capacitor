@@ -2,7 +2,7 @@
 # factor-baseline.py
 # Author(s): Gabriel Mongefranco
 # Created: 2026-12-07
-# Last Modified: 2026-12-07
+# Last Modified: 2026-12-26
 # Summary: Checks primality and factorization results for two synthetic inputs.
 # Notes: See README file for documentation and full license information.
 #
@@ -157,7 +157,10 @@ def _check_examples(library):
           f"search digits {options.search_digits}, proof bits {options.maximum_proof_bits}, "
           f"threads {options.thread_count}.")
     parts, cpu, wall = _factor(library, 3 * mersenne, options)
-    _require(parts == [(3, 1, PC_PART_PRIME), (mersenne, 1, PC_PART_UNKNOWN)],
+    # The proof budget of 9,941 bits lets the Lucas-Lehmer test settle M9941,
+    # even though the part is above the 8,192-bit screening limit. Libraries
+    # built before that step reported the part as unknown here.
+    _require(parts == [(3, 1, PC_PART_PRIME), (mersenne, 1, PC_PART_PRIME)],
              "The factor result for 3 * M9941 differs from the baseline.")
     _print_parts("Factor 3 * M9941.", parts, cpu, wall, {mersenne: "M9941"})
 

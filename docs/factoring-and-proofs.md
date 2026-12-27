@@ -128,7 +128,11 @@ so on, so every run gives the same answer.
 The driver `factor` removes the primes up to `trial_division_bound`, which is 2^20 by default.
 It writes each part that is left as a perfect power when it is one, applies any certified orders
 the caller supplied, tests it, and proves it prime with "is prime" when it is at most
-`maximum_proof_bits`, which is 1,024 by default. A part that fails the test to base 2 is split
+`maximum_proof_bits`, which is 1,024 by default. A part above the 8,192-bit screening limit
+that no certified order settled is normally left unknown, but when it is a Mersenne number
+2^p - 1 or a Proth number k * 2^m + 1 and is within `maximum_proof_bits`, the exact test for
+its shape settles it; a part settled composite there is not searched, because the search is
+built for parts of at most 8,192 bits. A part that fails the test to base 2 is split
 right there when that test exposed a divisor of it: the sequence of squares the test computes
 sometimes reaches 1 from a square root of 1 that is neither 1 nor -1, and such a root splits
 the part. That costs one greatest common divisor on a part the library has already given up

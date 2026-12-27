@@ -393,7 +393,14 @@ PRIME_CAPACITOR_API pc_status pc_prime_power_u64(uint64_t n, uint64_t *prime, ui
 typedef enum pc_part_status {
     PC_PART_PRIME = 0,     /* Proven prime. */
     PC_PART_COMPOSITE = 1, /* Proven composite, but no divisor of it was found. */
-    PC_PART_UNKNOWN = 2    /* Not proven either way: too large to test or to prove. */
+    /*
+     * Not proven either way: too large to test or to prove. A part above the
+     * 8,192-bit screening limit that is a Mersenne or Proth number and is
+     * within maximum_proof_bits is proven instead, by the exact test for its
+     * shape, unless the Proth test finds no usable base, which leaves the part
+     * unknown.
+     */
+    PC_PART_UNKNOWN = 2
 } pc_part_status;
 
 /* The defaults and limits of pc_factor_options. */
@@ -419,8 +426,10 @@ typedef enum pc_part_status {
  *   of the steps, so a part that splits can cost one or two primality proofs
  *   of parts no larger than maximum_proof_bits. Other values up to
  *   PC_MAXIMUM_SEARCH_DIGITS are rounded up to 20, 25, 30, and so on.
- * - maximum_proof_bits: the largest part that is proven prime. From 0 to
- *   PC_BIG_INTEGER_MAX_BITS.
+ * - maximum_proof_bits: the largest part that is proven prime. It also
+ *   decides whether a part above the 8,192-bit screening limit that is a
+ *   Mersenne or Proth number is settled by the exact test for its shape.
+ *   From 0 to PC_BIG_INTEGER_MAX_BITS.
  * - thread_count: the threads for the proofs, as for
  *   pc_is_prime_decimal_threads.
  *

@@ -264,12 +264,18 @@ enum class PartStatus {
     /// maximum_tested_cofactor_bits bits, so it was not tested, or when it
     /// passed the strong probable-prime tests to bases 2 and 3 but has more
     /// than FactorOptions::maximum_proof_bits bits, so it was not proven
-    /// prime. Some composite numbers pass both tests. Pass the part to
-    /// is_prime for an exact answer. An unknown part is not searched.
+    /// prime. A part above maximum_tested_cofactor_bits bits is an exception
+    /// when it is a Mersenne number 2^p - 1 or a Proth number k * 2^m + 1 and
+    /// is within FactorOptions::maximum_proof_bits bits: those shapes have
+    /// exact tests of their own, so such a part is proven prime or composite
+    /// instead, unless the Proth test finds no usable base, which leaves the
+    /// part unknown. Some composite numbers pass both probable-prime tests.
+    /// Pass the part to is_prime for an exact answer. An unknown part is not
+    /// searched.
     ///
-    /// A certified order can settle a part that either limit would otherwise
-    /// leave unknown, because it proves a part prime from a few modular
-    /// powers rather than from a full test; see
+    /// A certified order can settle a part of any shape that either limit
+    /// would otherwise leave unknown, because it proves a part prime from a
+    /// few modular powers rather than from a full test; see
     /// FactorOptions::certified_orders.
     unknown = PC_PART_UNKNOWN
 };
@@ -373,10 +379,18 @@ struct FactorOptions {
 
     /// The largest part, in bits, that is proven prime with is_prime. A part
     /// that passes the base-2 and base-3 tests and is larger than this is
-    /// reported as PartStatus::unknown. From 0 to maximum_big_integer_bits. The
+    /// reported as PartStatus::unknown. This size also decides whether a part
+    /// above maximum_tested_cofactor_bits bits that is a Mersenne or Proth
+    /// number is settled by the exact test for its shape; a part above it is
+    /// left unknown. From 0 to maximum_big_integer_bits. The
     /// default is 1,024 bits, for which a proof takes about 2 seconds on one
     /// core with the AVX-512 IFMA instructions and about 10 seconds without
-    /// them. The proof time grows quickly with the size; see is_prime.
+    /// them. The proof time grows quickly with the size; see is_prime. The
+    /// Mersenne and Proth tests cost about one modular exponentiation, far
+    /// less than a general proof, but their time still grows quickly with the
+    /// size too, so a budget near maximum_big_integer_bits can leave factor
+    /// running for minutes on a part of one of those shapes. The Lucas-Lehmer
+    /// test on 2^44497 - 1, for example, takes about 2.4 seconds on one core.
     std::size_t maximum_proof_bits = PC_DEFAULT_MAXIMUM_PROOF_BITS;
 
     /// The number of threads for the proofs, as for is_prime: 1 for the
@@ -413,11 +427,18 @@ struct FactorOptions {
 ///    below (F + 1)^2, where F is the least common multiple of the orders
 ///    that passed on it, the part is proven prime: every prime factor is 1
 ///    modulo F, so two of them would not fit. That proof uses no test from
-///    step 5, so it settles parts above maximum_tested_cofactor_bits and
-///    above options.maximum_proof_bits as well. With the default empty list
-///    this step does nothing at all.
-/// 5. The part is tested. A part of at most maximum_tested_cofactor_bits bits
-///    gets the strong probable-prime test to base 2; one that passes and is
+///    step 5 or 6, so it settles parts above maximum_tested_cofactor_bits
+///    and above options.maximum_proof_bits as well, whatever their shape.
+///    With the default empty list this step does nothing at all.
+/// 5. A part above maximum_tested_cofactor_bits bits that is at most
+///    options.maximum_proof_bits bits gets the exact test for its shape when
+///    it is a Mersenne number 2^p - 1 or a Proth number k * 2^m + 1: the
+///    Lucas-Lehmer test or Proth's theorem. An answer settles the part, and
+///    a part settled composite here is not searched. A part of any other
+///    shape, one above the proof size, and the rare Proth-shaped part that
+///    the test leaves open are reported as unknown.
+/// 6. A part of at most maximum_tested_cofactor_bits bits is tested. It gets
+///    the strong probable-prime test to base 2; one that passes and is
 ///    at most options.maximum_proof_bits is proven prime or composite with
 ///    is_prime. A larger one that passes also gets the test to base 3, which
 ///    every composite Mersenne number 2^p - 1 fails although it passes the
@@ -425,11 +446,12 @@ struct FactorOptions {
 ///    then when that test exposed a divisor of it, which costs one greatest
 ///    common divisor and happens whatever options.search_digits says; the two
 ///    new parts go back to step 3.
-/// 6. A part proven composite that is still whole is searched for a factor
-///    with Pollard's p - 1 method, Williams' p + 1 method, and the elliptic
-///    curve method (ECM), with the bounds and curve counts that the GMP-ECM
-///    program advises for factors of options.search_digits digits. Each
-///    factor found splits its part, and the new parts go back to step 3.
+/// 7. A part proven composite at or below maximum_tested_cofactor_bits bits
+///    that is still whole is searched for a factor with Pollard's p - 1
+///    method, Williams' p + 1 method, and the elliptic curve method (ECM),
+///    with the bounds and curve counts that the GMP-ECM program advises for
+///    factors of options.search_digits digits. Each factor found splits its
+///    part, and the new parts go back to step 3.
 ///
 /// Every step is exact and repeatable: the same n and options always give
 /// the same answer. Only primes and proven composites are labeled so. The
