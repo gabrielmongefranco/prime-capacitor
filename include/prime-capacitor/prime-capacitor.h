@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 prime-capacitor.h
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-26
+Last Modified: 2026-12-27
 Summary: C interface of the exact library: is prime, next prime, and previous
          prime for unsigned 64-bit integers and for decimal numbers of up to
          131,072 bits, the optional larger prime table, prime counts,
@@ -398,7 +398,8 @@ typedef enum pc_part_status {
      * 8,192-bit screening limit that is a Mersenne or Proth number and is
      * within maximum_proof_bits is proven instead, by the exact test for its
      * shape, unless the Proth test finds no usable base, which leaves the part
-     * unknown.
+     * unknown. A certified order can settle a part of any shape that either
+     * limit would otherwise leave unknown; see pc_certified_orders.
      */
     PC_PART_UNKNOWN = 2
 } pc_part_status;
@@ -412,10 +413,84 @@ typedef enum pc_part_status {
 /* The bounds of the factor search must be below this value: the square of 1,048,590. */
 #define PC_MAXIMUM_SEARCH_BOUND UINT64_C(1099540988100)
 
+/* The largest number of claims that one certified-order list holds: 8. */
+#define PC_MAX_CERTIFIED_ORDERS 8u
+
+/*
+ * A list of claims about the order of a base at every prime factor of the
+ * number you are factoring. You create the list, add claims to it, name it in
+ * pc_factor_options, and destroy it after the call returns.
+ *
+ * One claim is a base b, the order d you claim b has at every prime factor of
+ * the number, and the distinct prime divisors of d. A number written as a
+ * formula often tells you that order before you know any factor.
+ *
+ * A claim is a hint, never a fact the answer rests on. pc_factor_decimal
+ * proves it again against every part it holds, with arithmetic on that part
+ * alone. A claim that is wrong for your number costs a few modular powers and
+ * changes no answer. A claim that holds can split a part, and can prove a
+ * small enough part prime without a primality test. The C++ type
+ * CertifiedOrder in number-theory.hpp and the "Certified orders" section of
+ * docs/usage.md say what a claim is worth and where one comes from.
+ *
+ * A list is read, never written, while pc_factor_decimal runs, so several
+ * threads may factor with one list at the same time. Adding a claim while
+ * another thread is factoring with the same list is not safe.
+ */
+typedef struct pc_certified_orders pc_certified_orders;
+
+/*
+ * Creates an empty list and stores it in *orders. Returns PC_OK;
+ * PC_INVALID_ARGUMENT when orders is null; and PC_OUT_OF_MEMORY. *orders is
+ * changed only when the function returns PC_OK. Destroy the list with
+ * pc_certified_orders_destroy.
+ */
+PRIME_CAPACITOR_API pc_status pc_certified_orders_create(pc_certified_orders **orders);
+
+/* Frees a list made by pc_certified_orders_create. A null pointer is accepted and ignored. */
+PRIME_CAPACITOR_API void pc_certified_orders_destroy(pc_certified_orders *orders);
+
+/* Returns the number of claims in the list. A null list gives 0. */
+PRIME_CAPACITOR_API size_t pc_certified_orders_count(const pc_certified_orders *orders);
+
+/*
+ * Adds one claim to the list. base and order are decimal text, as for
+ * pc_is_prime_decimal, of up to PC_BIG_INTEGER_MAX_BITS bits each.
+ * order_primes holds order_prime_count entries, each the decimal text of one
+ * distinct prime divisor of order, smallest first. order_prime_lengths holds
+ * their lengths, in the same order; pass null instead when every entry ends
+ * with a closing null character.
+ *
+ * This function only reads the numbers. Whether the claim makes sense is
+ * decided by pc_factor_decimal, which reports a claim it refuses as
+ * PC_INVALID_ARGUMENT: the base and the order must be at least 2, every
+ * listed number must be prime, and the list must name every prime divisor of
+ * the order. Checking it there means one check, by the code the C++ interface
+ * uses, and it is why a bad claim is reported by the call that factors rather
+ * than by this one.
+ *
+ * Returns PC_OK; PC_INVALID_ARGUMENT for a null pointer, an
+ * order_prime_count of 0 or above PC_BIG_INTEGER_MAX_BITS, or a list that
+ * already holds PC_MAX_CERTIFIED_ORDERS claims; PC_INVALID_NUMBER when a text
+ * is not a decimal integer; PC_NUMBER_TOO_LARGE when a number has more than
+ * PC_BIG_INTEGER_MAX_BITS bits; and PC_OUT_OF_MEMORY. The list is left
+ * unchanged unless the function returns PC_OK.
+ */
+PRIME_CAPACITOR_API pc_status pc_certified_orders_add(pc_certified_orders *orders, const char *base,
+                                                      size_t base_length, const char *order, size_t order_length,
+                                                      const char *const *order_primes,
+                                                      const size_t *order_prime_lengths, size_t order_prime_count);
+
 /*
  * How much work pc_factor_decimal does. Fill it with
  * pc_factor_options_default, then change the fields you need.
  *
+ * - struct_size: the size of this struct in bytes, which
+ *   pc_factor_options_default writes for you. It lets a later version of the
+ *   library add a field and still recognize a struct filled in by a program
+ *   that was built against an earlier header. A size the library does not
+ *   know gives PC_INVALID_ARGUMENT, so an older library refuses a newer
+ *   struct instead of reading fields it cannot honor.
  * - trial_division_bound: the primes up to it are found exactly. From 2 to
  *   PC_MAXIMUM_TRIAL_DIVISION_BOUND.
  * - search_digits: the size, in decimal digits, of the factors that the
@@ -432,19 +507,23 @@ typedef enum pc_part_status {
  *   From 0 to PC_BIG_INTEGER_MAX_BITS.
  * - thread_count: the threads for the proofs, as for
  *   pc_is_prime_decimal_threads.
- *
- * The C++ FactorOptions has one further option, certified_orders, which lets
- * a caller state the order of a base at every prime factor of n. It is not
- * in this struct, so a C caller gets the steps listed above and no others.
+ * - certified_orders: a list from pc_certified_orders_create, or null for
+ *   none, which is the default and costs nothing. The list must stay alive
+ *   and unchanged until the call returns.
  */
 typedef struct pc_factor_options {
+    size_t struct_size;
     uint64_t trial_division_bound;
     uint32_t search_digits;
     uint32_t maximum_proof_bits;
     uint32_t thread_count;
+    const pc_certified_orders *certified_orders;
 } pc_factor_options;
 
-/* Fills options with the defaults. Does nothing when options is null. */
+/*
+ * Fills options with the defaults, struct_size among them. Call it before you
+ * change any field. Does nothing when options is null.
+ */
 PRIME_CAPACITOR_API void pc_factor_options_default(pc_factor_options *options);
 
 /*
@@ -468,7 +547,8 @@ typedef int (*pc_factor_part_visitor)(const char *digits, size_t digit_count, ui
  *
  * Returns PC_OK when every part was visited or visit stopped the run;
  * PC_INVALID_ARGUMENT for a null text or visit, an input of 0, a
- * maximum_bits or an option outside its range; PC_INVALID_NUMBER;
+ * maximum_bits or an option outside its range, a struct_size the library does
+ * not know, or a certified order the library refuses; PC_INVALID_NUMBER;
  * PC_NUMBER_TOO_LARGE; PC_OUT_OF_MEMORY; and PC_INTERNAL_ERROR if the
  * library detects a defect in itself. visit is called only after the whole
  * factorization is done.

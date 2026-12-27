@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 c-interface.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-19
+Last Modified: 2026-12-27
 Summary: The C interface. Each function checks its arguments, calls the C++
          library, and turns every C++ exception into a status code.
 Notes: See README file for documentation and full license information.
@@ -41,6 +41,13 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 // the C header declares it that way.
 struct pc_table {
     prime_capacitor::PrimeTable table;
+};
+
+// The list of certified orders that C callers build and pass in
+// pc_factor_options. It holds the C++ claims directly, so the claims the
+// factoring driver checks are the ones a C++ caller would have passed.
+struct pc_certified_orders {
+    std::vector<prime_capacitor::CertifiedOrder> claims;
 };
 
 namespace {
@@ -165,6 +172,11 @@ pc_status run_decimal_search(const char* text, std::size_t text_length, std::siz
 // The messages of pc_status_message state these two values.
 static_assert(PC_BIG_INTEGER_MAX_BITS == 131072, "update the bit count in the PC_NUMBER_TOO_LARGE message");
 static_assert(PC_DECIMAL_BUFFER_SIZE == 39458, "update the buffer size in the PC_BUFFER_TOO_SMALL message");
+
+// The C limit on a certified-order list must be the C++ one, because the list
+// built here is handed to the C++ driver, which checks it against its own.
+static_assert(PC_MAX_CERTIFIED_ORDERS == prime_capacitor::maximum_certified_orders,
+              "the C and C++ limits on certified orders must agree");
 
 extern "C" {
 
@@ -533,15 +545,84 @@ pc_status pc_factor_range_u64(uint64_t first, uint64_t last, pc_factor_visitor v
     });
 }
 
+pc_status pc_certified_orders_create(pc_certified_orders** orders) {
+    if (orders == nullptr) {
+        return PC_INVALID_ARGUMENT;
+    }
+    try {
+        *orders = new pc_certified_orders();
+        return PC_OK;
+    } catch (const std::bad_alloc&) {
+        return PC_OUT_OF_MEMORY;
+    } catch (...) {
+        return PC_INTERNAL_ERROR;
+    }
+}
+
+void pc_certified_orders_destroy(pc_certified_orders* orders) {
+    delete orders;
+}
+
+size_t pc_certified_orders_count(const pc_certified_orders* orders) {
+    return orders == nullptr ? 0 : orders->claims.size();
+}
+
+pc_status pc_certified_orders_add(pc_certified_orders* orders, const char* base, size_t base_length,
+                                  const char* order, size_t order_length, const char* const* order_primes,
+                                  const size_t* order_prime_lengths, size_t order_prime_count) {
+    if (orders == nullptr || order_primes == nullptr || order_prime_count == 0) {
+        return PC_INVALID_ARGUMENT;
+    }
+    if (orders->claims.size() >= PC_MAX_CERTIFIED_ORDERS) {
+        return PC_INVALID_ARGUMENT;
+    }
+    // A number has fewer distinct prime divisors than it has bits, so a
+    // longer list cannot be the one this claim needs. Refusing it here stops
+    // a count that does not match the array from being walked.
+    if (order_prime_count > PC_BIG_INTEGER_MAX_BITS) {
+        return PC_INVALID_ARGUMENT;
+    }
+    prime_capacitor::CertifiedOrder claim;
+    const pc_status base_status = read_decimal(base, base_length, PC_BIG_INTEGER_MAX_BITS, claim.base);
+    if (base_status != PC_OK) {
+        return base_status;
+    }
+    const pc_status order_status = read_decimal(order, order_length, PC_BIG_INTEGER_MAX_BITS, claim.order);
+    if (order_status != PC_OK) {
+        return order_status;
+    }
+    // The claim is built whole before the list grows, so a bad entry anywhere
+    // in the list of prime divisors leaves the caller's list as it was.
+    return run_call([&] {
+        claim.order_primes.reserve(order_prime_count);
+        for (size_t index = 0; index < order_prime_count; ++index) {
+            const char* const text = order_primes[index];
+            const size_t length = order_prime_lengths == nullptr
+                                      ? (text == nullptr ? 0 : std::strlen(text))
+                                      : order_prime_lengths[index];
+            prime_capacitor::BigInteger prime;
+            const pc_status prime_status = read_decimal(text, length, PC_BIG_INTEGER_MAX_BITS, prime);
+            if (prime_status != PC_OK) {
+                return prime_status;
+            }
+            claim.order_primes.push_back(std::move(prime));
+        }
+        orders->claims.push_back(std::move(claim));
+        return PC_OK;
+    });
+}
+
 void pc_factor_options_default(pc_factor_options* options) {
     if (options == nullptr) {
         return;
     }
     const prime_capacitor::FactorOptions defaults;
+    options->struct_size = sizeof *options;
     options->trial_division_bound = defaults.trial_division_bound;
     options->search_digits = defaults.search_digits;
     options->maximum_proof_bits = static_cast<uint32_t>(defaults.maximum_proof_bits);
     options->thread_count = defaults.thread_count;
+    options->certified_orders = nullptr;
 }
 
 pc_status pc_factor_decimal(const char* text, size_t text_length, size_t maximum_bits,
@@ -556,12 +637,21 @@ pc_status pc_factor_decimal(const char* text, size_t text_length, size_t maximum
     }
     prime_capacitor::FactorOptions converted;
     if (options != nullptr) {
+        // Only the layout this build knows is accepted. A program built
+        // against another version of the header is refused here rather than
+        // read as if its struct were this one.
+        if (options->struct_size != sizeof *options) {
+            return PC_INVALID_ARGUMENT;
+        }
         converted.trial_division_bound = options->trial_division_bound;
         converted.search_digits = options->search_digits;
         converted.maximum_proof_bits = options->maximum_proof_bits;
         converted.thread_count = options->thread_count;
     }
     return run_call([&] {
+        if (options != nullptr && options->certified_orders != nullptr) {
+            converted.certified_orders = options->certified_orders->claims;
+        }
         const std::vector<prime_capacitor::FactorPart> parts = prime_capacitor::factor(input, converted);
         for (const prime_capacitor::FactorPart& part : parts) {
             const std::string digits = part.value.to_decimal();

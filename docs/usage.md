@@ -811,7 +811,7 @@ much work `factor` does.
 | `search_digits` | 20 | The size, in decimal digits, of the factors that the search is set up to find. 0 turns the search off, so no time is spent looking for a factor; a part is still split when the base-2 test exposes a divisor of it as a by-product of work already done. The divisor itself is nearly free, but the two new parts go through the rest of the steps, so a part that splits can cost one or two primality proofs of parts no larger than `maximum_proof_bits`. Other values up to 65 are rounded up to 20, 25, 30, and so on. |
 | `maximum_proof_bits` | 1,024 | The largest part that is proven prime with `is_prime`. It also decides whether a part above the 8,192-bit screening limit that is a Mersenne number 2^p - 1 or a Proth number k \* 2^m + 1 is settled by the exact test for its shape. From 0 to 131,072. |
 | `thread_count` | 1 | The threads for the proofs, as for `is_prime`. The search runs on the calling thread. |
-| `certified_orders` | empty | Claims you supply about the order of a base at every prime factor of n. Each one is proved again against every part before it is used. See "Certified orders" below. C++ only. |
+| `certified_orders` | empty | Claims you supply about the order of a base at every prime factor of n. Each one is proved again against every part before it is used. See "Certified orders" below. |
 
 - The search runs the p - 1 method once, the p + 1 method three times, and
   then the curves of the elliptic curve method (ECM), with the bounds and
@@ -898,8 +898,10 @@ Three things are worth knowing.
   because each one that survives costs modular powers on every part visited.
   With the default empty list nothing changes and nothing is spent.
 
-Certified orders are a C++ option. The C struct `pc_factor_options` does not
-carry them.
+A C program gets the same option. Build a list with
+`pc_certified_orders_create` and `pc_certified_orders_add`, name it in
+`pc_factor_options`, and free it with `pc_certified_orders_destroy` after the
+call returns. The [C section](#the-c-interface) has a worked example.
 
 The research note [Factor orders and numbers given by a
 formula](research-notes/factor-orders-and-power-forms.md) derives both rules
@@ -1592,6 +1594,82 @@ The status is one of `PC_PART_PRIME`, `PC_PART_COMPOSITE`, and
 the whole factorization is done, and the digits stay valid only during the
 call.
 
+`pc_factor_options` carries its own size in `struct_size`, which
+`pc_factor_options_default` writes for you. Always call that function before
+you change a field. A struct whose size the library does not know is refused
+with `PC_INVALID_ARGUMENT` rather than read as if it were this version's, so a
+later release can add a field without any program reading the wrong bytes.
+
+#### A certified order from C
+
+A certified order is something you know about a number's prime factors before
+you know the factors. The [C++ section](#certified-orders) says what a claim is
+and what one is worth. In C you build a list, name it in the options, and free
+it after the call.
+
+```c
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <prime-capacitor/prime-capacitor.h>
+
+/* The same print_part as above. */
+static int print_part(const char *digits, size_t digit_count, uint32_t exponent, pc_part_status status,
+                      void *user_data) {
+    (void)digit_count;
+    (void)user_data;
+    printf("%s^%" PRIu32 " %s\n", digits, exponent, status == PC_PART_PRIME ? "prime" : "not proven prime");
+    return 0;
+}
+
+int main(void) {
+    /* p is q * q + q + 1, and q and p are both prime. The base has order q
+       modulo p, so every prime factor of p is 1 more than a multiple of q,
+       and p is too small to hold two numbers like that. */
+    const char *p = "1208925823378257479512657";
+    const char *base = "514519148785336698796061";
+    const char *q = "1099511629487";
+    const char *order_primes[1] = {NULL}; /* q is prime, so it is its own only prime divisor. */
+    pc_certified_orders *orders = NULL;
+    pc_factor_options options;
+    pc_status status;
+
+    order_primes[0] = q;
+    if (pc_certified_orders_create(&orders) != PC_OK) {
+        return 1;
+    }
+    if (pc_certified_orders_add(orders, base, strlen(base), q, strlen(q), order_primes, NULL, 1) != PC_OK) {
+        pc_certified_orders_destroy(orders);
+        return 1;
+    }
+
+    pc_factor_options_default(&options);
+    options.search_digits = 0;      /* No elliptic curve search at all. */
+    options.maximum_proof_bits = 0; /* No primality proof either. */
+    options.certified_orders = orders;
+
+    status = pc_factor_decimal(p, strlen(p), 128, &options, print_part, NULL);
+    if (status != PC_OK) {
+        printf("%s\n", pc_status_message(status));
+    }
+    pc_certified_orders_destroy(orders);
+    return 0;
+}
+```
+
+The program prints `1208925823378257479512657^1 prime`. Nothing else in that
+call could have proven it: the search is off and the proof budget is zero.
+
+Pass the lengths of the prime divisors in a seventh argument when your text
+does not end with a null character, in the same order as the texts. A list
+holds at most `PC_MAX_CERTIFIED_ORDERS` claims. The library proves each claim
+again against every part, so a claim that is wrong for your number costs a few
+modular powers and changes no answer. A claim the library refuses, such as one
+whose list of prime divisors is incomplete, makes `pc_factor_decimal` return
+`PC_INVALID_ARGUMENT`; the list itself accepts it, because the one check runs
+where the factoring runs.
+
 Link a C program with the C++ runtime as well, because the library is written
 in C++. With GCC, link with `g++` or add `-lstdc++`.
 
@@ -1619,6 +1697,7 @@ thread library for you.
 | `pc_count_primes_u64`, `pc_count_primes_between_u64`, `pc_nth_prime_u64` | Prime counts and the n-th prime |
 | `pc_factor_u64`, `pc_factor_range_u64`, `pc_prime_power_u64` | Factoring, with results in `pc_prime_factor` entries |
 | `pc_factor_decimal`, `pc_factor_options_default` | Factoring of a large number given as decimal text, with options in a `pc_factor_options` |
+| `pc_certified_orders_create`, `pc_certified_orders_add`, `pc_certified_orders_count`, `pc_certified_orders_destroy` | A list of certified orders for `pc_factor_decimal` |
 | `pc_smallest_nonresidue_u64`, `pc_sqrt_mod_prime_u64`, `pc_kth_root_mod_prime_u64`, `pc_primitive_root_u64` | The helpers modulo a prime |
 | `pc_two_squares_u64`, `pc_four_squares_u64` | Sums of two and four squares |
 | `pc_least_prime_in_progression_u64`, `pc_next_prime_in_progression_u64` | Primes in a progression |

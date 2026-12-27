@@ -2,7 +2,7 @@
  * smoke-test-c-interface.c
  * Author(s): Gabriel Mongefranco
  * Created: 2026-12-06
- * Last Modified: 2026-12-06
+ * Last Modified: 2026-12-27
  * Summary: Checks that a C program can link an installed copy of the library
  *          and get correct answers through the C interface.
  * Notes: See README file for documentation and full license information.
@@ -28,6 +28,24 @@
 #include <string.h>
 
 static int failures = 0;
+
+/* What one part of a factorization was, for the certified-order check. */
+struct part_note {
+    size_t parts;
+    pc_part_status status;
+};
+
+static int note_part(const char *digits, size_t digit_count, uint32_t exponent, pc_part_status status,
+    void *user_data)
+{
+    struct part_note *note = (struct part_note *)user_data;
+    (void)digits;
+    (void)digit_count;
+    (void)exponent;
+    ++note->parts;
+    note->status = status;
+    return 0;
+}
 
 static void check(int condition, const char *description)
 {
@@ -58,6 +76,39 @@ int main(void)
             && factors[1].prime == 3 && factors[1].exponent == 2
             && factors[2].prime == 5 && factors[2].exponent == 1,
         "360 is 2^3 times 3^2 times 5");
+
+    /*
+     * A certified order, which a C caller builds through its own type. The
+     * base has order q modulo p = q * q + q + 1, and p is below (q + 1)^2, so
+     * p has no room for two primes that are 1 more than a multiple of q. With
+     * the search off and no proof allowed, nothing else here can prove p
+     * prime.
+     */
+    {
+        static const char p[] = "1208925823378257479512657";
+        static const char base[] = "514519148785336698796061";
+        static const char q[] = "1099511629487";
+        const char *q_primes[1];
+        pc_certified_orders *orders = NULL;
+        pc_factor_options options;
+        struct part_note note;
+
+        q_primes[0] = q;
+        note.parts = 0;
+        note.status = PC_PART_UNKNOWN;
+        pc_factor_options_default(&options);
+        options.search_digits = 0;
+        options.maximum_proof_bits = 0;
+        check(pc_certified_orders_create(&orders) == PC_OK
+                && pc_certified_orders_add(orders, base, strlen(base), q, strlen(q), q_primes, NULL, 1) == PC_OK
+                && pc_certified_orders_count(orders) == 1,
+            "a C program can build a list of certified orders");
+        options.certified_orders = orders;
+        check(pc_factor_decimal(p, strlen(p), 128, &options, note_part, &note) == PC_OK
+                && note.parts == 1 && note.status == PC_PART_PRIME,
+            "the certified order proves the part prime");
+        pc_certified_orders_destroy(orders);
+    }
 
     printf("%s\n", failures == 0 ? "All checks passed." : "Some checks failed.");
     return failures == 0 ? 0 : 1;
