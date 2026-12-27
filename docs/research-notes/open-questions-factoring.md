@@ -11,12 +11,13 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-Factoring is a later phase of this project, and none of the ideas below is built.
-This page records what each open factoring issue adds on top of the four factoring
-reports: the proofs that were only sketched there, the worked examples, the exact
-costs, the work that has to come first, and the parts nobody has measured. Read it
-when you are about to pick one of these issues up, so you start from what is already
-settled instead of rediscovering it.
+Factoring is a later phase of this project. One idea below,
+[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99), is now in the
+library, and the rest are unbuilt. This page records what each factoring issue adds
+on top of the four factoring reports: the proofs that were only sketched there, the
+worked examples, the exact costs, the work that has to come first, and the parts
+nobody has measured. Read it when you are about to pick one of these issues up, so
+you start from what is already settled instead of rediscovering it.
 
 ### Scope of this page
 
@@ -34,13 +35,14 @@ A cofactor is the part of a number that is left once the factors found so far ha
 been divided out. The greatest common divisor of two numbers, written `gcd` here, is
 the largest number that divides both.
 
-Each issue below, and the table at the end, carries one of four labels for how
+Each issue below, and the table at the end, carries one of these labels for how
 strong its evidence is.
 
 - Measured: somebody ran it and recorded numbers.
 - Prototyped: the mathematics is checked by a small program, with no timing.
 - Derived only: the mathematics is proved on paper, with no program and no timing.
 - Speculative: the idea rests on published work that nobody here has tried.
+- In the library: the idea is built, and the row is kept so it is not lost.
 
 ### Cofactors and divisors that appear on the way
 
@@ -511,34 +513,14 @@ that the 4033 example gives no performance evidence for the lattice method, sinc
 square test already settles its balanced pair. The research pages do not record that
 gap. Evidence: speculative.
 
-#### Issue #99: doubling the trial stride for Fermat numbers
+#### Issue #99: doubling the trial stride for Fermat numbers, now in the library
 
-[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) would skip half
-the trial candidates for `2^(2^j) + 1` when `j` is at least 2. The
-[orders and power forms](factor-orders-and-power-forms.md) page gives the argument and
-the two largest examples.
-
-The full fixture table for `F2` through `F6` is new. The pairs of index and prime are
-(2, 17), (3, 257), (4, 65537), (5, 641), (5, 6700417) and (6, 274177). Each was
-checked for primality, for `2^(2^j)` being `p - 1` modulo `p`, and for `p mod (4 * 2^j)`
-being 1. For `j` below 2 the inference that `p` is 1 modulo 8 does not hold, so the
-generic order-based logic has to stay available rather than be replaced. A benchmark
-also has to pick a fixture that actually reaches the search path, because the library
-factors some small Fermat numbers directly. The implementation should specialize only
-for base 2, the plus-one form and an exponent `2^j` with `j` at least 2, respect the
-existing trial limit, avoid overflow when doubling the step, compare factor lists and
-multiplicities against the original method at the range endpoints, and count
-candidates, modular powers and elapsed time as three separate figures.
-
-Both source claims hold. In `src/power-forms.cpp`, the plus-one branch of
-`plan_search` pushes the order itself as the step, with a comment saying the order is
-even so it is its own step; for an exponent `2^j` the odd part is 1, so the step is
-exactly `2^(j+1)`, which is 64 at `j = 5` and 128 at `j = 6`. And
-`find_small_factors_of_power` enables its modulo-8 filter only for base 2 with an odd
-exponent, so for a Fermat exponent the filter is switched off. The factor-of-two
-saving is genuinely available. It is a candidate count, though: the issue says the
-existing filters determine the actual elapsed saving, and nothing has been timed.
-Evidence: derived only.
+[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) asked the search
+to skip half the trial candidates for `2^(2^j) + 1` when `j` is at least 2. It shipped,
+so it is no longer an open question here. The
+[settled questions](settled-questions.md) page records what was built, the proof it
+rests on, and the candidate counts that were measured. The
+[orders and power forms](factor-orders-and-power-forms.md) page gives the derivation.
 
 #### Issue #100: splitting a cyclotomic family without expanding it
 
@@ -895,7 +877,9 @@ complete-sum control would have to be written. Evidence: prototyped.
 
 ### Issue status and prerequisites
 
-Every issue on this page is open, and none is being built. "None" in the last column
+Every issue on this page is open and unbuilt, except
+[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99), which shipped
+and is kept in the table so the row is not lost. "None" in the last column
 means the issue needs nothing from another issue, which is not the same as needing
 nothing at all; several still need code or an outside tool that the project does not
 have.
@@ -915,7 +899,7 @@ have.
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | Derived only | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), plus a Fermat stage in the general worker |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | Derived only | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) |
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Speculative | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), a lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline |
-| [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Doubling the trial stride for Fermat numbers | Derived only | None |
+| [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Doubling the trial stride for Fermat numbers | In the library | None |
 | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Splitting a cyclotomic family without expanding it | Prototyped | None; shares the structured-number recognizer |
 | [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Keeping a power formula alongside the residual | Derived only | An outside research sieve, and a place to hold the formula |
 | [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Sharing one algebraic side between two sieves | Derived only | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100), plus a sieve that can reuse one factor base |
@@ -931,11 +915,12 @@ have.
 ### Conclusion
 
 Most of these ideas are proved on paper and unmeasured in practice, so the next step for
-almost all of them is a measurement rather than an implementation. Three of them, namely
-[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86),
-[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) and
+almost all of them is a measurement rather than an implementation. Two of them, namely
+[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) and
 [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94), need nothing
-from the other issues and are small enough to try on their own. If you want to work on
+from the other issues and are small enough to try on their own.
+[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) was the third of
+that group and has since shipped. If you want to work on
 the certified-order group, start with
 [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), because
 [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96),
