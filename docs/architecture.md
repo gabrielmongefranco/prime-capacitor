@@ -656,7 +656,9 @@ flowchart TD
     L -- yes --> N{is_prime?}
     N -- yes --> O[Status prime]
     N -- no --> P[Search: p - 1, p + 1, ECM]
-    K -- no --> P
+    K -- no --> S{Did the base-2 test expose a divisor?}
+    S -- yes --> Q
+    S -- no --> P
     P -- factor found --> Q[Split the part and make the parts coprime]
     Q --> E
     P -- nothing found --> R[Status composite]
@@ -675,7 +677,10 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
 5. A part that passes the strong probable-prime test to base 2 and is larger
    than `maximum_proof_bits` is also tested to base 3. If it passes, it gets
    the status unknown; if it fails, it is composite and goes to step 6. A part
-   that is not larger is proven prime or composite with "is prime".
+   that is not larger is proven prime or composite with "is prime". A part
+   that fails the test to base 2 is split at once when that test exposed a
+   divisor of it, which costs one greatest common divisor and skips the
+   search; the two new parts go to step 7.
 6. A composite part is searched, following the GMP-ECM README for factors of
    `search_digits` digits: the p - 1 method once with 10 times B1, the p + 1
    method three times with 5 times B1, and then the curves of each row of
@@ -684,7 +689,8 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
    above `maximum_search_bound`, because the polynomial second stage accepts
    it. The curves use sigma = 6, 7, 8, and so on, so the same n and options
    always give the same answer.
-7. A factor found splits its part into two. Parts that share a factor are
+7. A factor found by the search, or a divisor exposed by the test to base 2,
+   splits its part into two. Parts that share a factor are
    split by greatest common divisors until no two share one, and the new parts
    go back to step 3. A part in which the search found nothing gets the status
    composite.

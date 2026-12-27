@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-26
 Summary: Public number theory for large integers: the factoring driver that
          combines trial division, the base-2 test, proofs, and the p - 1,
          p + 1, and elliptic curve searches; the public forms of those
@@ -281,7 +281,12 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
         part.settled = true;
         return {std::move(part)};
     }
-    if (detail::passes_strong_test_to_base_2(part.value.words())) {
+    // A failing test to base 2 sometimes exposes a divisor of the part at no
+    // extra cost, because the sequence of squares it computes can reach 1
+    // from a square root of 1 other than 1 and -1. Taking it splits the part
+    // without any search, and both pieces go back through this worker.
+    Words screen_divisor;
+    if (detail::passes_strong_test_to_base_2(part.value.words(), &screen_divisor)) {
         if (bits > options.maximum_proof_bits) {
             // Every composite 2^p - 1 passes the test to base 2, so base 3
             // gets a chance to show such a part composite before it is left
@@ -296,6 +301,12 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
             part.settled = true;
             return {std::move(part)};
         }
+    }
+
+    if (!screen_divisor.empty()) {
+        BigInteger divisor = BigInteger::from_words(screen_divisor);
+        BigInteger rest = part.value / divisor;
+        return {new_part(std::move(divisor), part.exponent), new_part(std::move(rest), part.exponent)};
     }
 
     const std::optional<Words> found = search_for_factor(part.value.words(), options.search_digits);

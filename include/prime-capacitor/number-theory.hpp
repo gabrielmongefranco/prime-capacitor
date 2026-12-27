@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-26
 Summary: C++17 interface for factoring 64-bit and large integers, for
          removing the small prime factors of large integers, for finding one
          factor with the p - 1, p + 1, and elliptic curve methods, for
@@ -251,7 +251,8 @@ private:
 enum class PartStatus {
     /// The part is proven prime.
     prime = PC_PART_PRIME,
-    /// The part is proven composite, but the search did not split it.
+    /// The part is proven composite, but neither the base-2 test nor the
+    /// search exposed a divisor to split it with.
     composite = PC_PART_COMPOSITE,
     /// The part was neither proven prime nor proven composite, so it can be
     /// either. This happens when the part has more than
@@ -285,11 +286,16 @@ struct FactorOptions {
     std::uint64_t trial_division_bound = PC_DEFAULT_TRIAL_DIVISION_BOUND;
 
     /// The size, in decimal digits, of the prime factors that the search is
-    /// set up to find. 0 turns the search off, so only the primes up to
-    /// trial_division_bound are found. Other values from 1 to
-    /// maximum_search_digits are rounded up to the next row of the curve
-    /// table: 20, 25, 30, and so on to 65. Each row takes several times as
-    /// long as the one before it. The default is 20.
+    /// set up to find. 0 turns the search off, so no time is spent looking
+    /// for a factor. A part can still be split without the search, when the
+    /// strong probable-prime test to base 2 exposes a divisor of it as a
+    /// by-product of work it has already done. The divisor itself is nearly
+    /// free, but splitting is not: the two new parts go through the rest of
+    /// the steps, so a part that splits can cost one or two primality proofs
+    /// of parts no larger than maximum_proof_bits. See step 3 of factor.
+    /// Other values from 1 to maximum_search_digits are rounded up to the
+    /// next row of the curve table: 20, 25, 30, and so on to 65. Each row
+    /// takes several times as long as the one before it. The default is 20.
     unsigned search_digits = PC_DEFAULT_SEARCH_DIGITS;
 
     /// The largest part, in bits, that is proven prime with is_prime. A part
@@ -324,12 +330,16 @@ struct FactorOptions {
 ///    base 2; one that passes and is at most options.maximum_proof_bits is
 ///    proven prime or composite with is_prime. A larger one that passes also
 ///    gets the test to base 3, which every composite Mersenne number 2^p - 1
-///    fails although it passes the test to base 2.
-/// 4. A part proven composite is searched for a factor with Pollard's p - 1
-///    method, Williams' p + 1 method, and the elliptic curve method (ECM),
-///    with the bounds and curve counts that the GMP-ECM program advises for
-///    factors of options.search_digits digits. Each factor found splits its
-///    part, and the new parts go back to step 3.
+///    fails although it passes the test to base 2. A part that fails the
+///    test to base 2 is split there and then when that test exposed a
+///    divisor of it, which costs one greatest common divisor and happens
+///    whatever options.search_digits says; the two new parts go back to the
+///    start of this step.
+/// 4. A part proven composite that is still whole is searched for a factor
+///    with Pollard's p - 1 method, Williams' p + 1 method, and the elliptic
+///    curve method (ECM), with the bounds and curve counts that the GMP-ECM
+///    program advises for factors of options.search_digits digits. Each
+///    factor found splits its part, and the new parts go back to step 3.
 ///
 /// Every step is exact and repeatable: the same n and options always give
 /// the same answer. Only primes and proven composites are labeled so. The
