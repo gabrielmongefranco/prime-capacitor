@@ -49,13 +49,13 @@ The [packaging page](../packaging.md) says what each target covers and what it d
    `certutil -hashfile <archive> SHA256` and compare the two lines yourself.
 
    ```sh
-   sha256sum --check prime-capacitor-0.5.0-linux-x86_64-static.tar.gz.sha256
+   sha256sum --check prime-capacitor-0.6.0-linux-x86_64-static.tar.gz.sha256
    ```
 
 3. Unpack it. Every archive holds one folder named after the archive.
 
    ```sh
-   tar -xzf prime-capacitor-0.5.0-linux-x86_64-static.tar.gz
+   tar -xzf prime-capacitor-0.6.0-linux-x86_64-static.tar.gz
    ```
 
 4. Put the folder wherever you keep libraries. Nothing inside it depends on where it
@@ -88,7 +88,7 @@ changed and why it was done while nothing depends on either layout.
 Point CMake at the unpacked folder and ask for the package by name:
 
 ```cmake
-find_package(PrimeCapacitor 0.5 REQUIRED)
+find_package(PrimeCapacitor 0.6 REQUIRED)
 target_link_libraries(your-program PRIVATE PrimeCapacitor::prime-capacitor)
 ```
 
@@ -96,7 +96,7 @@ Then configure your project with the folder on the search path. Keep the quotes
 so the path can contain spaces.
 
 ```sh
-PACKAGE="/path/to/your libraries/prime-capacitor-0.5.0-linux-x86_64-static"
+PACKAGE="/path/to/your libraries/prime-capacitor-0.6.0-linux-x86_64-static"
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$PACKAGE"
 ```
 
@@ -111,7 +111,7 @@ which compiler flags to use. The command uses `xargs` to pass each path with spa
 as one compiler argument.
 
 ```sh
-PACKAGE="/path/to/your libraries/prime-capacitor-0.5.0-linux-x86_64-static"
+PACKAGE="/path/to/your libraries/prime-capacitor-0.6.0-linux-x86_64-static"
 export PKG_CONFIG_PATH="$PACKAGE/lib/pkgconfig"
 flags=$(pkg-config --cflags --libs --static prime-capacitor) &&
     printf '%s\n' "$flags" | xargs cc your-program.c
@@ -121,7 +121,7 @@ Without pkg-config, name the folders yourself. A C program that links the static
 also needs the C++ runtime and the math library, because the library is written in C++:
 
 ```sh
-PACKAGE="/path/to/your libraries/prime-capacitor-0.5.0-linux-x86_64-static"
+PACKAGE="/path/to/your libraries/prime-capacitor-0.6.0-linux-x86_64-static"
 cc your-program.c -I"$PACKAGE/include" -L"$PACKAGE/lib" \
     -lprime-capacitor -lstdc++ -lm -lpthread
 ```

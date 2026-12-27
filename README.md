@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 README.md
 Author(s): Gabriel Mongefranco
 Created: 2026-01-01
-Last Modified: 2026-12-06
+Last Modified: 2026-12-27
 Summary: Provides an overview of the project, in Markdown format.
 Notes: See README file for documentation and full license information.
        Based on https://github.com/DepressionCenter/EFDC-Repo-Template (GPLv3/FDL).
@@ -92,21 +92,21 @@ archive holds the library, the public headers, a CMake package file, a pkg-confi
 two command-line programs. Pick the archive for your system, check it, and unpack it:
 
 ```sh
-sha256sum --check prime-capacitor-0.5.0-linux-x86_64-static.tar.gz.sha256
-tar -xzf prime-capacitor-0.5.0-linux-x86_64-static.tar.gz
+sha256sum --check prime-capacitor-0.6.0-linux-x86_64-static.tar.gz.sha256
+tar -xzf prime-capacitor-0.6.0-linux-x86_64-static.tar.gz
 ```
 
 Point your build at the folder it creates:
 
 ```sh
 cmake -S . -B build \
-    -DCMAKE_PREFIX_PATH="$PWD/prime-capacitor-0.5.0-linux-x86_64-static"
+    -DCMAKE_PREFIX_PATH="$PWD/prime-capacitor-0.6.0-linux-x86_64-static"
 ```
 
 Then link it in two lines:
 
 ```cmake
-find_package(PrimeCapacitor 0.5 REQUIRED)
+find_package(PrimeCapacitor 0.6 REQUIRED)
 target_link_libraries(your-program PRIVATE PrimeCapacitor::prime-capacitor)
 ```
 
