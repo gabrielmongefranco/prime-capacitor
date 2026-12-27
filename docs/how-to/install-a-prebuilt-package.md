@@ -74,15 +74,6 @@ The [packaging page](../packaging.md) says what each target covers and what it d
 
 On Windows the shared archive puts the `.dll` in `bin/` and the import library in `lib/`.
 
-### Upgrading from an earlier package
-
-Rebuild your program against the headers of the package you install. While the project is
-at version 0.x, a minor release may change the size or the layout of a type, and a program
-built against an earlier copy would read the wrong bytes with no error from the linker.
-Version 0.6.0 does that to `FactorOptions` in C++ and to `pc_factor_options` in C, both
-for the new certified-order option. The [packaging page](../packaging.md) explains what
-changed and why it was done now.
-
 ### Use from a CMake project
 
 Point CMake at the unpacked folder and ask for the package by name:
