@@ -132,9 +132,11 @@ quadratic reciprocity then says that 2 is a square modulo $p$. Its order therefo
 divides $(p-1)/2$, giving the stronger restriction $p\equiv1\pmod{2^{j+2}}$.
 
 The code can factor some small forms directly. When the value exceeds that
-path, it uses the order as the step and only enables its modulo-8 filter for
-an odd exponent. For $j=6$, the stronger step is 256 instead of 128. The
-factor 274177 of $2^{64}+1$ equals $1071\cdot256+1$.
+path, it steps by twice the order for base 2 with an exponent that is a power
+of two of at least 4, which is the stronger stride $2^{j+2}$, and it enables
+its modulo-8 filter only for an odd exponent. For $j=6$, the step is 256
+instead of 128. The factor 274177 of $2^{64}+1$ equals $1071\cdot256+1$, so it
+is still reached, and half the old candidates are never formed.
 [Search plan for large powers](../../src/power-forms.cpp)
 
 For $j=5$ this gives the step 128. The factors of $2^{32}+1$ are
