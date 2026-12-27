@@ -64,6 +64,28 @@ static_assert(PC_DEFAULT_MAXIMUM_PROOF_BITS <= maximum_big_integer_bits,
 
 const BigInteger one{1};
 
+/// How many factor sums the certified-order Fermat search tries on one part,
+/// and the bits in that count. Each sum costs a square of a number half the
+/// size of the part and four remainders by small numbers, and about one sum
+/// in 120 gets past those and pays for a square root. The whole budget was
+/// measured at 0.39 milliseconds on a part of 8,192 bits, 2.3 at 32,768 and
+/// 18 at 131,072, so it is cheap where it can work and wasteful where it
+/// cannot; worth_fermat_search decides which.
+constexpr std::uint64_t certified_fermat_steps = 128;
+constexpr std::size_t certified_fermat_step_bits = 7;
+
+/// Whether the certified-order Fermat search can reach anything on this
+/// part. The sums it tries step by the square of the order, and to cover
+/// pairs of factors within a few times each other they have to span about a
+/// quarter of the square root of the part. Comparing bit lengths answers
+/// that without a square root of its own: a part of b bits needs the step,
+/// which has about twice the bits of the order, to reach b / 2 once the
+/// budget is counted. An order near the fourth root of the part passes,
+/// which is where the research note says the method pays.
+bool worth_fermat_search(const BigInteger& value, const BigInteger& common_order) noexcept {
+    return common_order.bit_length() * 2 + certified_fermat_step_bits + 2 >= value.bit_length() / 2;
+}
+
 /// One part while factor works on it. A settled part has its final status.
 /// power_checked is true once the part is known not to be a perfect power.
 ///
@@ -400,6 +422,26 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
                 second.settled = true;
                 second.power_checked = true;
                 return {std::move(first), std::move(second)};
+            }
+
+            // Above the cube there is no decision to be had, but the order
+            // still says which factor sums are possible, and Fermat's method
+            // walks exactly those. It finds a pair of factors only when they
+            // lie close together, which is the case the elliptic curve
+            // search is worst at, so the two complement each other. A few
+            // sums are tried and no more; see fermat_split_with_order.
+            const std::optional<BigInteger> found =
+                worth_fermat_search(part.value, common_order)
+                    ? detail::fermat_split_with_order(part.value, common_order, certified_fermat_steps)
+                    : std::nullopt;
+            if (found) {
+                const BigInteger::DivisionResult divided = part.value.divide(*found);
+                if (*found <= one || !divided.remainder.is_zero() || divided.quotient <= one) {
+                    throw InternalError("Fermat's method with a certified order gave a number that does not "
+                                        "divide the part. Please report this with the input.");
+                }
+                return {new_part(*found, part.exponent, part.order_claims),
+                        new_part(divided.quotient, part.exponent, part.order_claims)};
             }
         }
     }

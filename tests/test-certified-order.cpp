@@ -28,6 +28,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -376,6 +377,92 @@ void check_cube_bound() {
     CHECK_EQUAL(splits, 437U);
 }
 
+/// The Fermat answer as a word, so a failing check names what it found.
+std::string fermat_text(const std::optional<BigInteger>& found) {
+    return found ? "split " + found->to_decimal() : "nothing";
+}
+
+/// The Fermat answer for 64-bit values, for readable fixtures.
+std::string fermat_of(std::uint64_t value, std::uint64_t order, std::uint64_t step_limit) {
+    return fermat_text(prime_capacitor::detail::fermat_split_with_order(BigInteger(value), BigInteger(order),
+                                                                        step_limit));
+}
+
+void check_fermat_stride() {
+    // The worked example of the research note. 4,033 is Phi_12(8), so every
+    // prime factor is 1 modulo 12. The first sum worth testing is 146, and
+    // it works at once, so one step is enough.
+    CHECK_EQUAL(fermat_of(4033, 12, 1), std::string("split 37"));
+    CHECK_EQUAL(fermat_of(4033, 12, 64), std::string("split 37"));
+
+    // Nothing is tested at all outside the conditions: an even value, an
+    // order below 2, and a step limit of 0.
+    CHECK_EQUAL(fermat_of(4032, 12, 64), std::string("nothing"));
+    CHECK_EQUAL(fermat_of(4033, 1, 64), std::string("nothing"));
+    CHECK_EQUAL(fermat_of(4033, 0, 64), std::string("nothing"));
+    CHECK_EQUAL(fermat_of(4033, 12, 0), std::string("nothing"));
+
+    // An order so large that its square would not fit is refused.
+    const BigInteger huge_order = BigInteger::power_of_two(prime_capacitor::big_integer_capacity_bits / 2);
+    CHECK_EQUAL(fermat_text(prime_capacitor::detail::fermat_split_with_order(BigInteger(4033), huge_order, 64)),
+                std::string("nothing"));
+
+    // A prime is never split, however many steps it is given.
+    CHECK_EQUAL(fermat_of(4051, 2, 500), std::string("nothing"));
+
+    // An order whose square fits, but which carries the first sum so far
+    // above twice the square root that squaring half of it would not fit.
+    // The search must stop rather than throw.
+    const BigInteger wide_order = BigInteger::power_of_two(prime_capacitor::big_integer_capacity_bits / 4);
+    CHECK_EQUAL(wide_order.bit_length() * 2 + 2 <= prime_capacitor::big_integer_capacity_bits, true);
+    CHECK_EQUAL(fermat_text(prime_capacitor::detail::fermat_split_with_order(BigInteger(4033), wide_order, 4)),
+                std::string("nothing"));
+
+    // Here the only sum in the progression is 3,234, which is the value plus
+    // 1: the trivial split of 1 times the value, which names no factor. The
+    // next sum is past that, so the search stops rather than running out its
+    // steps. The order 56 is false for 3,233 = 53 * 61, which is how a
+    // progression this sparse comes about.
+    CHECK_EQUAL(fermat_of(3233, 56, 64), std::string("nothing"));
+
+    // An odd order, where the step is twice the square so that only even
+    // sums are tested. 3,277 is Phi_28(2) = 29 * 113, and 29 and 113 are
+    // both 1 modulo 7, so the order 7 holds and its square is odd.
+    CHECK_EQUAL(fermat_of(3277, 7, 64), std::string("split 29"));
+    CHECK_EQUAL(fermat_of(3277, 28, 64), std::string("split 29"));
+
+    // Every factor the search returns must divide the value, and it must
+    // find a close pair within a few steps whenever the order is right. The
+    // pairs are built so that both primes are 1 modulo the order.
+    unsigned long long found = 0;
+    for (std::uint64_t order = 2; order <= 40; ++order) {
+        for (std::uint64_t first_step = 1; first_step <= 30; ++first_step) {
+            const std::uint64_t first = 1 + order * first_step;
+            if (!prime_capacitor::is_prime(first)) {
+                continue;
+            }
+            for (std::uint64_t second_step = first_step; second_step <= first_step + 6; ++second_step) {
+                const std::uint64_t second = 1 + order * second_step;
+                if (first == second || !prime_capacitor::is_prime(second)) {
+                    continue;
+                }
+                const std::uint64_t product = first * second;
+                if ((product & 1U) == 0U) {
+                    continue;
+                }
+                const std::optional<BigInteger> split = prime_capacitor::detail::fermat_split_with_order(
+                    BigInteger(product), BigInteger(order), 64);
+                CHECK_AT(product, split.has_value());
+                if (split) {
+                    ++found;
+                    CHECK_EQUAL_AT(product, split->to_decimal(), BigInteger(first).to_decimal());
+                }
+            }
+        }
+    }
+    CHECK_EQUAL(found, 775U);
+}
+
 } // namespace
 
 int main(int argument_count, char** arguments) {
@@ -385,5 +472,6 @@ int main(int argument_count, char** arguments) {
         check_refused_claims();
         check_large_value();
         check_cube_bound();
+        check_fermat_stride();
     });
 }

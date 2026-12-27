@@ -6,9 +6,11 @@ Created: 2026-12-26
 Last Modified: 2026-12-27
 Summary: Internal checks for the certified orders that the factoring driver
          accepts: the shape and completeness checks that a claim must pass
-         before any factoring starts, and the check of one claim against one
+         before any factoring starts, the check of one claim against one
          part, which either proves the order, splits the part, or leaves the
-         claim unproven.
+         claim unproven, and the two things a proved order then allows: one
+         square root that decides a part below the cube of the order, and a
+         Fermat search that tests only the factor sums the order allows.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -28,6 +30,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #ifndef PRIME_CAPACITOR_CERTIFIED_ORDER_HPP
 #define PRIME_CAPACITOR_CERTIFIED_ORDER_HPP
+
+#include <cstdint>
+#include <optional>
 
 #include "prime-capacitor/big-integer.hpp"
 #include "prime-capacitor/number-theory.hpp"
@@ -170,6 +175,46 @@ struct CubeBoundResult {
 /// the test's own arithmetic would not fit in a BigInteger. None of those
 /// says anything about C. Throws std::bad_alloc when memory runs out.
 CubeBoundResult decide_below_cube_bound(const BigInteger& value, const BigInteger& common_order);
+
+/// Looks for a split of an odd value with Fermat's method, testing only the
+/// sums that a certified common order allows. Returns a factor strictly
+/// between 1 and the value, or no value. Write C for the value and F for the
+/// order.
+///
+/// Fermat's method writes C as the difference of two squares: it walks x up
+/// from the square root of C and asks whether x^2 - C is a square t^2, which
+/// gives the factors x - t and x + t. Written with the factor sum s = 2x,
+/// any split C = P Q has s = P + Q, so s is at least twice the square root
+/// of C, and s is even because C is odd.
+///
+/// What the order adds is that s cannot be just any number. Every prime
+/// factor of C is 1 modulo F, so P = 1 + F u and Q = 1 + F v, and expanding
+/// the product gives
+///
+///     C + 1 - (P + Q) = F^2 u v,
+///
+/// so s is congruent to C + 1 modulo F^2. Only one s in every F^2 is worth a
+/// square test, instead of every other one. The step is F^2 when F^2 is even
+/// and twice that when it is odd, because only even sums are wanted.
+///
+/// The research note docs/research-notes/factor-orders-and-power-forms.md
+/// derives this and works through C = Phi_12(8) = 4,033, where F is 12: the
+/// first sum worth testing is 146, it works at once, and ordinary Fermat
+/// search would have tested ten values of x to reach it.
+///
+/// step_limit sums are tested at most, so the search is bounded whatever it
+/// is given. It stops earlier when the sums pass C + 1, which is the largest
+/// a factor sum can be, or when the square of half a sum would no longer fit
+/// in a BigInteger, which a very large order can bring about at once because
+/// the first sum in the progression can sit almost a whole step above twice
+/// the square root. It finds a pair of factors only when they are close together:
+/// the sums it reaches cover factor ratios up to roughly
+/// step_limit * F^2 measured against the square root of C. Finding nothing
+/// proves nothing. Returns no value, without testing anything, for an even
+/// value, an order below 2, or an order whose square would not fit in a
+/// BigInteger. Throws std::bad_alloc when memory runs out.
+std::optional<BigInteger> fermat_split_with_order(const BigInteger& value, const BigInteger& common_order,
+                                                  std::uint64_t step_limit);
 
 } // namespace prime_capacitor::detail
 
