@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-c-interface.c
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-19
+Last Modified: 2026-12-26
 Summary: Tests the C interface from a program written in C99, which also
          proves that the public header is valid C: every function, every
          status value, the version text, the handling of null pointers, the
@@ -878,6 +878,129 @@ static void test_large_factoring(void) {
     CHECK_EQUAL(pc_factor_decimal(input, strlen(input), 128, &options, collect_parts, &state), PC_INVALID_ARGUMENT);
 }
 
+/*
+ * The status and digit count of one part, for a part whose text is far too
+ * long to hold in part_visit_state.
+ */
+struct large_part_state {
+    size_t parts;
+    size_t last_digits;
+    pc_part_status last_status;
+};
+
+static int collect_large_parts(const char *digits, size_t digit_count, uint32_t exponent, pc_part_status status,
+                               void *user_data) {
+    struct large_part_state *state = (struct large_part_state *)user_data;
+    (void)digits;
+    (void)exponent;
+    ++state->parts;
+    state->last_digits = digit_count;
+    state->last_status = status;
+    return 0;
+}
+
+/*
+ * Writes the decimal digits of 3 * (2^exponent - 1) into text, which must
+ * hold capacity bytes including the terminating zero. Returns the number of
+ * digits written, or 0 when the buffer is too small. The digits are built by
+ * doubling a decimal value in place, so the test needs no large-number
+ * arithmetic of its own.
+ */
+static size_t write_three_times_mersenne(size_t exponent, char *text, size_t capacity) {
+    /* Decimal digits, least significant first. The value starts at 1. */
+    unsigned char *digits = (unsigned char *)calloc(capacity, 1);
+    size_t count = 1;
+    size_t step;
+    size_t index;
+    if (digits == NULL) {
+        return 0;
+    }
+    digits[0] = 1;
+    for (step = 0; step < exponent; ++step) {
+        unsigned carry = 0;
+        for (index = 0; index < count; ++index) {
+            const unsigned doubled = (unsigned)digits[index] * 2u + carry;
+            digits[index] = (unsigned char)(doubled % 10u);
+            carry = doubled / 10u;
+        }
+        while (carry != 0) {
+            if (count + 1 >= capacity) {
+                free(digits);
+                return 0;
+            }
+            digits[count] = (unsigned char)(carry % 10u);
+            carry /= 10u;
+            ++count;
+        }
+    }
+    /* The last digit of a power of two is 2, 4, 8 or 6, never 0, so taking
+       one away from it needs no borrow. */
+    digits[0] = (unsigned char)(digits[0] - 1);
+    /* Multiply by 3. */
+    {
+        unsigned carry = 0;
+        for (index = 0; index < count; ++index) {
+            const unsigned tripled = (unsigned)digits[index] * 3u + carry;
+            digits[index] = (unsigned char)(tripled % 10u);
+            carry = tripled / 10u;
+        }
+        while (carry != 0) {
+            if (count + 1 >= capacity) {
+                free(digits);
+                return 0;
+            }
+            digits[count] = (unsigned char)(carry % 10u);
+            carry /= 10u;
+            ++count;
+        }
+    }
+    while (count > 1 && digits[count - 1] == 0) {
+        --count;
+    }
+    if (count + 1 > capacity) {
+        free(digits);
+        return 0;
+    }
+    for (index = 0; index < count; ++index) {
+        text[index] = (char)('0' + digits[count - 1 - index]);
+    }
+    text[count] = '\0';
+    free(digits);
+    return count;
+}
+
+/*
+ * A part above the 8,192-bit screening limit with a shape of its own is
+ * proven when maximum_proof_bits allows it, through the C interface as
+ * through the C++ one. 2^9689 - 1 is prime and has 2,917 decimal digits.
+ */
+static void test_special_form_parts(void) {
+    char text[4096];
+    const size_t length = write_three_times_mersenne(9689, text, sizeof text);
+    struct large_part_state state;
+    pc_factor_options options;
+
+    CHECK_EQUAL(length, 2918);
+    if (length == 0) {
+        return;
+    }
+
+    pc_factor_options_default(&options);
+    options.maximum_proof_bits = 9689;
+    memset(&state, 0, sizeof state);
+    CHECK_EQUAL(pc_factor_decimal(text, length, 9696, &options, collect_large_parts, &state), PC_OK);
+    CHECK_EQUAL(state.parts, 2);
+    CHECK_EQUAL(state.last_digits, 2917);
+    CHECK_EQUAL(state.last_status, PC_PART_PRIME);
+
+    /* One bit below the size of the part, the budget forbids the proof. */
+    options.maximum_proof_bits = 9688;
+    memset(&state, 0, sizeof state);
+    CHECK_EQUAL(pc_factor_decimal(text, length, 9696, &options, collect_large_parts, &state), PC_OK);
+    CHECK_EQUAL(state.parts, 2);
+    CHECK_EQUAL(state.last_status, PC_PART_UNKNOWN);
+}
+
 static void test_factoring(void) {
     pc_prime_factor factors[PC_MAX_PRIME_FACTORS_U64];
     size_t count = 99;
@@ -1392,6 +1515,7 @@ int main(void) {
     test_decimal_threads();
     test_factoring();
     test_large_factoring();
+    test_special_form_parts();
     test_modular_helpers();
     test_proof_values();
     test_apr_cl();
