@@ -85,10 +85,16 @@ or the layout of a C++ type such as `FactorOptions`, which a program built again
 earlier 0.x copy would read wrongly, with no error from the linker. Version 0.6.0 does
 exactly that, by adding a field to `FactorOptions`.
 
+Version 0.6.0 also adds a field to the C struct `pc_factor_options`, for the same
+feature. Nothing depends on that layout yet, so the field was added now rather than left
+for 1.0.0, and the struct gained a `struct_size` field at the same time. From 0.6.0 on,
+`pc_factor_options_default` writes the size of the struct it filled in, and
+`pc_factor_decimal` refuses a size it does not know with `PC_INVALID_ARGUMENT`. A later
+version can then add a field without any program reading the wrong bytes.
+
 So, until version 1.0.0, rebuild your program against the headers of the shared library
-you install. The C interface in `prime-capacitor.h` is the stable one: its structs are
-left alone on purpose, and a C program keeps working across a 0.x update without a
-rebuild.
+you install. A C program built against 0.5.0 must be rebuilt for 0.6.0 if it factors
+large numbers; nothing else in `prime-capacitor.h` moved.
 
 ### Build and check of a package
 
@@ -142,7 +148,9 @@ seconds, so you can run it yourself after changing a packaging script.
 The smoke test checks that the library reports the version its package claims, and then
 checks answers it knows: 97 is prime, 91 is not, the next prime after 7 is 11, there are
 25 primes up to 100, the 1,000th prime is 7,919, the next prime after 2^128 is
-2^128 + 51, and 600851475143 is 71 times 839 times 1471 times 6857.
+2^128 + 51, and 600851475143 is 71 times 839 times 1471 times 6857. The part written in
+C also builds a certified order and factors with it, so the package is checked to export
+everything a C program needs for that option.
 
 You can run the same script on your own computer. It writes into `build/` and
 `packages/`, and both are left out of version control. Pass `--build-directory` only for

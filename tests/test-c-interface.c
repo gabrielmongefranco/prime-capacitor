@@ -3,14 +3,14 @@ This file is part of Prime Capacitor
 test-c-interface.c
 Author(s): Gabriel Mongefranco
 Created: 2026-11-28
-Last Modified: 2026-12-26
+Last Modified: 2026-12-27
 Summary: Tests the C interface from a program written in C99, which also
          proves that the public header is valid C: every function, every
          status value, the version text, the handling of null pointers, the
          prime counts and the n-th prime, the functions for large numbers
-         written in decimal, with one thread and with several, and the
-         primality proofs, their certificates and strict mode for large
-         numbers.
+         written in decimal, with one thread and with several, the factoring
+         of large numbers with certified orders, and the primality proofs,
+         their certificates and strict mode for large numbers.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -829,6 +829,8 @@ static void test_large_factoring(void) {
 
     pc_factor_options_default(NULL);
     pc_factor_options_default(&options);
+    CHECK_EQUAL(options.struct_size, sizeof options);
+    CHECK(options.certified_orders == NULL);
     CHECK_EQUAL(options.trial_division_bound, PC_DEFAULT_TRIAL_DIVISION_BOUND);
     CHECK_EQUAL(options.search_digits, PC_DEFAULT_SEARCH_DIGITS);
     CHECK_EQUAL(options.maximum_proof_bits, PC_DEFAULT_MAXIMUM_PROOF_BITS);
@@ -900,13 +902,13 @@ static int collect_large_parts(const char *digits, size_t digit_count, uint32_t 
 }
 
 /*
- * Writes the decimal digits of 3 * (2^exponent - 1) into text, which must
- * hold capacity bytes including the terminating zero. Returns the number of
- * digits written, or 0 when the buffer is too small. The digits are built by
- * doubling a decimal value in place, so the test needs no large-number
+ * Writes the decimal digits of multiplier * (2^exponent - 1) into text, which
+ * must hold capacity bytes including the terminating zero. Returns the number
+ * of digits written, or 0 when the buffer is too small. The digits are built
+ * by doubling a decimal value in place, so the test needs no large-number
  * arithmetic of its own.
  */
-static size_t write_three_times_mersenne(size_t exponent, char *text, size_t capacity) {
+static size_t write_scaled_mersenne(unsigned multiplier, size_t exponent, char *text, size_t capacity) {
     /* Decimal digits, least significant first. The value starts at 1. */
     unsigned char *digits = (unsigned char *)calloc(capacity, 1);
     size_t count = 1;
@@ -936,13 +938,13 @@ static size_t write_three_times_mersenne(size_t exponent, char *text, size_t cap
     /* The last digit of a power of two is 2, 4, 8 or 6, never 0, so taking
        one away from it needs no borrow. */
     digits[0] = (unsigned char)(digits[0] - 1);
-    /* Multiply by 3. */
+    /* Multiply by the multiplier, which is 1 when the plain number is wanted. */
     {
         unsigned carry = 0;
         for (index = 0; index < count; ++index) {
-            const unsigned tripled = (unsigned)digits[index] * 3u + carry;
-            digits[index] = (unsigned char)(tripled % 10u);
-            carry = tripled / 10u;
+            const unsigned scaled = (unsigned)digits[index] * multiplier + carry;
+            digits[index] = (unsigned char)(scaled % 10u);
+            carry = scaled / 10u;
         }
         while (carry != 0) {
             if (count + 1 >= capacity) {
@@ -976,7 +978,7 @@ static size_t write_three_times_mersenne(size_t exponent, char *text, size_t cap
  */
 static void test_special_form_parts(void) {
     char text[4096];
-    const size_t length = write_three_times_mersenne(9689, text, sizeof text);
+    const size_t length = write_scaled_mersenne(3, 9689, text, sizeof text);
     struct large_part_state state;
     pc_factor_options options;
 
@@ -999,6 +1001,183 @@ static void test_special_form_parts(void) {
     CHECK_EQUAL(pc_factor_decimal(text, length, 9696, &options, collect_large_parts, &state), PC_OK);
     CHECK_EQUAL(state.parts, 2);
     CHECK_EQUAL(state.last_status, PC_PART_UNKNOWN);
+}
+
+/*
+ * Certified orders through the C interface. A C caller builds the list with
+ * pc_certified_orders_add, names it in pc_factor_options, and gets the same
+ * answers a C++ caller gets, because the library proves every claim again
+ * against each part with the same code.
+ */
+static void test_certified_orders(void) {
+    /* 2^1001 - 1. Every prime factor left once the smaller numbers 2^d - 1
+       are divided out has order 1,001 for base 2, and 1,001 is 7 * 11 * 13. */
+    char text[1024];
+    const size_t length = write_scaled_mersenne(1, 1001, text, sizeof text);
+    const char *order_primes[3];
+    const size_t order_prime_lengths[3] = {1, 2, 2};
+    struct large_part_state state;
+    pc_factor_options options;
+    pc_certified_orders *orders = NULL;
+    size_t index;
+
+    order_primes[0] = "7";
+    order_primes[1] = "11";
+    order_primes[2] = "13";
+
+    CHECK_EQUAL(length, 302);
+    if (length == 0) {
+        return;
+    }
+
+    /* An empty list, and what the functions answer for a null list. */
+    CHECK_EQUAL(pc_certified_orders_count(NULL), 0);
+    pc_certified_orders_destroy(NULL);
+    CHECK_EQUAL(pc_certified_orders_create(NULL), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_certified_orders_create(&orders), PC_OK);
+    CHECK(orders != NULL);
+    if (orders == NULL) {
+        return;
+    }
+    CHECK_EQUAL(pc_certified_orders_count(orders), 0);
+
+    /* Every way an addition can be refused leaves the list as it was. */
+    CHECK_EQUAL(pc_certified_orders_add(NULL, "2", 1, "1001", 4, order_primes, NULL, 3), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_certified_orders_add(orders, NULL, 0, "1001", 4, order_primes, NULL, 3), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, NULL, 0, order_primes, NULL, 3), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, "1001", 4, NULL, NULL, 3), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, "1001", 4, order_primes, NULL, 0), PC_INVALID_ARGUMENT);
+    /* No number has more distinct prime divisors than it has bits, so a
+       longer list is refused before the array is walked. */
+    CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, "1001", 4, order_primes, NULL,
+                                        (size_t)PC_BIG_INTEGER_MAX_BITS + 1),
+                PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(pc_certified_orders_add(orders, "2x", 2, "1001", 4, order_primes, NULL, 3), PC_INVALID_NUMBER);
+    CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, "100x", 4, order_primes, NULL, 3), PC_INVALID_NUMBER);
+    {
+        const char *with_a_null_entry[3];
+        with_a_null_entry[0] = "7";
+        with_a_null_entry[1] = NULL;
+        with_a_null_entry[2] = "13";
+        CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, "1001", 4, with_a_null_entry, NULL, 3),
+                    PC_INVALID_ARGUMENT);
+    }
+    {
+        /* 40,000 nines need about 132,900 bits, more than the library holds. */
+        static char too_long[40001];
+        memset(too_long, '9', sizeof too_long - 1);
+        too_long[sizeof too_long - 1] = '\0';
+        CHECK_EQUAL(pc_certified_orders_add(orders, too_long, sizeof too_long - 1, "1001", 4, order_primes, NULL, 3),
+                    PC_NUMBER_TOO_LARGE);
+    }
+    CHECK_EQUAL(pc_certified_orders_count(orders), 0);
+
+    /* The lengths may be given, as here, or left out for text that ends with
+       a null character, as everywhere else in this test. */
+    CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, "1001", 4, order_primes, order_prime_lengths, 3), PC_OK);
+    CHECK_EQUAL(pc_certified_orders_count(orders), 1);
+
+    /* With no search and no proofs, nothing but the claim can split the
+       280-digit part that the small divisors leave behind. */
+    pc_factor_options_default(&options);
+    CHECK_EQUAL(options.struct_size, sizeof options);
+    CHECK(options.certified_orders == NULL);
+    options.search_digits = 0;
+    options.maximum_proof_bits = 0;
+
+    memset(&state, 0, sizeof state);
+    CHECK_EQUAL(pc_factor_decimal(text, length, 1024, &options, collect_large_parts, &state), PC_OK);
+    CHECK_EQUAL(state.parts, 8);
+    CHECK_EQUAL(state.last_digits, 280);
+
+    options.certified_orders = orders;
+    memset(&state, 0, sizeof state);
+    CHECK_EQUAL(pc_factor_decimal(text, length, 1024, &options, collect_large_parts, &state), PC_OK);
+    CHECK_EQUAL(state.parts, 12);
+    CHECK_EQUAL(state.last_digits, 214);
+
+    /* The list holds at most PC_MAX_CERTIFIED_ORDERS claims. */
+    for (index = 1; index < PC_MAX_CERTIFIED_ORDERS; ++index) {
+        CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, "1001", 4, order_primes, NULL, 3), PC_OK);
+    }
+    CHECK_EQUAL(pc_certified_orders_count(orders), PC_MAX_CERTIFIED_ORDERS);
+    CHECK_EQUAL(pc_certified_orders_add(orders, "2", 1, "1001", 4, order_primes, NULL, 3), PC_INVALID_ARGUMENT);
+    pc_certified_orders_destroy(orders);
+
+    /*
+     * p = q^2 + q + 1, with q and p both prime. The base has order q modulo
+     * p, and p is below (q + 1)^2, so there is no room in p for two primes
+     * that are 1 modulo q. With no search and no proof allowed, the claim is
+     * the only thing that can prove p prime.
+     */
+    {
+        static const char p[] = "1208925823378257479512657";
+        static const char base[] = "514519148785336698796061";
+        static const char q[] = "1099511629487";
+        const char *q_primes[1];
+        pc_certified_orders *one_claim = NULL;
+        q_primes[0] = q;
+
+        pc_factor_options_default(&options);
+        options.search_digits = 0;
+        options.maximum_proof_bits = 0;
+        memset(&state, 0, sizeof state);
+        CHECK_EQUAL(pc_factor_decimal(p, strlen(p), 128, &options, collect_large_parts, &state), PC_OK);
+        CHECK_EQUAL(state.parts, 1);
+        CHECK_EQUAL(state.last_status, PC_PART_UNKNOWN);
+
+        CHECK_EQUAL(pc_certified_orders_create(&one_claim), PC_OK);
+        CHECK_EQUAL(pc_certified_orders_add(one_claim, base, strlen(base), q, strlen(q), q_primes, NULL, 1), PC_OK);
+        options.certified_orders = one_claim;
+        memset(&state, 0, sizeof state);
+        CHECK_EQUAL(pc_factor_decimal(p, strlen(p), 128, &options, collect_large_parts, &state), PC_OK);
+        CHECK_EQUAL(state.parts, 1);
+        CHECK_EQUAL(state.last_status, PC_PART_PRIME);
+        pc_certified_orders_destroy(one_claim);
+    }
+
+    /*
+     * A claim the library refuses. The list of prime divisors is the one
+     * input that could lead to a wrong answer, so an incomplete list and a
+     * divisor that is not prime are both reported by the call that factors.
+     */
+    {
+        pc_certified_orders *incomplete = NULL;
+        pc_certified_orders *not_prime = NULL;
+        const char *two_primes[2];
+        const char *one_composite[2];
+        two_primes[0] = "7";
+        two_primes[1] = "11";
+        one_composite[0] = "7";
+        one_composite[1] = "143";
+
+        CHECK_EQUAL(pc_certified_orders_create(&incomplete), PC_OK);
+        CHECK_EQUAL(pc_certified_orders_add(incomplete, "2", 1, "1001", 4, two_primes, NULL, 2), PC_OK);
+        pc_factor_options_default(&options);
+        options.certified_orders = incomplete;
+        memset(&state, 0, sizeof state);
+        CHECK_EQUAL(pc_factor_decimal("91", 2, 64, &options, collect_large_parts, &state), PC_INVALID_ARGUMENT);
+        CHECK_EQUAL(state.parts, 0);
+        pc_certified_orders_destroy(incomplete);
+
+        CHECK_EQUAL(pc_certified_orders_create(&not_prime), PC_OK);
+        CHECK_EQUAL(pc_certified_orders_add(not_prime, "2", 1, "1001", 4, one_composite, NULL, 2), PC_OK);
+        pc_factor_options_default(&options);
+        options.certified_orders = not_prime;
+        CHECK_EQUAL(pc_factor_decimal("91", 2, 64, &options, collect_large_parts, &state), PC_INVALID_ARGUMENT);
+        pc_certified_orders_destroy(not_prime);
+    }
+
+    /* A struct whose size the library does not know is refused, not read. */
+    pc_factor_options_default(&options);
+    options.struct_size = sizeof options - 1;
+    memset(&state, 0, sizeof state);
+    CHECK_EQUAL(pc_factor_decimal("91", 2, 64, &options, collect_large_parts, &state), PC_INVALID_ARGUMENT);
+    options.struct_size = sizeof options + 1;
+    CHECK_EQUAL(pc_factor_decimal("91", 2, 64, &options, collect_large_parts, &state), PC_INVALID_ARGUMENT);
+    options.struct_size = 0;
+    CHECK_EQUAL(pc_factor_decimal("91", 2, 64, &options, collect_large_parts, &state), PC_INVALID_ARGUMENT);
+    CHECK_EQUAL(state.parts, 0);
 }
 
 static void test_factoring(void) {
@@ -1516,6 +1695,7 @@ int main(void) {
     test_factoring();
     test_large_factoring();
     test_special_form_parts();
+    test_certified_orders();
     test_modular_helpers();
     test_proof_values();
     test_apr_cl();

@@ -404,7 +404,8 @@ struct FactorOptions {
     /// maximum_certified_orders of them. The default is an empty list, which
     /// costs nothing and leaves every other step exactly as it was. See
     /// CertifiedOrder for what a claim is and what a claim that passes
-    /// allows. This option has no counterpart in the C interface.
+    /// allows. A C caller builds the same list with pc_certified_orders_add
+    /// and names it in pc_factor_options.
     std::vector<CertifiedOrder> certified_orders;
 };
 

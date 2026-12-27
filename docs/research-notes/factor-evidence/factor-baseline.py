@@ -2,7 +2,7 @@
 # factor-baseline.py
 # Author(s): Gabriel Mongefranco
 # Created: 2026-12-07
-# Last Modified: 2026-12-26
+# Last Modified: 2026-12-27
 # Summary: Checks primality and factorization results for two synthetic inputs.
 # Notes: See README file for documentation and full license information.
 #
@@ -45,13 +45,22 @@ PART_NAMES = {
 
 
 class FactorOptions(c.Structure):
-    """Mirror pc_factor_options from the public C header."""
+    """Mirror pc_factor_options from the public C header.
+
+    The layout must match the header of the library being loaded.
+    pc_factor_options_default writes the whole struct, so a mirror that is
+    too short would be written past its end. struct_size is what the library
+    reads to tell one layout from another; it was added in version 0.6.0,
+    together with the certified_orders field.
+    """
 
     _fields_ = [
+        ("struct_size", c.c_size_t),
         ("trial_division_bound", c.c_uint64),
         ("search_digits", c.c_uint32),
         ("maximum_proof_bits", c.c_uint32),
         ("thread_count", c.c_uint32),
+        ("certified_orders", c.c_void_p),
     ]
 
 
