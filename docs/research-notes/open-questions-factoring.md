@@ -274,14 +274,44 @@ The measurement proposed is to compare the search time saved against the storage
 comparison cost in the two cases where nothing is gained, namely prime inputs and
 composites whose bases all give the same sign class.
 
-This idea needs information from two bases, while
-[#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) needs one base
-producing a nontrivial square root of `+1`, so they fire on different conditions. Its
-evidence is the weakest in this group: nobody has measured how often such pairs turn up
-on realistic large composite cofactors, and the only numbers anywhere are the ones
-modulo 65. Evidence: speculative.
+Measured, which the issue asks for and nobody had done. The script is
+[two-roots-of-minus-one.py](factor-evidence/two-roots-of-minus-one.py), and it runs in
+a few seconds with nothing but the standard library. What it counts is not whether the
+split can happen but how often it happens to a number the library is actually testing,
+under the rules the library follows.
 
-### Elliptic-curve, Williams and Pollard methods
+Two of those rules do most of the work. A strong test passes through a square root of
+minus one only when it reaches minus one at a squaring step; a base whose first power is
+already 1 gives no root at all, and that is the common case. And the library stops at
+the first base that fails, except that the odd bases run in groups the size of its
+arithmetic lanes, four with the scalar kernel and eight with AVX-512 IFMA, so a group
+holding a failure still yields the roots of the bases beside it.
+
+| Population | Bases 2 and 3 | 4 a group | 8 a group |
+|---|---|---|---|
+| The 32 strong pseudoprimes to base 2 below 500,000 | 0 | 1 | 3 |
+| 60 Chernick Carmichael numbers | 0 | 1 | 3 |
+
+The first column is the one that matters most, and it is empty. Bases 2 and 3 are the
+only two the factoring worker runs on a part of its own, and on both populations they
+never give inequivalent roots. The Carmichael row is the friendliest population the
+idea could be given, since those numbers pass the Fermat test to every base prime to
+them, and it reads the same.
+
+So the split only ever comes from inside the bounded-base test, at three in a hundred
+with the scalar kernel and nine with IFMA, on numbers that got past the base-2 screen
+in the first place. Of the seven known strong pseudoprimes to the first few prime bases,
+which are the only numbers for which the library keeps more than one root, one splits:
+341,550,071,728,321 at 32,010,157. Every one of those seven is below 2^64, where the
+64-bit factor takes them apart before any of this code runs.
+
+That puts the cost in the wrong place. The roots appear inside the vectorized,
+multi-threaded bounded-base test, the hottest path in the library, where a shared store
+of roots needs per-thread state. The gain is a few in a hundred on a population that is
+itself vanishingly rare among the parts the driver screens, and those parts are within
+`maximum_proof_bits` by definition, so the elliptic curve search is already looking for
+the same factor. Recommended: leave it unbuilt, and keep the measurement rather than
+the machinery. Evidence: measured, not built.
 
 #### Issue #90: sharing setup across elliptic curves
 
@@ -1085,7 +1115,7 @@ at all; several still need code or an outside tool that the project does not hav
 | [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Proving a leftover factor of known shape | Built and measured | None |
 | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Keeping a divisor found during a primality check | In the library, measured | None; shares a contract question with [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) |
 | [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Reusing the first screening result | In the library, measured | None; shares a contract question with [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) |
-| [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Speculative | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), for the screen that returns a residue |
+| [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Measured, not built | Nothing blocks it; the measurement says not to build it |
 | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Sharing setup across elliptic curves | Derived only | None; pairs with [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) |
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Derived only | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |
 | [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured | A certified factor progression, which [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) now supplies; [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) is in the library too |

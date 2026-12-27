@@ -63,6 +63,21 @@ python3 docs/research-notes/factor-evidence/factor-identities.py
 
 The program checks selected examples and finite ranges. General statements about all inputs require the arguments and hypotheses in the research pages. Timing the examples does not estimate the cost of factoring an unrelated large integer. [Mathematical checks][checks] · [Orders and power forms][orders] · [Analytic and geometric methods][geometry] · [Elliptic curve experiments][curves]
 
+### How often two roots of minus one split a number
+
+Run the count that decides issue 89 with Python 3.9 or later. It needs nothing but the
+standard library and finishes in a few seconds.
+
+```sh
+python3 -I docs/research-notes/factor-evidence/two-roots-of-minus-one.py
+```
+
+It counts how often two primality-test bases give square roots of minus one that split
+the number, under the rules the library's own tests follow: base 2 alone, then the odd
+bases in groups the size of the arithmetic lanes, stopping after the group that holds a
+failure. The populations are the strong pseudoprimes to base 2 below 500,000 and sixty
+Chernick Carmichael numbers. [Two roots of minus one][two-roots] · [Open questions][open]
+
 ### Conclusion
 
 The baseline compares two public interfaces on the same integers. The census can be checked byte for byte. The mathematical checks allow a reviewer to repeat the small examples independently of the C++ library.
@@ -73,6 +88,7 @@ The baseline compares two public interfaces on the same integers. The census can
 - [Public C interface probe][probe], [recorded output][baseline] and [the special-form change, before and after][special].
 - [Williams endpoint script][census], [saved counts][counts] and [tabular data license][data-license].
 - [Mathematical checks][checks], [order arguments][orders], [curve experiments][curves] and [geometric methods][geometry].
+- [The count for two roots of minus one][two-roots].
 
 [source]: https://github.com/gabrielmongefranco/prime-capacitor/tree/b4341a6b8fca82a14298eb451000bf624de26d46
 [report]: ../prime-factor-research.md
@@ -86,5 +102,7 @@ The baseline compares two public interfaces on the same integers. The census can
 [orders]: ../factor-orders-and-power-forms.md
 [curves]: ../factor-curve-experiments.md
 [geometry]: ../factor-geometry.md
+[two-roots]: two-roots-of-minus-one.py
+[open]: ../open-questions-factoring.md
 
 [Back to project README](../../../README.md)
