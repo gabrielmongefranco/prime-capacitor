@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-26
+Last Modified: 2026-12-27
 Summary: Tests of the public number theory for large integers: the factoring
          driver with its options, its part statuses, and the certified
          orders a caller can supply, the p - 1, p + 1, and elliptic curve
@@ -676,8 +676,9 @@ void check_certified_orders() {
 
     // A composite that certifies with the same order but sits above the
     // square bound: two primes 2 * k * q + 1 whose shared base has order q
-    // modulo each of them, so it has order q modulo the product. The claim
-    // passes and must still not make the product prime.
+    // modulo each of them, so it has order q modulo the product. The two
+    // steps are small, so the product is far below the cube of q, and the
+    // cube bound must take it apart.
     BigInteger first_prime;
     BigInteger second_prime;
     BigInteger first_step;
@@ -723,11 +724,42 @@ void check_certified_orders() {
     CHECK(prime_capacitor::power_modulo(shared_base, q, product) == one);
     CHECK(prime_capacitor::gcd(shared_base - one, product) == one);
     CHECK(product > (q + one) * (q + one));
+    CHECK(product / q / q < q);
     const std::vector<FactorPart> unhelped = prime_capacitor::factor(product, no_proof);
     FactorOptions above_bound = no_proof;
     above_bound.certified_orders = {order_claim(shared_base, q, {q})};
-    CHECK_EQUAL(answer_text(prime_capacitor::factor(product, above_bound)), answer_text(unhelped));
+    // Without the claim nothing here can reach the factors: the search is
+    // off and no proof is allowed. With it, the cube bound names both of
+    // them and proves each one prime on the way.
     CHECK(!unhelped.empty() && unhelped[0].status != PartStatus::prime);
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(product, above_bound)),
+                first_prime.to_decimal() + "^1 " + second_prime.to_decimal() + "^1");
+
+    // The other half of the cube bound: a prime between the square and the
+    // cube of the order. The square bound cannot reach it and no proof is
+    // allowed, so the claim is the only thing that can settle it, and the
+    // answer it gives is primality rather than a split.
+    BigInteger between;
+    for (BigInteger step = q + one;; step = step + one) {
+        const BigInteger candidate = q * step + one;
+        if (candidate > (q + one) * (q + one) && prime_capacitor::is_prime(candidate)) {
+            between = candidate;
+            break;
+        }
+    }
+    BigInteger between_base;
+    for (std::uint64_t seed = 2;; ++seed) {
+        between_base = prime_capacitor::power_modulo(BigInteger(seed), (between - one) / q, between);
+        if (between_base != one) {
+            break;
+        }
+    }
+    CHECK(between > (q + one) * (q + one));
+    CHECK(between / q / q < q);
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(between, no_proof)), between.to_decimal() + "^1u");
+    FactorOptions between_claimed = no_proof;
+    between_claimed.certified_orders = {order_claim(between_base, q, {q})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(between, between_claimed)), between.to_decimal() + "^1");
 
     // The default path must not move when a claim has nothing to do with the
     // input. These are fixtures the file already factors.

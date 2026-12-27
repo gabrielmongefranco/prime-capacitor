@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 certified-order.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-26
-Last Modified: 2026-12-26
+Last Modified: 2026-12-27
 Summary: Internal checks for the certified orders that the factoring driver
          accepts: the shape and completeness checks that a claim must pass
          before any factoring starts, and the check of one claim against one
@@ -111,6 +111,65 @@ void validate_certified_order(const CertifiedOrder& claim, unsigned thread_count
 /// remaining primes are checked again on the two new values anyway. Throws
 /// std::bad_alloc when memory runs out.
 OrderCheckResult check_certified_order(const BigInteger& value, const CertifiedOrder& claim);
+
+/// What deciding a value below the cube of its common order found.
+enum class CubeOutcome {
+    /// The value is prime. No pair of primes that are 1 modulo the common
+    /// order multiplies to it, and below the cube bound no other shape of
+    /// composite fits.
+    prime,
+    /// The value is the product of the two factors, and both are prime.
+    split,
+    /// Nothing was decided, because a condition of the test did not hold.
+    undecided
+};
+
+/// The answer of decide_below_cube_bound.
+struct CubeBoundResult {
+    /// What the test found.
+    CubeOutcome outcome = CubeOutcome::undecided;
+
+    /// The two factors, set only when outcome is split. Their product is
+    /// the value, each is larger than 1, and each is prime.
+    BigInteger first_factor;
+    BigInteger second_factor;
+};
+
+/// Decides a value whose every prime factor is known to be 1 modulo
+/// common_order, when the value is below the cube of that order. Write C for
+/// the value and F for the order.
+///
+/// The caller must have proved that every prime factor of C is 1 modulo F,
+/// as check_certified_order does, and should already have applied the square
+/// bound: a C below (F + 1)^2 is prime for a simpler reason and needs none of
+/// this. The test below works above that bound, up to F^3.
+///
+/// Why one square root settles it, from the research note
+/// docs/research-notes/factor-orders-and-power-forms.md. Every prime factor
+/// of C is at least F + 1, so three of them would make C at least
+/// (F + 1)^3, which is above F^3. A composite C is therefore the product of
+/// exactly two primes, counting a repeat twice, say C = (1 + F u)(1 + F v)
+/// with u and v at least 1.
+///
+/// Expanding that product gives K = F u v + u + v, where K is (C - 1) / F,
+/// which is a whole number because C is 1 modulo F. The size bound makes
+/// u v at most F - 1, so u + v is at most u v + 1, which is at most F. So
+/// u + v is the one representative of K modulo F that lies from 1 to F.
+/// Call it S, and set T to (K - S) / F, which is u v. Then u and v are the
+/// roots of z^2 - S z + T, and one discriminant decides whether such roots
+/// exist.
+///
+/// So: if the roots exist, are whole, are at least 1, and the two factors
+/// they give multiply back to C, then C is that product and both factors are
+/// prime. In every other case C has no such pair, so C is prime. The
+/// multiplication back to C is what makes the second half safe: a prime C
+/// whose quadratic happens to have whole roots is caught there.
+///
+/// Returns undecided, deciding nothing, when common_order is below 2, when
+/// C is not below F^3, when C is not 1 modulo F, or when F is so large that
+/// the test's own arithmetic would not fit in a BigInteger. None of those
+/// says anything about C. Throws std::bad_alloc when memory runs out.
+CubeBoundResult decide_below_cube_bound(const BigInteger& value, const BigInteger& common_order);
 
 } // namespace prime_capacitor::detail
 

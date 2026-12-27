@@ -527,8 +527,15 @@ number of 2^21 - 1 bits.
   unknown.
 
 A certified order that passes can settle a part that either limit would leave
-unknown, because the square bound proves a part prime from a few modular
-powers rather than from a test whose time grows with the size.
+unknown, because it works from a few modular powers rather than from a test
+whose time grows with the size. Write F for the least common multiple of the
+orders that passed on the part. Below (F + 1)^2 the part is prime, because
+every prime factor is 1 modulo F and two of them would not fit. From there up
+to F^3 one square root decides it: three prime factors would not fit either,
+so a composite part is the product of exactly two primes, and that pair is
+the root of the quadratic z^2 - Sz + T built from (part - 1) / F. Either the
+roots give two factors whose product is the part, and both are prime, or
+there is no such pair and the part is prime.
 
 #### Arithmetic
 

@@ -99,15 +99,17 @@ current round of work.
 
 ### Factoring
 
-This is a later phase. The ideas below are recorded so they are not lost. Two
-Four of them are in the library, the cofactor shapes of
+This is a later phase. The ideas below are recorded so they are not lost.
+Five of them are in the library: the cofactor shapes of
 [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86), the
 divisor of
 [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), the
 certified order of
-[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) and the
+[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), the
+cube bound of
+[#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) and the
 Fermat stride of
-[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99), and the
+[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99). The
 rest are unbuilt. The
 [factoring research report](prime-factor-research.md) carries the detail. The
 project's existing [factoring guide](../factoring-and-proofs.md) and
@@ -146,7 +148,7 @@ geometric ideas are closed, and the reasons are in
 |---|---|---|---|
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carry certified common orders to the remaining cofactors of a structured number | high | In the library (branch `feature/certified-common-orders`) |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | Skip impossible factor sums in Fermat search using a certified common order | medium | Open |
-| [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Use a certified common order to prove or split residual cofactors below the cube bound | medium | Open |
+| [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Use a certified common order to prove or split residual cofactors below the cube bound | medium | In the library |
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Evaluate divisor enumeration in a certified residue class above the fourth-root threshold | low | Open |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Double the trial-factor stride for Fermat numbers with index at least two | high | In the library |
 | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Split the cyclotomic family Φ₅(5u²) before expanding the full integer | medium | Open |

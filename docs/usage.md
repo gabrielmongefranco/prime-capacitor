@@ -868,7 +868,7 @@ const std::vector<FactorPart> parts =
 // one composite part of 929 bits that the search cannot reach.
 ```
 
-A claim can do two things.
+A claim can do three things.
 
 - **Split a part.** This is the common result. It costs a few modular powers and
   can find factors of 30 decimal digits and more, well past what the default
@@ -878,6 +878,13 @@ A claim can do two things.
   square of one more than the order, there is no room for two such primes, so
   the part is prime. This proof does not use `is_prime`, so it works above the
   8,192-bit screening limit and above `maximum_proof_bits`.
+- **Decide a part between the square and the cube.** A part that is too large
+  for the rule above, but still smaller than the cube of the order, has no
+  room for three prime factors either. So if it is composite it is the product
+  of exactly two primes, and that pair is the answer to one quadratic. One
+  square root settles it: either the part splits into two factors that are
+  both proven prime, or there is no such pair and the part is prime. This also
+  needs no `is_prime`.
 
 Three things are worth knowing.
 
