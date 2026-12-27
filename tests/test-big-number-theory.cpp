@@ -253,6 +253,27 @@ void check_statuses() {
     CHECK(untested.size() == 2 && untested[1].value == m9689 && untested[1].status == PartStatus::unknown);
     CHECK(is_valid_answer(m9689 * 7, untested));
 
+    // A failing test to base 2 can expose a divisor of a part, which splits
+    // it without any search. (2^122 - 1) / 3 is the product of the two
+    // primes below, and the sequence of squares the test computes on it
+    // reaches 1 from a square root of 1 that is neither 1 nor -1, so both
+    // parts come back proven prime even with the search off.
+    const BigInteger mersenne_122_third = mersenne(122) / BigInteger(3);
+    const std::string split_122 = "768614336404564651^1 2305843009213693951^1";
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(mersenne_122_third, no_search)), split_122);
+    CHECK(is_valid_answer(mersenne_122_third, prime_capacitor::factor(mersenne_122_third, no_search)));
+    // The same split with the default options, so it does not depend on the
+    // search being on.
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(mersenne_122_third)), split_122);
+
+    // The divisor the test exposes can itself be composite. Here it is
+    // 6,000,307 * 18,000,919, which goes back through the worker and is
+    // split again, so all three primes come out with the search off.
+    const BigInteger carmichael = BigInteger(6000307) * BigInteger(12000613) * BigInteger(18000919);
+    const std::vector<FactorPart> three = prime_capacitor::factor(carmichael, no_search);
+    CHECK_EQUAL(answer_text(three), std::string("6000307^1 12000613^1 18000919^1"));
+    CHECK(is_valid_answer(carmichael, three));
+
     // A square of a large prime is found as a perfect power.
     const BigInteger m89 = mersenne(89);
     const std::vector<FactorPart> square = prime_capacitor::factor(m89 * m89 * 9);

@@ -131,9 +131,13 @@ prime with "is prime" when it is at most `maximum_proof_bits`, which is 1,024 by
 part above the 8,192-bit screening limit is normally left unknown, but when it is a Mersenne
 number 2^p - 1 or a Proth number k * 2^m + 1 and is within `maximum_proof_bits`, the exact
 test for its shape settles it; a part settled composite there is not searched, because the
-search is built for parts of at most 8,192 bits. A
-part proven composite is searched with p - 1 once, p + 1 three times, and then the elliptic
-curve method with the curve counts of each row of Table 1 in the
+search is built for parts of at most 8,192 bits. A part that fails the test to base 2 is split
+right there when that test exposed a divisor of it: the sequence of squares the test computes
+sometimes reaches 1 from a square root of 1 that is neither 1 nor -1, and such a root splits
+the part. That costs one greatest common divisor on a part the library has already given up
+on, so it happens whatever `search_digits` says. A part proven composite that is still whole
+is searched with p - 1 once, p + 1 three times, and then the elliptic curve method with the
+curve counts of each row of Table 1 in the
 [GMP-ECM README](https://gitlab.inria.fr/zimmerma/ecm/-/raw/master/README) up to
 `search_digits`, which is 20 by default. Each factor found splits its part, and the new parts
 go through the same steps.
