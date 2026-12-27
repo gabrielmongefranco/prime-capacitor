@@ -432,6 +432,10 @@ typedef enum pc_part_status {
  *   From 0 to PC_BIG_INTEGER_MAX_BITS.
  * - thread_count: the threads for the proofs, as for
  *   pc_is_prime_decimal_threads.
+ *
+ * The C++ FactorOptions has one further option, certified_orders, which lets
+ * a caller state the order of a base at every prime factor of n. It is not
+ * in this struct, so a C caller gets the steps listed above and no others.
  */
 typedef struct pc_factor_options {
     uint64_t trial_division_bound;

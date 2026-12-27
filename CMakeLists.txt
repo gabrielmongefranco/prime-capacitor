@@ -2,7 +2,7 @@
 # CMakeLists.txt
 # Author(s): Gabriel Mongefranco
 # Created: 2026-11-28
-# Last Modified: 2026-12-19
+# Last Modified: 2026-12-26
 # Summary: Build script for the exact library, its tests, its benchmarks, its
 #          verification tools, and the installed package that other projects
 #          build against.
@@ -26,7 +26,7 @@ cmake_minimum_required(VERSION 3.16)
 
 # This is the one place that states the version number.
 project(PrimeCapacitor
-    VERSION 0.5.0
+    VERSION 0.6.0
     DESCRIPTION "Exact primality testing and neighboring-prime search for integers of up to 131,072 bits"
     HOMEPAGE_URL "https://github.com/gabrielmongefranco/prime-capacitor"
     LANGUAGES C CXX)
@@ -139,6 +139,7 @@ add_library(prime-capacitor
     src/c-interface.cpp
     src/certificate-check.cpp
     src/certificate-writer.cpp
+    src/certified-order.cpp
     src/class-polynomials.cpp
     src/cyclotomic-ring.cpp
     src/ecpp.cpp
