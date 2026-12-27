@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-certified-order.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-26
-Last Modified: 2026-12-26
+Last Modified: 2026-12-27
 Summary: Tests of the internal certified-order checks: the shape and
          completeness checks that refuse a malformed claim, and the check of
          one claim against one value, over the worked examples of the
@@ -257,6 +257,125 @@ void check_large_value() {
           (m202 % split.split_factor).is_zero());
 }
 
+/// The cube-bound answer as a word, so a failing check names what it found.
+std::string cube_text(const prime_capacitor::detail::CubeBoundResult& result) {
+    switch (result.outcome) {
+    case prime_capacitor::detail::CubeOutcome::prime:
+        return "prime";
+    case prime_capacitor::detail::CubeOutcome::split:
+        return "split " + result.first_factor.to_decimal() + " " + result.second_factor.to_decimal();
+    case prime_capacitor::detail::CubeOutcome::undecided:
+        break;
+    }
+    return "undecided";
+}
+
+/// The cube-bound answer for two 64-bit values, for readable fixtures.
+std::string cube_of(std::uint64_t value, std::uint64_t order) {
+    return cube_text(prime_capacitor::detail::decide_below_cube_bound(BigInteger(value), BigInteger(order)));
+}
+
+/// The prime factors of a value below 2^32, with repeats, found by trial
+/// division. The test needs its own factoring so that it never asks the
+/// library to confirm the library.
+std::vector<std::uint64_t> factors_by_division(std::uint64_t value) {
+    std::vector<std::uint64_t> factors;
+    for (std::uint64_t divisor = 2; divisor * divisor <= value; ++divisor) {
+        while (value % divisor == 0) {
+            factors.push_back(divisor);
+            value /= divisor;
+        }
+    }
+    if (value > 1) {
+        factors.push_back(value);
+    }
+    return factors;
+}
+
+void check_cube_bound() {
+    // The worked example of the research note. 3277 is Phi_28(2), every
+    // prime factor is 1 modulo 28, and 3277 is above 29^2 and below 28^3,
+    // so the square bound cannot reach it and this one can.
+    CHECK_EQUAL(cube_of(3277, 28), std::string("split 29 113"));
+    CHECK(3277U > 29U * 29U && 3277U < 28U * 28U * 28U);
+
+    // A prime in the same range gets the other answer.
+    CHECK_EQUAL(cube_of(1709, 28), std::string("prime"));
+
+    // Nothing is decided outside the conditions of the test: an order below
+    // 2, a value that is not 1 modulo the order, and a value at or above the
+    // cube. 21953 is 28^3 exactly, and it is 1 modulo 28.
+    CHECK_EQUAL(cube_of(3277, 1), std::string("undecided"));
+    CHECK_EQUAL(cube_of(3277, 0), std::string("undecided"));
+    CHECK_EQUAL(cube_of(3276, 28), std::string("undecided"));
+    CHECK_EQUAL(cube_of(21953, 28), std::string("undecided"));
+    CHECK_EQUAL((21953U - 1U) % 28U, 0U);
+    CHECK_EQUAL(cube_of(21952 + 29, 28), std::string("undecided"));
+
+    // An order so large that the test's own arithmetic would not fit is
+    // left alone rather than attempted.
+    const BigInteger huge_order = BigInteger::power_of_two(prime_capacitor::big_integer_capacity_bits / 2);
+    CHECK_EQUAL(cube_text(prime_capacitor::detail::decide_below_cube_bound(BigInteger(3277), huge_order)),
+                std::string("undecided"));
+
+    // The largest order the test will still work on, with a value just under
+    // the capacity of BigInteger. Nothing here may throw: this is the size
+    // at which putting the two factors back together by multiplying could
+    // need more bits than a BigInteger holds, which is why the check
+    // divides instead.
+    const BigInteger largest_order = BigInteger::power_of_two(prime_capacitor::big_integer_capacity_bits / 2 - 2);
+    CHECK_EQUAL(largest_order.bit_length() * 2 + 2, prime_capacitor::big_integer_capacity_bits);
+    const BigInteger wide_first = one + largest_order;
+    const BigInteger wide_second = one + largest_order + largest_order;
+    CHECK_EQUAL(cube_text(prime_capacitor::detail::decide_below_cube_bound(wide_first * wide_second, largest_order)),
+                "split " + wide_first.to_decimal() + " " + wide_second.to_decimal());
+    // A value of the same size with no such pair, where the smaller root
+    // would be 0 and so names no prime factor.
+    CHECK_EQUAL(cube_text(prime_capacitor::detail::decide_below_cube_bound(one + largest_order * BigInteger(5),
+                                                                          largest_order)),
+                std::string("prime"));
+
+    // Every value the test may be asked about, for every small order, must
+    // get the true answer. A value counts only when every one of its prime
+    // factors is 1 modulo the order, which is what the caller proves before
+    // calling. The sweep covers both halves: the splits and the primes.
+    unsigned long long considered = 0;
+    unsigned long long splits = 0;
+    unsigned long long primes = 0;
+    for (std::uint64_t order = 2; order <= 60; ++order) {
+        const std::uint64_t cube = order * order * order;
+        for (std::uint64_t value = order + 1; value < cube; value += order) {
+            const std::vector<std::uint64_t> factors = factors_by_division(value);
+            bool every_factor_fits = true;
+            for (const std::uint64_t factor : factors) {
+                every_factor_fits = every_factor_fits && factor % order == 1;
+            }
+            if (!every_factor_fits) {
+                continue;
+            }
+            ++considered;
+            const std::string expected =
+                factors.size() == 1
+                    ? std::string("prime")
+                    : "split " + std::to_string(factors.front()) + " " + std::to_string(factors.back());
+            // Only one or two prime factors can fit below the cube, so a
+            // value with more of them would break the test's own premise.
+            CHECK_AT(value, factors.size() <= 2);
+            CHECK_EQUAL_AT(value, cube_of(value, order), expected);
+            if (factors.size() == 1) {
+                ++primes;
+            } else {
+                ++splits;
+            }
+        }
+    }
+    // The exact counts, so that a change which quietly narrows the sweep
+    // shows up as a failure rather than as a smaller silent run.
+    CHECK_EQUAL(considered, splits + primes);
+    CHECK_EQUAL(primes, 14148U);
+    CHECK_EQUAL(splits, 437U);
+}
+
 } // namespace
 
 int main(int argument_count, char** arguments) {
@@ -265,5 +384,6 @@ int main(int argument_count, char** arguments) {
         check_failed_and_split();
         check_refused_claims();
         check_large_value();
+        check_cube_bound();
     });
 }

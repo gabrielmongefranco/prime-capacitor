@@ -602,9 +602,17 @@ why the idea is not made redundant by the widened Proth proof that shipped for i
 common divisor exposes a split instead, and out-of-range cofactors that must be
 refused rather than answered.
 
-The proof is complete and the two examples verify, with a runnable check in the
-issue's own discussion. There is no implementation and no timing. Evidence: derived
-only.
+The rule is in the library. `decide_below_cube_bound` in `src/certified-order.cpp`
+runs it right after the square bound, and the driver reports both recovered factors as
+proven prime, which is the first of the four points above put to use. Two guards the
+page does not mention were needed in practice: the cube is compared by dividing twice,
+never formed, and a common order large enough that squaring the sum would overrun the
+`BigInteger` capacity is left undecided instead. The test sweeps every value below the
+cube for each order from 2 to 60 whose prime factors are all 1 modulo that order,
+which is 14,148 primes and 437 splits, and compares each answer with trial division of
+its own. No timing was taken: the test costs one square root where the alternative is
+a full primality proof or no answer at all, so there was nothing to compare against.
+Evidence: in the library.
 
 #### Issue #98: listing divisors in a certified class
 
@@ -1021,7 +1029,7 @@ at all; several still need code or an outside tool that the project does not hav
 | [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | Prototyped | None |
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | In the library, measured | None; the worker now carries the claims and re-proves each one per part |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | Derived only | A Fermat stage in the general worker. The certified order it needs is in the library through [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) |
-| [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | Derived only | None left: [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library, and the square bound it added is the lower half of this rule |
+| [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | In the library | None; it sits straight after the square bound that [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) added, which is the lower half of the same rule |
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Speculative | A lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Doubling the trial stride for Fermat numbers | In the library | None |
 | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Splitting a cyclotomic family without expanding it | Prototyped | None; shares the structured-number recognizer |
@@ -1047,10 +1055,11 @@ alone, [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) an
 certified-order group no longer waits on anything either:
 [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the
 library, so the claims that
-[#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96),
-[#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) and
+[#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) and
 [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) need are already
-validated and carried through every split. Open the issue you pick, read the report section this page
+validated and carried through every split, and
+[#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) is in the library
+as well. Open the issue you pick, read the report section this page
 links to, and record the numbers in `factor-evidence/` so the next person can trace
 them.
 

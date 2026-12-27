@@ -158,7 +158,7 @@ the smallest power of the base that leaves the remainder 1 at every prime factor
 takes up to eight such claims, each a base, the claimed order, and the distinct prime divisors
 of that order. The research note on
 [factor orders and numbers given by a formula](research-notes/factor-orders-and-power-forms.md)
-derives the two rules the driver uses, and gives worked examples.
+derives the three rules the driver uses, and gives worked examples.
 
 Against each part, the driver checks that the base raised to the order leaves the remainder 1,
 and then, for each listed prime l, that the base raised to the order divided by l shares no factor
@@ -167,6 +167,14 @@ outcome, and it reaches factors far larger than the search is set up for. When e
 passes, each prime factor p of the part has the base at order exactly the claimed order, so that
 order divides p - 1 and p is 1 more than a multiple of it. A part below the square of one more than
 the order then has no room for two such primes, so it is prime.
+
+Between that square and the cube of the order, one square root decides the part instead. Three
+prime factors would not fit below the cube, so a composite part there is the product of exactly
+two primes, and the pair is the root of one quadratic built from the part and the order. If the
+roots exist, are whole numbers, and give two factors whose product is the part, the part is that
+product and both factors are prime. In every other case there is no such pair, so the part is
+prime. Multiplying the two factors back is what makes the primality half safe: a prime part whose
+quadratic happens to have whole roots is caught there and reported prime.
 
 Nothing a caller supplies is trusted. Each claim is proved again against the part the driver holds,
 with arithmetic on that part alone, before anything is concluded; the claims are copied to the

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 number-theory.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-26
+Last Modified: 2026-12-27
 Summary: C++17 interface for factoring 64-bit and large integers, for
          removing the small prime factors of large integers, for finding one
          factor with the p - 1, p + 1, and elliptic curve methods, for
@@ -125,8 +125,8 @@ inline constexpr std::uint64_t maximum_factor_bound = std::uint64_t{1} << 24;
 /// untested, as CofactorKind::unknown.
 ///
 /// The limit applies to this test alone. In factor, a part above it can
-/// still be proven prime by a certified order, which costs a few modular
-/// powers whatever the size; see FactorOptions::certified_orders.
+/// still be proven prime, or split, by a certified order, which costs a few
+/// modular powers whatever the size; see FactorOptions::certified_orders.
 inline constexpr std::size_t maximum_tested_cofactor_bits = 8192;
 
 /// What is known about the cofactor of a BoundedFactorization: the part of n
@@ -274,9 +274,9 @@ enum class PartStatus {
     /// searched.
     ///
     /// A certified order can settle a part of any shape that either limit
-    /// would otherwise leave unknown, because it proves a part prime from a
-    /// few modular powers rather than from a full test; see
-    /// FactorOptions::certified_orders.
+    /// would otherwise leave unknown, because it decides a part from a few
+    /// modular powers and at most one square root rather than from a full
+    /// test; see FactorOptions::certified_orders.
     unknown = PC_PART_UNKNOWN
 };
 
@@ -322,12 +322,17 @@ inline constexpr std::size_t maximum_certified_orders = 8;
 ///   order + 1. When the part is below (F + 1)^2, where F is the least common
 ///   multiple of the orders that passed on it, the part has no room for two
 ///   such primes and is proven prime.
+/// - Between (F + 1)^2 and F^3, one square root decides the part either
+///   way. Three prime factors would not fit below F^3, so a composite part
+///   is the product of exactly two primes, and that pair is the root of one
+///   quadratic. Either the part is split into two primes, which are reported
+///   as proven, or there is no such pair and the part is proven prime.
 /// - A check that finds a factor strictly between 1 and the part splits
 ///   the part. The split is verified by division before it is used, and it
 ///   can find factors far larger than the search reaches.
 ///
 /// The research note docs/research-notes/factor-orders-and-power-forms.md
-/// derives both rules. For example, 4,033 is Phi_12(8), so the claim
+/// derives all three rules. For example, 4,033 is Phi_12(8), so the claim
 /// {base 8, order 12, order_primes {2, 3}} passes for it, and 91 with the
 /// claim {base 2, order 12, order_primes {2, 3}} splits off 7 instead of
 /// passing, because 2 has order 3 at 7.
@@ -427,10 +432,14 @@ struct FactorOptions {
 ///    part splits it, and the new parts go back to step 3. When the part is
 ///    below (F + 1)^2, where F is the least common multiple of the orders
 ///    that passed on it, the part is proven prime: every prime factor is 1
-///    modulo F, so two of them would not fit. That proof uses no test from
-///    step 5 or 6, so it settles parts above maximum_tested_cofactor_bits
-///    and above options.maximum_proof_bits as well, whatever their shape.
-///    With the default empty list this step does nothing at all.
+///    modulo F, so two of them would not fit. From (F + 1)^2 up to F^3, one
+///    square root decides the part instead: a composite there is the product
+///    of exactly two primes, and that pair is the root of one quadratic, so
+///    the part is either split into two parts that are both proven prime or
+///    proven prime itself. Nothing here uses a test from step 5 or 6, so it
+///    settles parts above maximum_tested_cofactor_bits and above
+///    options.maximum_proof_bits as well, whatever their shape. With the
+///    default empty list this step does nothing at all.
 /// 5. A part above maximum_tested_cofactor_bits bits that is at most
 ///    options.maximum_proof_bits bits gets the exact test for its shape when
 ///    it is a Mersenne number 2^p - 1 or a Proth number k * 2^m + 1: the

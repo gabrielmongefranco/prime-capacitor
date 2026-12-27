@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 certified-order.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-26
-Last Modified: 2026-12-26
+Last Modified: 2026-12-27
 Summary: Internal checks for the certified orders that the factoring driver
          accepts: the shape and completeness checks that a claim must pass
          before any factoring starts, and the check of one claim against one
@@ -170,6 +170,89 @@ OrderCheckResult check_certified_order(const BigInteger& value, const CertifiedO
     }
 
     result.outcome = OrderOutcome::certified;
+    return result;
+}
+
+CubeBoundResult decide_below_cube_bound(const BigInteger& value, const BigInteger& common_order) {
+    CubeBoundResult result;
+    if (common_order < two || value < two) {
+        return result;
+    }
+
+    // The test squares numbers that are no larger than the order, so an
+    // order whose square would not fit in a BigInteger is left alone and
+    // nothing is decided. Such an order needs more than half the capacity,
+    // which no order below the cube of a value this library can hold ever
+    // reaches in practice.
+    if (common_order.bit_length() * 2 + 2 > big_integer_capacity_bits) {
+        return result;
+    }
+
+    // The value must be below the cube of the order, compared by dividing
+    // twice so that the cube itself is never formed.
+    const BigInteger below_cube = value / common_order / common_order;
+    if (!(below_cube < common_order)) {
+        return result;
+    }
+
+    // K = (value - 1) / order. The division is exact when every prime factor
+    // of the value is 1 modulo the order, which is what the caller proved. A
+    // remainder means the caller's promise does not hold here, so nothing is
+    // decided.
+    const BigInteger::DivisionResult split_k = (value - one).divide(common_order);
+    if (!split_k.remainder.is_zero()) {
+        return result;
+    }
+    const BigInteger& k = split_k.quotient;
+
+    // S is the one representative of K modulo the order that lies from 1 to
+    // the order, so a remainder of 0 stands for the order itself.
+    const BigInteger::DivisionResult split_s = k.divide(common_order);
+    const BigInteger sum = split_s.remainder.is_zero() ? common_order : split_s.remainder;
+    const BigInteger product = (k - sum) / common_order;
+
+    // The roots of z^2 - sum z + product are the u and v of the two factors
+    // 1 + order u and 1 + order v. BigInteger holds no negative numbers, so
+    // a discriminant that would be negative is read off the comparison
+    // instead of from a subtraction.
+    const BigInteger squared_sum = sum * sum;
+    const BigInteger four_product = product * BigInteger{4};
+    if (squared_sum < four_product) {
+        result.outcome = CubeOutcome::prime;
+        return result;
+    }
+    const BigInteger discriminant = squared_sum - four_product;
+    const BigInteger root = integer_square_root(discriminant);
+    if (root * root != discriminant || !(sum + root).is_even()) {
+        result.outcome = CubeOutcome::prime;
+        return result;
+    }
+
+    // Both roots must be at least 1. The smaller one is the only one that
+    // can fail that, and a sum below the root would make it negative.
+    if (sum < root + two) {
+        result.outcome = CubeOutcome::prime;
+        return result;
+    }
+    const BigInteger smaller = (sum - root) / two;
+    const BigInteger larger = (sum + root) / two;
+    const BigInteger first = one + common_order * smaller;
+    const BigInteger second = one + common_order * larger;
+
+    // Putting the two factors back together is what makes the primality half
+    // of this test safe. A prime value whose quadratic happens to have whole
+    // roots is caught right here, and reported prime, which is what it is.
+    // The check divides rather than multiplies: the product of two numbers
+    // this large can need more bits than a BigInteger holds, while a
+    // division of the value never can.
+    const BigInteger::DivisionResult divided = value.divide(first);
+    if (!divided.remainder.is_zero() || divided.quotient != second) {
+        result.outcome = CubeOutcome::prime;
+        return result;
+    }
+    result.outcome = CubeOutcome::split;
+    result.first_factor = first;
+    result.second_factor = second;
     return result;
 }
 

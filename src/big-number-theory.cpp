@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-number-theory.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-26
+Last Modified: 2026-12-27
 Summary: Public number theory for large integers: the factoring driver that
          combines trial division, caller-supplied certified orders, the
          base-2 test, proofs, and the p - 1, p + 1, and elliptic curve
@@ -361,6 +361,46 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
             part.status = PartStatus::prime;
             part.settled = true;
             return {std::move(part)};
+        }
+
+        // Above the square and below the cube of the order, one square root
+        // settles the part either way. Three prime factors would not fit
+        // below the cube, so a composite part is the product of exactly two
+        // primes, and the pair is the root of one quadratic. See
+        // decide_below_cube_bound for the derivation.
+        if (common_order > one) {
+            const detail::CubeBoundResult decided = detail::decide_below_cube_bound(part.value, common_order);
+            if (decided.outcome == detail::CubeOutcome::prime) {
+                part.status = PartStatus::prime;
+                part.settled = true;
+                return {std::move(part)};
+            }
+            if (decided.outcome == detail::CubeOutcome::split) {
+                // Confirmed by division before it is used, as for a split
+                // from a claim, so the parts always multiply back to this
+                // one whatever the test did.
+                const BigInteger::DivisionResult divided = part.value.divide(decided.first_factor);
+                if (decided.first_factor <= one || !divided.remainder.is_zero()
+                    || divided.quotient != decided.second_factor
+                    || decided.first_factor == decided.second_factor) {
+                    // The two factors are never equal, because a perfect
+                    // power was already written as one above, so a part of
+                    // the shape p * p cannot reach this point.
+                    throw InternalError("The cube bound proposed a pair of factors that does not multiply back to "
+                                        "the part. Please report this with the input.");
+                }
+                // Both factors are prime, because below the cube of the
+                // order the part has room for exactly two prime factors.
+                WorkingPart first = new_part(decided.first_factor, part.exponent, part.order_claims);
+                WorkingPart second = new_part(decided.second_factor, part.exponent, part.order_claims);
+                first.status = PartStatus::prime;
+                first.settled = true;
+                first.power_checked = true;
+                second.status = PartStatus::prime;
+                second.settled = true;
+                second.power_checked = true;
+                return {std::move(first), std::move(second)};
+            }
         }
     }
 
