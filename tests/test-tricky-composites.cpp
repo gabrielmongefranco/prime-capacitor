@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 test-tricky-composites.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-29
-Last Modified: 2026-11-29
+Last Modified: 2026-12-26
 Summary: Tests composite numbers that fool weaker primality tests: strong
          pseudoprimes to many bases, Carmichael numbers, squares of primes, and
          products of the forms p(2p - 1) and p(4p - 3). Each one is proven
@@ -36,6 +36,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "prime-capacitor/prime-capacitor.h"
 #include "prime-capacitor/prime-capacitor.hpp"
 #include "test-support.hpp"
+
+#if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
+#include "big-primality.hpp"
+#endif
 
 namespace {
 
@@ -227,8 +231,41 @@ void check_factors(const BigInteger& value, const std::vector<BigInteger>& facto
     CHECK_AT(value, product == value.words());
 }
 
+#if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
+/// Runs the strong test to base 2 on an odd composite with a divisor sink.
+/// The answer must be the one the test gives without a sink, and whatever
+/// the sink holds must be a divisor above 1 and below the value whose
+/// quotient multiplies back to it. A divisor that was not converted out of
+/// Montgomery form, or converted twice, would almost never pass that check.
+void check_screen_divisor(const BigInteger& value) {
+    if (value.words().empty() || (value.words()[0] & 1u) == 0) {
+        return;
+    }
+    std::vector<std::uint64_t> divisor;
+    const bool with_sink = prime_capacitor::detail::passes_strong_test_to_base_2(value.words(), &divisor);
+    const bool without_sink = prime_capacitor::detail::passes_strong_test_to_base_2(value.words());
+    CHECK_EQUAL_AT(value, with_sink, without_sink);
+    if (with_sink) {
+        // A number that passes exposes no square root of 1 to work with.
+        CHECK_AT(value, divisor.empty());
+        return;
+    }
+    if (divisor.empty()) {
+        return;
+    }
+    const BigInteger found = BigInteger::from_words(divisor);
+    CHECK_AT(value, found > BigInteger(1));
+    CHECK_AT(value, found < value);
+    const BigInteger quotient = value / found;
+    CHECK_EQUAL_AT(value, found * quotient, value);
+}
+#endif
+
 /// Checks that every interface of the library calls the value composite.
 void check_composite_everywhere(const BigInteger& value) {
+#if PRIME_CAPACITOR_TEST_INTERNAL_FUNCTIONS
+    check_screen_divisor(value);
+#endif
     CHECK_EQUAL_AT(value, prime_capacitor::is_prime(value), false);
     CHECK_EQUAL_AT(value, prime_capacitor::is_prime(value, Mode::standard), false);
     CHECK_EQUAL_AT(value, prime_capacitor::is_prime(value, Mode::strict), false);
