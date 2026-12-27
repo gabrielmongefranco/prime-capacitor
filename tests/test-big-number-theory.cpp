@@ -674,51 +674,66 @@ void check_certified_orders() {
     proven.certified_orders = {order_claim(base, q, {q})};
     CHECK_EQUAL(answer_text(prime_capacitor::factor(p, proven)), p.to_decimal() + "^1");
 
-    // A composite that certifies with the same order but sits above the
-    // square bound: two primes 2 * k * q + 1 whose shared base has order q
-    // modulo each of them, so it has order q modulo the product. The two
-    // steps are small, so the product is far below the cube of q, and the
-    // cube bound must take it apart.
-    BigInteger first_prime;
-    BigInteger second_prime;
-    BigInteger first_step;
-    BigInteger second_step;
-    for (std::uint64_t step = 1; second_prime.is_zero(); ++step) {
-        const BigInteger candidate = q * (2 * step) + one;
-        if (!prime_capacitor::is_prime(candidate)) {
-            continue;
+    // A composite that certifies with the same order: two primes 2 * k * q + 1
+    // whose shared base has order q modulo each of them, so it has order q
+    // modulo the product. The pair is built twice below, from different
+    // starting steps, so this does the work once.
+    struct SharedOrderPair {
+        BigInteger first;
+        BigInteger second;
+        BigInteger base;
+        BigInteger product;
+    };
+    const auto pair_with_shared_order = [&q](const BigInteger& from) {
+        SharedOrderPair pair;
+        BigInteger first_step;
+        BigInteger second_step;
+        for (BigInteger step = from; pair.second.is_zero(); step = step + one) {
+            const BigInteger candidate = q * step * 2 + one;
+            if (!prime_capacitor::is_prime(candidate)) {
+                continue;
+            }
+            if (pair.first.is_zero()) {
+                pair.first = candidate;
+                first_step = step;
+            } else {
+                pair.second = candidate;
+                second_step = step;
+            }
         }
-        if (first_prime.is_zero()) {
-            first_prime = candidate;
-            first_step = BigInteger(step);
-        } else {
-            second_prime = candidate;
-            second_step = BigInteger(step);
+        BigInteger first_base;
+        for (std::uint64_t seed = 2;; ++seed) {
+            first_base = prime_capacitor::power_modulo(BigInteger(seed), first_step * 2, pair.first);
+            if (first_base != one) {
+                break;
+            }
         }
-    }
-    BigInteger first_base;
-    for (std::uint64_t seed = 2;; ++seed) {
-        first_base = prime_capacitor::power_modulo(BigInteger(seed), first_step * 2, first_prime);
-        if (first_base != one) {
-            break;
+        BigInteger second_base;
+        for (std::uint64_t seed = 2;; ++seed) {
+            second_base = prime_capacitor::power_modulo(BigInteger(seed), second_step * 2, pair.second);
+            if (second_base != one) {
+                break;
+            }
         }
-    }
-    BigInteger second_base;
-    for (std::uint64_t seed = 2;; ++seed) {
-        second_base = prime_capacitor::power_modulo(BigInteger(seed), second_step * 2, second_prime);
-        if (second_base != one) {
-            break;
-        }
-    }
-    // The Chinese remainder theorem joins the two bases into one base that
-    // has order q modulo the product.
-    const std::optional<BigInteger> inverse =
-        prime_capacitor::inverse_modulo(first_prime % second_prime, second_prime);
-    CHECK(inverse.has_value());
-    const BigInteger shared_base =
-        first_base + first_prime * ((second_base + second_prime - first_base % second_prime) % second_prime *
-                                    *inverse % second_prime);
-    const BigInteger product = first_prime * second_prime;
+        // The Chinese remainder theorem joins the two bases into one base
+        // that has order q modulo the product.
+        const std::optional<BigInteger> inverse =
+            prime_capacitor::inverse_modulo(pair.first % pair.second, pair.second);
+        CHECK(inverse.has_value());
+        pair.base = first_base
+                    + pair.first * ((second_base + pair.second - first_base % pair.second) % pair.second * *inverse
+                                    % pair.second);
+        pair.product = pair.first * pair.second;
+        return pair;
+    };
+
+    // The two steps are small, so the product is far below the cube of q,
+    // and the cube bound must take it apart.
+    const SharedOrderPair close_pair = pair_with_shared_order(one);
+    const BigInteger& first_prime = close_pair.first;
+    const BigInteger& second_prime = close_pair.second;
+    const BigInteger& shared_base = close_pair.base;
+    const BigInteger& product = close_pair.product;
     // The claim really does pass for the product: these are the two
     // conditions the worker checks.
     CHECK(prime_capacitor::power_modulo(shared_base, q, product) == one);
@@ -760,6 +775,49 @@ void check_certified_orders() {
     FactorOptions between_claimed = no_proof;
     between_claimed.certified_orders = {order_claim(between_base, q, {q})};
     CHECK_EQUAL(answer_text(prime_capacitor::factor(between, between_claimed)), between.to_decimal() + "^1");
+
+    // Above the cube of the order neither bound decides anything, but the
+    // order still says which factor sums are possible, and Fermat's method
+    // walks only those. This pair is built from steps near q, so the product
+    // is far above the cube of q, and the two primes are close enough that
+    // the first sum worth testing is their own. Each factor then lands below
+    // the cube of q and is proven prime by the bound above, so the two parts
+    // come back named and settled.
+    const SharedOrderPair far_pair = pair_with_shared_order(q);
+    CHECK(far_pair.product / q / q >= q);
+    CHECK(far_pair.first / q / q < q && far_pair.first > (q + one) * (q + one));
+    CHECK(prime_capacitor::power_modulo(far_pair.base, q, far_pair.product) == one);
+    CHECK(prime_capacitor::gcd(far_pair.base - one, far_pair.product) == one);
+    // Without the claim the library knows the product is composite, because
+    // it fails the test to base 2, but nothing can name a factor of it.
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(far_pair.product, no_proof)),
+                far_pair.product.to_decimal() + "^1c");
+    FactorOptions far_claimed = no_proof;
+    far_claimed.certified_orders = {order_claim(far_pair.base, q, {q})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(far_pair.product, far_claimed)),
+                far_pair.first.to_decimal() + "^1 " + far_pair.second.to_decimal() + "^1");
+
+    // The order 2 holds for every odd number, with the base one less than
+    // it: that base squared is 1, and the base less 1 shares no factor with
+    // an odd number. It is the weakest claim there is, and it is enough to
+    // turn the step above into a bounded search for two factors that lie
+    // close together. Two neighbouring primes of 256 bits are the case
+    // nothing else here can reach.
+    const BigInteger near_first = random_prime(random, 256);
+    const BigInteger near_second = prime_capacitor::next_prime(near_first);
+    const BigInteger near_product = near_first * near_second;
+    FactorOptions weakest = no_proof;
+    weakest.certified_orders = {order_claim(near_product - one, BigInteger(2), {BigInteger(2)})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(near_product, no_proof)),
+                near_product.to_decimal() + "^1c");
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(near_product, weakest)),
+                near_first.to_decimal() + "^1u " + near_second.to_decimal() + "^1u");
+
+    // A part that is a perfect square never reaches the cube bound, because
+    // the step before it writes the part as a power. That is what lets the
+    // cube bound treat two equal factors as a defect in itself.
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(between * between, between_claimed)),
+                between.to_decimal() + "^2");
 
     // The default path must not move when a claim has nothing to do with the
     // input. These are fixtures the file already factors.

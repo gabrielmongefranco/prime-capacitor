@@ -6,9 +6,11 @@ Created: 2026-12-26
 Last Modified: 2026-12-27
 Summary: Internal checks for the certified orders that the factoring driver
          accepts: the shape and completeness checks that a claim must pass
-         before any factoring starts, and the check of one claim against one
+         before any factoring starts, the check of one claim against one
          part, which either proves the order, splits the part, or leaves the
-         claim unproven.
+         claim unproven, and the two things a proved order then allows: one
+         square root that decides a part below the cube of the order, and a
+         Fermat search that tests only the factor sums the order allows.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -34,6 +36,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "prime-capacitor/prime-capacitor.hpp"
 
 #include "certified-order.hpp"
+#include "square-filter.hpp"
 
 namespace prime_capacitor::detail {
 namespace {
@@ -239,12 +242,16 @@ CubeBoundResult decide_below_cube_bound(const BigInteger& value, const BigIntege
     const BigInteger first = one + common_order * smaller;
     const BigInteger second = one + common_order * larger;
 
-    // Putting the two factors back together is what makes the primality half
-    // of this test safe. A prime value whose quadratic happens to have whole
-    // roots is caught right here, and reported prime, which is what it is.
-    // The check divides rather than multiplies: the product of two numbers
-    // this large can need more bits than a BigInteger holds, while a
-    // division of the value never can.
+    // The two factors always multiply back to the value, because
+    // F^2 T = F (K - S) and F K = value - 1 were both settled above, so
+    // 1 + F S + F^2 T is the value by algebra alone. What makes the
+    // primality half safe is the test just before this one: both roots must
+    // be at least 1, so each factor is at least F + 1, and a prime value
+    // cannot be two such factors multiplied together. This division is kept
+    // because the conclusion drawn from it is a factorization, and one
+    // division is a small price for not taking the algebra on trust. It
+    // divides rather than multiplies so that no number here can need more
+    // bits than a BigInteger holds.
     const BigInteger::DivisionResult divided = value.divide(first);
     if (!divided.remainder.is_zero() || divided.quotient != second) {
         result.outcome = CubeOutcome::prime;
@@ -254,6 +261,84 @@ CubeBoundResult decide_below_cube_bound(const BigInteger& value, const BigIntege
     result.first_factor = first;
     result.second_factor = second;
     return result;
+}
+
+std::optional<BigInteger> fermat_split_with_order(const BigInteger& value, const BigInteger& common_order,
+                                                  const std::uint64_t step_limit) {
+    if (common_order < two || value < two || value.is_even() || step_limit == 0) {
+        return std::nullopt;
+    }
+    // The square of the order is the step, so an order whose square would
+    // not fit is refused rather than attempted, as for the cube bound.
+    if (common_order.bit_length() * 2 + 2 > big_integer_capacity_bits) {
+        return std::nullopt;
+    }
+
+    // The sums to test are those congruent to value + 1 modulo the square of
+    // the order. Only even sums are wanted, because the value is odd, so
+    // both factors are odd. When the square of the order is even every sum
+    // in the progression is already even; when it is odd they alternate, so
+    // the step doubles and the odd ones are stepped over.
+    const BigInteger squared_order = common_order * common_order;
+    const bool even_step = squared_order.is_even();
+    const BigInteger stride = even_step ? squared_order : squared_order + squared_order;
+
+    // The smallest x whose square reaches the value, and the smallest sum
+    // from it. A sum below twice the square root belongs to no split.
+    const BigInteger root = integer_square_root(value);
+    const BigInteger smallest_x = root * root < value ? root + one : root;
+    const BigInteger smallest_sum = smallest_x + smallest_x;
+
+    // The first sum at or above that which lies in the progression. The
+    // remainder is taken before the 1 is added, because a value at the full
+    // capacity of a BigInteger leaves no room for value + 1.
+    const BigInteger wanted = (value % squared_order + one) % squared_order;
+    const BigInteger reached = smallest_sum % squared_order;
+    const BigInteger ahead = wanted >= reached ? wanted - reached : squared_order - reached + wanted;
+    BigInteger sum = smallest_sum + ahead;
+    if (!even_step && !sum.is_even()) {
+        sum = sum + squared_order;
+    }
+
+    // Both factors of a split are at least 2, so the smaller is at most half
+    // the value and the sum is below the value itself. Comparing against the
+    // value rather than against value + 1, which is the sum of the split
+    // into 1 and the value, costs nothing here and never needs a bit the
+    // value does not already have.
+
+    static const SquareFilter filter;
+    BigInteger difference_root;
+    for (std::uint64_t step = 0; step < step_limit; ++step, sum = sum + stride) {
+        if (sum > value) {
+            break;
+        }
+        const BigInteger half_sum = sum / two;
+        // The square of half the sum is the one number here that can grow
+        // past what a BigInteger holds, because the first sum in the
+        // progression can be almost a whole step above twice the square
+        // root. Stopping is right rather than merely safe: every later sum
+        // is larger still.
+        if (half_sum.bit_length() * 2 + 2 > big_integer_capacity_bits) {
+            break;
+        }
+        const BigInteger difference = half_sum * half_sum - value;
+        if (!filter.possible_square(difference) || !is_square(difference, difference_root)) {
+            continue;
+        }
+        // The smaller factor. A difference root equal to half the sum would
+        // make it 0, and one just below makes it 1; neither splits anything.
+        const BigInteger smaller = half_sum - difference_root;
+        if (smaller <= one) {
+            continue;
+        }
+        // Confirmed by division rather than taken from the algebra, so a
+        // caller never acts on a factor that was not checked against the
+        // value itself.
+        if ((value % smaller).is_zero()) {
+            return smaller;
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace prime_capacitor::detail

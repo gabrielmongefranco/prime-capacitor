@@ -570,13 +570,45 @@ the certificate is not free. The issue also points back to issue
 [#11](https://github.com/gabrielmongefranco/prime-capacitor/issues/11), earlier
 factor-sum research that none of the research pages cites.
 
-One phrase in the issue needs qualifying. The only Fermat search in the library is
-`fermat_search` in `src/key-audit.cpp`, which starts just above the integer square
-root, steps by one, and prefilters with square tables modulo 64, 63, 65 and 11. The
-general factoring worker has no Fermat stage at all, so a comparison baseline would
-have to be that routine or a new one. The "ten candidate values against one" figure on
-the 4033 example is a count, not a timing, and no runtime was measured. Evidence:
-derived only.
+One phrase in the issue needed qualifying, and the answer changed where the work went.
+The only Fermat search in the library was `fermat_search` in `src/key-audit.cpp`, which
+starts just above the integer square root, steps by one, and prefilters with square
+tables modulo 64, 63, 65 and 11. The general factoring worker had no Fermat stage, and
+the issue read as though one had to be built. It did not: with the stride in hand the
+search belongs beside the certified orders, because that is the only place the stride
+exists. `fermat_split_with_order` in `src/certified-order.cpp` is that search, and the
+driver runs it after the cube bound. The square tables moved to `src/square-filter.hpp`
+so that both searches share them rather than keeping two copies.
+
+Three measurements settle the engineering questions the issue raised. The budget of 128
+sums costs 0.39 milliseconds on a part of 8,192 bits, 2.3 at 32,768, 18 at 131,072 and
+149 at 524,288. In the regime the derivation names, an order near the fourth root of the
+part, the first sum worth testing is already the right one, so the search succeeds in a
+single step rather than in a run; the end-to-end test splits a 326-bit product that
+nothing else in the library can name a factor of, and the cube bound then proves both
+163-bit factors prime. The comparison against ordinary Fermat search was run only at the
+sizes where a stride of 1 finishes: on 4,033 an ordinary search from the square root
+tests ten values of x and the strided one tests one, and on 3,277 it is fourteen against
+one. At the sizes the library cares about a stride of 1 does not finish at all, so there
+is no larger comparison to give.
+
+One thing the derivation does not say, and which a review of the first attempt caught,
+is how far the run reaches when the order is small. A first version spent the budget only
+when the order was near the fourth root of the part, on the reasoning that a smaller
+order could not cover a useful band of factor ratios. That reasoning measured the wrong
+thing. The sums run from twice the square root of the part upward, and a gap of `g`
+between the two factors needs the sum to reach about `g^2 / (4 sqrt(C))` past that start,
+so the run finds every split with
+
+    g  <  2 F sqrt(step_limit) C^(1/4),
+
+whatever `F` is. At `F = 2` that is still a gap near the fourth root of the part. And
+`F = 2` is free: the claim `{base C - 1, order 2, order_primes {2}}` passes for every odd
+number, because `(C - 1)^2` is 1 modulo `C` and `C - 2` shares no factor with an odd `C`.
+So any caller can turn the step into a bounded Fermat search for two close factors, and
+the budget is now spent on every part that holds a proved order. The test for it is two
+neighbouring 256-bit primes, which nothing else in the library reaches with the search
+off. Evidence: in the library, measured.
 
 #### Issue #97: deciding a cofactor below the cube bound
 
@@ -1028,7 +1060,7 @@ at all; several still need code or an outside tool that the project does not hav
 | [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Building a trace with a chosen discriminant | Prototyped | None for the construction; useful with [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) |
 | [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | Prototyped | None |
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | In the library, measured | None; the worker now carries the claims and re-proves each one per part |
-| [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | Derived only | A Fermat stage in the general worker. The certified order it needs is in the library through [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) |
+| [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | In the library | None; the search it needed turned out to belong with the certified orders rather than in the general worker |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | In the library | None; it sits straight after the square bound that [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) added, which is the lower half of the same rule |
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Speculative | A lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Doubling the trial stride for Fermat numbers | In the library | None |
@@ -1052,14 +1084,13 @@ almost all of them is a measurement rather than an implementation. One of them,
 from the other issues and is small enough to try on its own. The other two that stood
 alone, [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) and
 [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99), are built. The
-certified-order group no longer waits on anything either:
-[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the
-library, so the claims that
+certified-order group is almost done:
+[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95),
 [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) and
-[#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) need are already
-validated and carried through every split, and
-[#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) is in the library
-as well. Open the issue you pick, read the report section this page
+[#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) are all in the
+library, and the claims that
+[#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) needs are
+validated and carried through every split. Open the issue you pick, read the report section this page
 links to, and record the numbers in `factor-evidence/` so the next person can trace
 them.
 

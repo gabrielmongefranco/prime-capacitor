@@ -64,6 +64,22 @@ static_assert(PC_DEFAULT_MAXIMUM_PROOF_BITS <= maximum_big_integer_bits,
 
 const BigInteger one{1};
 
+/// How many factor sums the certified-order Fermat search tries on one part.
+/// Each sum costs a square of a number half the size of the part and four
+/// remainders by small numbers, and about one sum in 120 gets past those and
+/// pays for a square root. The whole budget was measured at 0.39
+/// milliseconds on a part of 8,192 bits, 2.3 at 32,768 and 18 at 131,072.
+///
+/// Every budget is spent, on every part that holds a proved order, because
+/// the search is never hopeless. The sums reach from twice the square root
+/// of the part up by the budget times the step, which catches every split
+/// whose two factors differ by less than about twice the order times the
+/// square root of the budget times the fourth root of the part. Even an
+/// order of 2, which any caller can claim for any odd number, leaves that
+/// reach at about the fourth root of the part. A larger order only widens
+/// it.
+constexpr std::uint64_t certified_fermat_steps = 128;
+
 /// One part while factor works on it. A settled part has its final status.
 /// power_checked is true once the part is known not to be a perfect power.
 ///
@@ -335,8 +351,12 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
             if (checked.outcome == detail::OrderOutcome::split) {
                 // The proposed factor is confirmed by division before it is
                 // used, so the two parts always multiply back to this one.
+                if (checked.split_factor <= one) {
+                    throw InternalError("A certified order proposed a factor below 2. Please report this with "
+                                        "the input.");
+                }
                 const BigInteger::DivisionResult divided = part.value.divide(checked.split_factor);
-                if (checked.split_factor <= one || !divided.remainder.is_zero() || divided.quotient <= one) {
+                if (!divided.remainder.is_zero() || divided.quotient <= one) {
                     throw InternalError("A certified order proposed a factor that does not divide the part. "
                                         "Please report this with the input.");
                 }
@@ -379,9 +399,12 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
                 // Confirmed by division before it is used, as for a split
                 // from a claim, so the parts always multiply back to this
                 // one whatever the test did.
+                if (decided.first_factor <= one) {
+                    throw InternalError("The cube bound proposed a factor below 2. Please report this with the "
+                                        "input.");
+                }
                 const BigInteger::DivisionResult divided = part.value.divide(decided.first_factor);
-                if (decided.first_factor <= one || !divided.remainder.is_zero()
-                    || divided.quotient != decided.second_factor
+                if (!divided.remainder.is_zero() || divided.quotient != decided.second_factor
                     || decided.first_factor == decided.second_factor) {
                     // The two factors are never equal, because a perfect
                     // power was already written as one above, so a part of
@@ -400,6 +423,27 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
                 second.settled = true;
                 second.power_checked = true;
                 return {std::move(first), std::move(second)};
+            }
+
+            // Above the cube there is no decision to be had, but the order
+            // still says which factor sums are possible, and Fermat's method
+            // walks exactly those. It finds a pair of factors only when they
+            // lie close together, which is the case the elliptic curve
+            // search is worst at, so the two complement each other. A few
+            // sums are tried and no more; see fermat_split_with_order.
+            if (const std::optional<BigInteger> found =
+                    detail::fermat_split_with_order(part.value, common_order, certified_fermat_steps)) {
+                if (*found <= one) {
+                    throw InternalError("Fermat's method with a certified order gave a number below 2. Please "
+                                        "report this with the input.");
+                }
+                const BigInteger::DivisionResult divided = part.value.divide(*found);
+                if (!divided.remainder.is_zero() || divided.quotient <= one) {
+                    throw InternalError("Fermat's method with a certified order gave a number that does not "
+                                        "divide the part. Please report this with the input.");
+                }
+                return {new_part(*found, part.exponent, part.order_claims),
+                        new_part(divided.quotient, part.exponent, part.order_claims)};
             }
         }
     }

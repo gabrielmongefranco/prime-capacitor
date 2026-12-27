@@ -868,7 +868,7 @@ const std::vector<FactorPart> parts =
 // one composite part of 929 bits that the search cannot reach.
 ```
 
-A claim can do three things.
+A claim can do four things.
 
 - **Split a part.** This is the common result. It costs a few modular powers and
   can find factors of 30 decimal digits and more, well past what the default
@@ -885,6 +885,16 @@ A claim can do three things.
   square root settles it: either the part splits into two factors that are
   both proven prime, or there is no such pair and the part is prime. This also
   needs no `is_prime`.
+- **Split a large part whose factors are close together.** Above the cube
+  nothing is decided, but the order still narrows what the two factors can
+  add up to: for any split into P times Q, the sum P + Q leaves the same
+  remainder as the part plus 1 when divided by the square of the order. A
+  short run of Fermat's method tries only those sums. It finds a pair of
+  factors that lie close together, which is what the elliptic curve search is
+  worst at, so the two cover different ground. It tries a fixed small number
+  of sums, and it finds a split whose two factors differ by less than about
+  the fourth root of the part, times the order. Even an order of 2, which you
+  may claim for any odd number, already reaches that far.
 
 Three things are worth knowing.
 

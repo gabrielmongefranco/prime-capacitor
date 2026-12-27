@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 key-audit.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-27
 Summary: The public key audit: reading public moduli from text, batch greatest
          common divisors, the ROCA fingerprint, Fermat's method and the
          exponent window for primes that are too close together, and the
@@ -45,6 +45,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "big-arithmetic.hpp"
 #include "big-number-arithmetic.hpp"
 #include "big-primality.hpp"
+#include "square-filter.hpp"
 
 namespace prime_capacitor {
 namespace {
@@ -85,14 +86,6 @@ constexpr std::uint64_t roca_generator_order = 2454106387091158800u;
 static_assert(roca_generator_order ==
                   std::uint64_t{16} * 81 * 25 * 7 * 11 * 13 * 17 * 23 * 29 * 37 * 41 * 53 * 83,
               "the order must equal the factorization in section 2.2.1 of the ROCA paper");
-
-/// Fermat's method tests a^2 - n modulo these numbers before taking a square
-/// root. Squares fill 12 of the 64 residues modulo 64, 16 of 63, 21 of 65,
-/// and 6 of 11, so about 1 step in 120 needs the root.
-constexpr std::uint32_t fermat_filter_64 = 64;
-constexpr std::uint32_t fermat_filter_63 = 63;
-constexpr std::uint32_t fermat_filter_65 = 65;
-constexpr std::uint32_t fermat_filter_11 = 11;
 
 /// The checks that audit_moduli runs after the duplicate check, in the order
 /// of KeyCheck, which is the order of the findings it returns.
@@ -279,60 +272,34 @@ const RocaTables& roca_tables() {
     return tables;
 }
 
-/// value mod divisor, for a divisor below 2^32.
-std::uint32_t remainder_by_small(const BigInteger& value, std::uint32_t divisor) noexcept {
-    std::uint64_t remainder = 0;
-    const std::vector<std::uint64_t>& words = value.words();
-    for (std::size_t i = words.size(); i-- > 0;) {
-        remainder = ((remainder << 32) | (words[i] >> 32)) % divisor;
-        remainder = ((remainder << 32) | (words[i] & 0xFFFFFFFFu)) % divisor;
-    }
-    return static_cast<std::uint32_t>(remainder);
-}
-
 // ### Close Primes ###
-
-/// True when the BigInteger is a perfect square; sets root to its square root.
-bool is_square(const BigInteger& value, BigInteger& root) {
-    root = integer_square_root(value);
-    return root * root == value;
-}
-
-/// The squares modulo modulus, as a table of flags.
-std::vector<bool> squares_modulo(std::uint32_t modulus) {
-    std::vector<bool> squares(modulus, false);
-    for (std::uint32_t x = 0; x < modulus; ++x) {
-        squares[x * x % modulus] = true;
-    }
-    return squares;
-}
 
 /// Fermat's method from a0 = isqrt(n) + 1 for steps values of a.
 std::optional<BigInteger> fermat_search(const BigInteger& n, const BigInteger& root, std::uint64_t steps) {
-    static const std::vector<bool> squares_64 = squares_modulo(fermat_filter_64);
-    static const std::vector<bool> squares_63 = squares_modulo(fermat_filter_63);
-    static const std::vector<bool> squares_65 = squares_modulo(fermat_filter_65);
-    static const std::vector<bool> squares_11 = squares_modulo(fermat_filter_11);
+    static const std::vector<bool> squares_64 = detail::squares_modulo(detail::square_filter_64);
+    static const std::vector<bool> squares_63 = detail::squares_modulo(detail::square_filter_63);
+    static const std::vector<bool> squares_65 = detail::squares_modulo(detail::square_filter_65);
+    static const std::vector<bool> squares_11 = detail::squares_modulo(detail::square_filter_11);
 
     const BigInteger start = root + 1;
     const BigInteger start_remainder = start * start - n;
     // a and a^2 - n are followed modulo each filter. From a to a + 1,
     // a^2 - n grows by 2a + 1.
-    std::uint32_t a_64 = remainder_by_small(start, fermat_filter_64);
-    std::uint32_t a_63 = remainder_by_small(start, fermat_filter_63);
-    std::uint32_t a_65 = remainder_by_small(start, fermat_filter_65);
-    std::uint32_t a_11 = remainder_by_small(start, fermat_filter_11);
-    std::uint32_t r_64 = remainder_by_small(start_remainder, fermat_filter_64);
-    std::uint32_t r_63 = remainder_by_small(start_remainder, fermat_filter_63);
-    std::uint32_t r_65 = remainder_by_small(start_remainder, fermat_filter_65);
-    std::uint32_t r_11 = remainder_by_small(start_remainder, fermat_filter_11);
+    std::uint32_t a_64 = detail::remainder_by_small(start, detail::square_filter_64);
+    std::uint32_t a_63 = detail::remainder_by_small(start, detail::square_filter_63);
+    std::uint32_t a_65 = detail::remainder_by_small(start, detail::square_filter_65);
+    std::uint32_t a_11 = detail::remainder_by_small(start, detail::square_filter_11);
+    std::uint32_t r_64 = detail::remainder_by_small(start_remainder, detail::square_filter_64);
+    std::uint32_t r_63 = detail::remainder_by_small(start_remainder, detail::square_filter_63);
+    std::uint32_t r_65 = detail::remainder_by_small(start_remainder, detail::square_filter_65);
+    std::uint32_t r_11 = detail::remainder_by_small(start_remainder, detail::square_filter_11);
     const BigInteger twice_start = start + start;
     BigInteger b;
     for (std::uint64_t t = 0; t < steps; ++t) {
         if (squares_64[r_64] && squares_63[r_63] && squares_65[r_65] && squares_11[r_11]) {
             const BigInteger offset{t};
             const BigInteger remainder = start_remainder + offset * (twice_start + offset);
-            if (is_square(remainder, b)) {
+            if (detail::is_square(remainder, b)) {
                 const BigInteger a = start + offset;
                 const BigInteger d = a - b;
                 if (d > big_one) {
@@ -343,14 +310,14 @@ std::optional<BigInteger> fermat_search(const BigInteger& n, const BigInteger& r
                 }
             }
         }
-        r_64 = (r_64 + 2 * a_64 + 1) % fermat_filter_64;
-        r_63 = (r_63 + 2 * a_63 + 1) % fermat_filter_63;
-        r_65 = (r_65 + 2 * a_65 + 1) % fermat_filter_65;
-        r_11 = (r_11 + 2 * a_11 + 1) % fermat_filter_11;
-        a_64 = (a_64 + 1) % fermat_filter_64;
-        a_63 = (a_63 + 1) % fermat_filter_63;
-        a_65 = (a_65 + 1) % fermat_filter_65;
-        a_11 = (a_11 + 1) % fermat_filter_11;
+        r_64 = (r_64 + 2 * a_64 + 1) % detail::square_filter_64;
+        r_63 = (r_63 + 2 * a_63 + 1) % detail::square_filter_63;
+        r_65 = (r_65 + 2 * a_65 + 1) % detail::square_filter_65;
+        r_11 = (r_11 + 2 * a_11 + 1) % detail::square_filter_11;
+        a_64 = (a_64 + 1) % detail::square_filter_64;
+        a_63 = (a_63 + 1) % detail::square_filter_63;
+        a_65 = (a_65 + 1) % detail::square_filter_65;
+        a_11 = (a_11 + 1) % detail::square_filter_11;
     }
     return std::nullopt;
 }
@@ -363,7 +330,7 @@ std::optional<BigInteger> factor_from_sum(const BigInteger& n, const BigInteger&
         return std::nullopt;
     }
     BigInteger r;
-    if (!is_square(square_sum - four_n, r) || r > sum) {
+    if (!detail::is_square(square_sum - four_n, r) || r > sum) {
         return std::nullopt;
     }
     const BigInteger twice_d = sum - r;
@@ -1126,7 +1093,7 @@ bool has_roca_fingerprint(const BigInteger& modulus) {
     }
     std::array<std::uint32_t, roca_primes.size()> exponents{};
     for (std::size_t i = 0; i < roca_primes.size(); ++i) {
-        const std::uint32_t residue = remainder_by_small(modulus, roca_primes[i]);
+        const std::uint32_t residue = detail::remainder_by_small(modulus, roca_primes[i]);
         if (residue == 0) {
             return false;
         }
@@ -1173,7 +1140,7 @@ std::optional<BigInteger> find_close_prime_factor(const BigInteger& n, std::uint
 
     // ### Perfect Square ###
     BigInteger root;
-    if (is_square(n, root)) {
+    if (detail::is_square(n, root)) {
         return root;
     }
 

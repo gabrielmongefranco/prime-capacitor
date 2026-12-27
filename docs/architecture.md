@@ -477,8 +477,9 @@ only the ones below it.
    uses the **polynomial arithmetic** in `src/polynomial-arithmetic.cpp` for
    its second stage.
 4. **Certified orders** in `src/certified-order.cpp` use the public
-   `BigInteger` operations and "is prime" only. The module has no state: it
-   answers one question about one value at a time.
+   `BigInteger` operations, "is prime", and the square filter in
+   `src/square-filter.hpp`, which the key audit shares. The module has no
+   state: it answers one question about one value at a time.
 5. **The driver** in `src/big-number-theory.cpp` combines bounded factoring,
    certified orders, the base-2 test, "is prime", and factor finding into
    `factor`. The same file has the public forms of the factor-finding
@@ -535,7 +536,14 @@ to F^3 one square root decides it: three prime factors would not fit either,
 so a composite part is the product of exactly two primes, and that pair is
 the root of the quadratic z^2 - Sz + T built from (part - 1) / F. Either the
 roots give two factors whose product is the part, and both are prime, or
-there is no such pair and the part is prime.
+there is no such pair and the part is prime. Above F^3 nothing is decided,
+but the order still fixes the remainder of any factor sum P + Q modulo F^2,
+so a short run of Fermat's method tries only those sums and splits a part
+whose two factors lie close together. It tries 128 sums, which was measured
+at 0.39 milliseconds on a part of 8,192 bits, and it is tried on every part
+that holds a proved order: a split is found when the two factors differ by
+less than about 2 F sqrt(128) C^(1/4), so even an order of 2 reaches a gap
+near the fourth root of the part.
 
 #### Arithmetic
 
