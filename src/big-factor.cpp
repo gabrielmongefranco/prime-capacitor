@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-factor.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-27
 Summary: Bounded factoring of large integers: finds every prime up to a
          bound that divides a number, with a tree of prime products or by
          trial division, and classifies the cofactor that is left.
@@ -479,8 +479,11 @@ bool trial_division_is_faster(std::uint64_t bound, std::size_t word_count) noexc
 // ### Finishing ###
 
 BoundedFactorization finish_bounded_factorization(const Words& n, std::vector<PrimeFactor> factors, Words cofactor,
-                                                  std::uint64_t bound) {
+                                                  std::uint64_t bound, CofactorScreen* screen) {
     remove_top_zero_words(cofactor);
+    if (screen != nullptr) {
+        *screen = CofactorScreen{};
+    }
     CofactorKind kind = CofactorKind::one;
     if (cofactor.size() <= 1) {
         // Every prime factor of a cofactor below 2^64 is found by the 64-bit
@@ -495,9 +498,19 @@ BoundedFactorization finish_bounded_factorization(const Words& n, std::vector<Pr
         report_bounded_factor_defect(); // 2 is always within the bound.
     } else if (compare(cofactor, square(Words{bound + 1})) < 0) {
         kind = CofactorKind::prime;
-    } else if (bit_length_of_words(cofactor.data(), cofactor.size()) <= maximum_tested_cofactor_bits &&
-               !passes_strong_test_to_base_2(cofactor)) {
-        kind = CofactorKind::composite;
+    } else if (bit_length_of_words(cofactor.data(), cofactor.size()) <= maximum_tested_cofactor_bits) {
+        // The divisor sink costs nothing: a failing test sometimes reaches 1
+        // from a square root of 1 other than 1 and -1, and that square root
+        // less 1 shares a factor with the cofactor. Taking it here means a
+        // caller does not have to run the whole test again to get it.
+        Words divisor;
+        const bool passed = passes_strong_test_to_base_2(cofactor, screen == nullptr ? nullptr : &divisor);
+        if (screen != nullptr) {
+            screen->base_2_ran = true;
+            screen->base_2_passed = passed;
+            screen->base_2_divisor = std::move(divisor);
+        }
+        kind = passed ? CofactorKind::unknown : CofactorKind::composite;
     } else {
         // Larger cofactors are left untested, because the test's time grows
         // with the cube of their length and soon far exceeds the factoring.
@@ -507,6 +520,23 @@ BoundedFactorization finish_bounded_factorization(const Words& n, std::vector<Pr
         report_bounded_factor_defect();
     }
     return BoundedFactorization{std::move(factors), BigInteger::from_words(std::move(cofactor)), kind};
+}
+
+BoundedFactorization factor_with_bound_screened(const BigInteger& n, std::uint64_t bound, CofactorScreen* screen) {
+    check_bound(bound);
+    check_not_zero(n);
+    if (const std::optional<std::uint64_t> small = n.to_uint64()) {
+        if (screen != nullptr) {
+            *screen = CofactorScreen{};
+        }
+        return factor_completely(*small);
+    }
+    Words cofactor(n.words().begin(), n.words().end());
+    std::vector<PrimeFactor> factors =
+        trial_division_is_faster(bound, n.words().size())
+            ? remove_small_primes_by_trial_division(cofactor, bound)
+            : PrimeProductTree(bound).remove_small_primes(cofactor);
+    return finish_bounded_factorization(n.words(), std::move(factors), std::move(cofactor), bound, screen);
 }
 
 } // namespace detail
@@ -533,17 +563,7 @@ BoundedFactorization SmallPrimeProducts::factor(const BigInteger& n) const {
 }
 
 BoundedFactorization factor_with_bound(const BigInteger& n, std::uint64_t bound) {
-    detail::check_bound(bound);
-    detail::check_not_zero(n);
-    if (const std::optional<std::uint64_t> small = n.to_uint64()) {
-        return detail::factor_completely(*small);
-    }
-    if (detail::trial_division_is_faster(bound, n.words().size())) {
-        detail::Words cofactor(n.words().begin(), n.words().end());
-        std::vector<PrimeFactor> factors = detail::remove_small_primes_by_trial_division(cofactor, bound);
-        return detail::finish_bounded_factorization(n.words(), std::move(factors), std::move(cofactor), bound);
-    }
-    return SmallPrimeProducts(bound).factor(n);
+    return detail::factor_with_bound_screened(n, bound, nullptr);
 }
 
 } // namespace prime_capacitor

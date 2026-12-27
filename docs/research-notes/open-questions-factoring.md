@@ -225,11 +225,29 @@ calls it again on the same value.
 
 The duplication only happens in the band where both screens run, meaning above 64
 bits, at or below 8,192 bits, and above `(trial bound + 1)^2`. The saving is one
-base-2 strong test per factored input inside that band. No end-to-end saving has been
-measured, and there is no number attached to this idea at all. The design the issue
-proposes is a small internal record tied to the exact cofactor value, invalidated
-after a perfect-power root, after a split, and after combining unequal values, with
-the public result and its documented limits unchanged. Evidence: derived only.
+base-2 strong test per factored input inside that band.
+
+The record is in the library. `CofactorScreen` in `src/big-factor.hpp` holds whether
+the test ran, its answer, and the divisor it exposed, and
+`factor_with_bound_screened` fills it; `factor` puts it on the one part the bounded
+factorization hands over and `work_on` reads it instead of testing that number again.
+The first screen now takes the divisor sink as well, so the reuse keeps what issue #87
+added rather than throwing it away. The public `factor_with_bound` passes no record, so
+nothing about its result or its cost changes.
+
+Measured end to end, with the search off and no proofs allowed, on numbers whose
+cofactor is the whole input: 2^7823 - 1 went from 0.264 to 0.184 seconds, 2^8191 - 1
+from 0.292 to 0.206, 2^4099 - 1 from 0.046 to 0.035, and 2^4253 - 1 from 0.052 to
+0.039. That is about three tenths of the screening cost, which is what one of two
+equal tests is worth.
+
+Two things the issue asks for are worth recording as they turned out. The two states
+do stay apart: a cofactor above the screening limit reports that the test never ran,
+which is a different record from one that ran and passed, and a test covers both. And
+the invalidation after a perfect-power root is not theoretical. Writing the record
+without it made `factor` report the square of a 89-bit prime as composite, because the
+record for the square was read against the root; the suite caught it at once.
+Evidence: in the library, measured.
 
 #### Issue #89: two square roots of minus one
 
@@ -1066,7 +1084,7 @@ at all; several still need code or an outside tool that the project does not hav
 |---|---|---|---|
 | [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Proving a leftover factor of known shape | Built and measured | None |
 | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Keeping a divisor found during a primality check | In the library, measured | None; shares a contract question with [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) |
-| [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Reusing the first screening result | Derived only | None; shares a contract question with [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) |
+| [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Reusing the first screening result | In the library, measured | None; shares a contract question with [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) |
 | [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Speculative | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), for the screen that returns a residue |
 | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Sharing setup across elliptic curves | Derived only | None; pairs with [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) |
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Derived only | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |

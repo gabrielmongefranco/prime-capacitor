@@ -37,6 +37,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "prime-capacitor/prime-capacitor.hpp"
 
+#include "big-factor.hpp"
 #include "big-modular.hpp"
 #include "big-number-arithmetic.hpp"
 #include "big-primality.hpp"
@@ -97,10 +98,20 @@ struct WorkingPart {
     bool settled;
     bool power_checked;
     std::vector<std::size_t> order_claims;
+
+    /// What an earlier screen of this exact value found, when one ran. It
+    /// saves the worker from running the strong test to base 2 a second time
+    /// on the number the bounded factorization already tested. It is set on
+    /// that one part and nowhere else: new_part leaves it empty, so a part
+    /// that came from a split, from a perfect-power root, or from the shared
+    /// factor of two others is a different number and gets its own test. A
+    /// merge of two equal values keeps it, because the value is the same.
+    std::optional<detail::CofactorScreen> screen;
 };
 
 WorkingPart new_part(BigInteger value, unsigned exponent, std::vector<std::size_t> order_claims = {}) {
-    return WorkingPart{std::move(value), exponent, PartStatus::unknown, false, false, std::move(order_claims)};
+    return WorkingPart{std::move(value), exponent, PartStatus::unknown, false, false, std::move(order_claims),
+                       std::nullopt};
 }
 
 /// The claims of both parents, in ascending order with no repeats, for a
@@ -333,6 +344,9 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
         if (power.exponent > 1) {
             part.value = BigInteger::from_words(power.root);
             part.exponent *= power.exponent;
+            // The root is a different number from the one that was screened,
+            // so what the screen says about that one no longer applies.
+            part.screen.reset();
             return {std::move(part)};
         }
     }
@@ -484,8 +498,18 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
     // extra cost, because the sequence of squares it computes can reach 1
     // from a square root of 1 other than 1 and -1. Taking it splits the part
     // without any search, and both pieces go back through this worker.
+    // The bounded factorization has already run this test on the cofactor it
+    // handed over, with the same divisor sink, so its answer is reused
+    // rather than paid for twice. Every other part is a number it never saw.
     Words screen_divisor;
-    if (detail::passes_strong_test_to_base_2(part.value.words(), &screen_divisor)) {
+    bool passes_base_2;
+    if (part.screen && part.screen->base_2_ran) {
+        passes_base_2 = part.screen->base_2_passed;
+        screen_divisor = part.screen->base_2_divisor;
+    } else {
+        passes_base_2 = detail::passes_strong_test_to_base_2(part.value.words(), &screen_divisor);
+    }
+    if (passes_base_2) {
         if (bits > options.maximum_proof_bits) {
             // Every composite 2^p - 1 passes the test to base 2, so base 3
             // gets a chance to show such a part composite before it is left
@@ -558,7 +582,9 @@ std::vector<FactorPart> factor(const BigInteger& n, const FactorOptions& options
         return result;
     }
 
-    const BoundedFactorization bounded = factor_with_bound(n, options.trial_division_bound);
+    detail::CofactorScreen screen;
+    const BoundedFactorization bounded =
+        detail::factor_with_bound_screened(n, options.trial_division_bound, &screen);
     append_small_factors(result, bounded.factors);
 
     // The large parts all divide the cofactor, which has no prime up to the
@@ -572,7 +598,11 @@ std::vector<FactorPart> factor(const BigInteger& n, const FactorOptions& options
         for (std::size_t index = 0; index < all_claims.size(); ++index) {
             all_claims[index] = index;
         }
-        parts.push_back(new_part(bounded.cofactor, 1, std::move(all_claims)));
+        WorkingPart first = new_part(bounded.cofactor, 1, std::move(all_claims));
+        // The screen describes the cofactor and nothing else, so it travels
+        // only on this part.
+        first.screen = screen;
+        parts.push_back(std::move(first));
     }
     for (;;) {
         const auto unsettled =

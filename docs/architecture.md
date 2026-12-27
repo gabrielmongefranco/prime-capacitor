@@ -735,7 +735,14 @@ The diagram shows how `factor` handles a `BigInteger` n. In words:
    no usable base, which the header for `decide_proth_number` describes. Any
    other part of more than 8,192 bits, and any part the test leaves open,
    gets the status unknown.
-5. A part that passes the strong probable-prime test to base 2 and is larger
+5. A part gets the strong probable-prime test to base 2, except the first
+   one: `factor_with_bound` already ran that test on the cofactor it handed
+   over, with the same divisor sink, so its answer travels with that part and
+   is used instead of running the test twice on one number. The record is
+   about that exact value, so it is dropped the moment the value changes,
+   which is when the part is replaced by a perfect-power root. Every part
+   that comes out of a split is a number the first screen never saw and gets
+   its own test. A part that passes the test and is larger
    than `maximum_proof_bits` is also tested to base 3. If it passes, it gets
    the status unknown; if it fails, it is composite and goes to step 6. A part
    that is not larger is proven prime or composite with "is prime". A part

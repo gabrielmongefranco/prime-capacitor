@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 big-factor.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-11-30
+Last Modified: 2026-12-27
 Summary: Internal parts of bounded factoring: the tree of products of the
          primes up to a bound, trial division by those primes, and the steps
          that classify and check what is left over.
@@ -189,14 +189,46 @@ bool trial_division_is_faster(std::uint64_t bound, std::size_t word_count) noexc
 
 // ### Finishing ###
 
+/// What the classification of the cofactor learned, for a caller that would
+/// otherwise run the same test on the same number again. Every field is
+/// about the exact cofactor that comes back in the BoundedFactorization and
+/// about nothing else, so a caller that changes that value, by splitting it,
+/// by taking a root of it, or by joining it to another, must drop this.
+struct CofactorScreen {
+    /// True when the strong probable-prime test to base 2 was run. It is not
+    /// run on a cofactor of 1, on one below the square of the bound, or on
+    /// one above maximum_tested_cofactor_bits bits. A cofactor of
+    /// CofactorKind::unknown with this false was never tested; one with this
+    /// true was tested and passed.
+    bool base_2_ran = false;
+
+    /// The answer of that test, meaningful only when base_2_ran is true.
+    bool base_2_passed = false;
+
+    /// A proper divisor of the cofactor that the failing test exposed, if it
+    /// exposed one. Empty otherwise. The test reaches 1 from a square root
+    /// of 1 other than 1 and -1 only sometimes, so a failing test usually
+    /// leaves this empty.
+    Words base_2_divisor;
+};
+
 /// Builds the answer from the primes found and the cofactor left: factors
 /// a cofactor below 2^64 completely, classifies a larger one, and checks
 /// that the factors and the cofactor multiply back to n. Throws
 /// InternalError when that check fails. Only a cofactor of at most
 /// maximum_tested_cofactor_bits bits gets the strong probable-prime test to
 /// base 2, as the documentation of that constant explains.
+///
+/// screen, when it is not null, receives what that test found, so that a
+/// caller which would run it again on the same number does not have to.
 BoundedFactorization finish_bounded_factorization(const Words& n, std::vector<PrimeFactor> factors, Words cofactor,
-                                                  std::uint64_t bound);
+                                                  std::uint64_t bound, CofactorScreen* screen = nullptr);
+
+/// The work of the public factor_with_bound, with a place to report what the
+/// first screen of the cofactor found. The public function is this with no
+/// screen, and SmallPrimeProducts::factor is the same with a tree the caller
+/// keeps. Throws what the public function throws.
+BoundedFactorization factor_with_bound_screened(const BigInteger& n, std::uint64_t bound, CofactorScreen* screen);
 
 } // namespace prime_capacitor::detail
 
