@@ -540,8 +540,10 @@ there is no such pair and the part is prime. Above F^3 nothing is decided,
 but the order still fixes the remainder of any factor sum P + Q modulo F^2,
 so a short run of Fermat's method tries only those sums and splits a part
 whose two factors lie close together. It tries 128 sums, which was measured
-at 0.39 milliseconds on a part of 8,192 bits, and is skipped when the order
-is too small for 128 of them to reach a pair within a few times each other.
+at 0.39 milliseconds on a part of 8,192 bits, and it is tried on every part
+that holds a proved order: a split is found when the two factors differ by
+less than about 2 F sqrt(128) C^(1/4), so even an order of 2 reaches a gap
+near the fourth root of the part.
 
 #### Arithmetic
 

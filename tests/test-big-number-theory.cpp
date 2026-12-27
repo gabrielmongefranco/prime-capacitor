@@ -797,6 +797,28 @@ void check_certified_orders() {
     CHECK_EQUAL(answer_text(prime_capacitor::factor(far_pair.product, far_claimed)),
                 far_pair.first.to_decimal() + "^1 " + far_pair.second.to_decimal() + "^1");
 
+    // The order 2 holds for every odd number, with the base one less than
+    // it: that base squared is 1, and the base less 1 shares no factor with
+    // an odd number. It is the weakest claim there is, and it is enough to
+    // turn the step above into a bounded search for two factors that lie
+    // close together. Two neighbouring primes of 256 bits are the case
+    // nothing else here can reach.
+    const BigInteger near_first = random_prime(random, 256);
+    const BigInteger near_second = prime_capacitor::next_prime(near_first);
+    const BigInteger near_product = near_first * near_second;
+    FactorOptions weakest = no_proof;
+    weakest.certified_orders = {order_claim(near_product - one, BigInteger(2), {BigInteger(2)})};
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(near_product, no_proof)),
+                near_product.to_decimal() + "^1c");
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(near_product, weakest)),
+                near_first.to_decimal() + "^1u " + near_second.to_decimal() + "^1u");
+
+    // A part that is a perfect square never reaches the cube bound, because
+    // the step before it writes the part as a power. That is what lets the
+    // cube bound treat two equal factors as a defect in itself.
+    CHECK_EQUAL(answer_text(prime_capacitor::factor(between * between, between_claimed)),
+                between.to_decimal() + "^2");
+
     // The default path must not move when a claim has nothing to do with the
     // input. These are fixtures the file already factors.
     FactorOptions irrelevant;

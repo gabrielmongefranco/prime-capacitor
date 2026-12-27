@@ -335,11 +335,13 @@ inline constexpr std::size_t maximum_certified_orders = 8;
 ///   modulo F^2. A short run of Fermat's method tries only those sums, which
 ///   splits a part whose two factors lie close together. That is the case
 ///   the elliptic curve search is worst at, so the two complement each
-///   other. The run is a fixed small number of sums and is skipped when F is
-///   too small for them to reach anything.
+///   other. The run is a fixed small number of sums, and it finds a split
+///   whose two factors differ by less than about the fourth root of the
+///   part, times F. Even an order of 2, which any caller may claim for any
+///   odd number, already reaches that far.
 ///
 /// The research note docs/research-notes/factor-orders-and-power-forms.md
-/// derives all three rules. For example, 4,033 is Phi_12(8), so the claim
+/// derives all four rules. For example, 4,033 is Phi_12(8), so the claim
 /// {base 8, order 12, order_primes {2, 3}} passes for it, and 91 with the
 /// claim {base 2, order 12, order_primes {2, 3}} splits off 7 instead of
 /// passing, because 2 has order 3 at 7.
@@ -447,7 +449,8 @@ struct FactorOptions {
 ///    settles parts above maximum_tested_cofactor_bits and above
 ///    options.maximum_proof_bits as well, whatever their shape. Above F^3 a
 ///    short run of Fermat's method tries the few factor sums the order
-///    allows, which splits a part whose two factors lie close together.
+///    allows, which splits a part whose two factors lie close together, and
+///    the new parts go back to step 3.
 ///    With the default empty list this step does nothing at all.
 /// 5. A part above maximum_tested_cofactor_bits bits that is at most
 ///    options.maximum_proof_bits bits gets the exact test for its shape when

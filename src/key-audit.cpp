@@ -272,7 +272,6 @@ const RocaTables& roca_tables() {
     return tables;
 }
 
-/// value mod divisor, for a divisor below 2^32.
 // ### Close Primes ###
 
 /// Fermat's method from a0 = isqrt(n) + 1 for steps values of a.

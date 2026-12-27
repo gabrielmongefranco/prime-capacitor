@@ -892,8 +892,9 @@ A claim can do four things.
   short run of Fermat's method tries only those sums. It finds a pair of
   factors that lie close together, which is what the elliptic curve search is
   worst at, so the two cover different ground. It tries a fixed small number
-  of sums, and is skipped when the order is too small for them to reach
-  anything.
+  of sums, and it finds a split whose two factors differ by less than about
+  the fourth root of the part, times the order. Even an order of 2, which you
+  may claim for any odd number, already reaches that far.
 
 Three things are worth knowing.
 

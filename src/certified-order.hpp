@@ -164,11 +164,16 @@ struct CubeBoundResult {
 /// roots of z^2 - S z + T, and one discriminant decides whether such roots
 /// exist.
 ///
-/// So: if the roots exist, are whole, are at least 1, and the two factors
-/// they give multiply back to C, then C is that product and both factors are
-/// prime. In every other case C has no such pair, so C is prime. The
-/// multiplication back to C is what makes the second half safe: a prime C
-/// whose quadratic happens to have whole roots is caught there.
+/// So: if the roots exist, are whole, and are at least 1, then C is the
+/// product of the two factors they give, and both factors are prime. In
+/// every other case C has no such pair, so C is prime.
+///
+/// The root being at least 1 is what makes the second half safe. Each factor
+/// is then at least F + 1, so a prime C cannot be two of them multiplied
+/// together, and the roots of a prime C's quadratic must fail that test
+/// rather than pass it. The two factors are still multiplied back to C
+/// before anything is concluded, even though the algebra makes that
+/// automatic, because what is concluded from it is a factorization.
 ///
 /// Returns undecided, deciding nothing, when common_order is below 2, when
 /// C is not below F^3, when C is not 1 modulo F, or when F is so large that
@@ -203,16 +208,24 @@ CubeBoundResult decide_below_cube_bound(const BigInteger& value, const BigIntege
 /// search would have tested ten values of x to reach it.
 ///
 /// step_limit sums are tested at most, so the search is bounded whatever it
-/// is given. It stops earlier when the sums pass C + 1, which is the largest
-/// a factor sum can be, or when the square of half a sum would no longer fit
-/// in a BigInteger, which a very large order can bring about at once because
-/// the first sum in the progression can sit almost a whole step above twice
-/// the square root. It finds a pair of factors only when they are close together:
-/// the sums it reaches cover factor ratios up to roughly
-/// step_limit * F^2 measured against the square root of C. Finding nothing
-/// proves nothing. Returns no value, without testing anything, for an even
-/// value, an order below 2, or an order whose square would not fit in a
-/// BigInteger. Throws std::bad_alloc when memory runs out.
+/// is given. It stops earlier when the sums pass C, which every factor sum
+/// of a real split is below, or when the square of half a sum would no
+/// longer fit in a BigInteger, which a very large order can bring about at
+/// once because the first sum in the progression can sit almost a whole step
+/// above twice the square root.
+///
+/// What it reaches: a split is found when its two factors differ by less
+/// than about 2 F sqrt(step_limit) C^(1/4), because the sums run from twice
+/// the square root of C up by step_limit steps and a gap of g needs the sum
+/// to reach about g^2 / (4 sqrt(C)) past that start. So an order of 2, which
+/// any caller may claim for any odd C, already reaches a gap near the fourth
+/// root of C, and a larger order widens it in proportion. A wider gap than
+/// that belongs to the elliptic curve search. Finding nothing proves
+/// nothing.
+///
+/// Returns no value, without testing anything, for an even value, an order
+/// below 2, or an order whose square would not fit in a BigInteger. Throws
+/// std::bad_alloc when memory runs out.
 std::optional<BigInteger> fermat_split_with_order(const BigInteger& value, const BigInteger& common_order,
                                                   std::uint64_t step_limit);
 

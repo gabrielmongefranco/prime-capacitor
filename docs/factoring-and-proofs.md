@@ -181,9 +181,12 @@ P times Q, then P + Q leaves the same remainder as the part plus 1 when divided 
 the order, so only one sum in every square of the order is worth a test. A short run of Fermat's
 method walks exactly those sums and looks for a difference of two squares. It splits a part whose
 two factors lie close together, which is the case the elliptic curve search is worst at. The run
-is 128 sums, measured at 0.39 milliseconds on a part of 8,192 bits, and it is skipped when the
-order is too small for those sums to reach a pair of factors within a few times each other.
-Finding nothing proves nothing.
+is 128 sums, measured at 0.39 milliseconds on a part of 8,192 bits, and it is spent on every part
+that holds a proved order. The run finds a split whose two factors differ by less than about twice
+the order times the square root of 128 times the fourth root of the part, so even an order of 2,
+which a caller may claim for any odd number, already reaches a gap near that fourth root; a larger
+order widens it in proportion. A wider gap than that belongs to the elliptic curve search. Finding
+nothing proves nothing.
 
 Nothing a caller supplies is trusted. Each claim is proved again against the part the driver holds,
 with arithmetic on that part alone, before anything is concluded; the claims are copied to the

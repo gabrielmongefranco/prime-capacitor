@@ -242,12 +242,16 @@ CubeBoundResult decide_below_cube_bound(const BigInteger& value, const BigIntege
     const BigInteger first = one + common_order * smaller;
     const BigInteger second = one + common_order * larger;
 
-    // Putting the two factors back together is what makes the primality half
-    // of this test safe. A prime value whose quadratic happens to have whole
-    // roots is caught right here, and reported prime, which is what it is.
-    // The check divides rather than multiplies: the product of two numbers
-    // this large can need more bits than a BigInteger holds, while a
-    // division of the value never can.
+    // The two factors always multiply back to the value, because
+    // F^2 T = F (K - S) and F K = value - 1 were both settled above, so
+    // 1 + F S + F^2 T is the value by algebra alone. What makes the
+    // primality half safe is the test just before this one: both roots must
+    // be at least 1, so each factor is at least F + 1, and a prime value
+    // cannot be two such factors multiplied together. This division is kept
+    // because the conclusion drawn from it is a factorization, and one
+    // division is a small price for not taking the algebra on trust. It
+    // divides rather than multiplies so that no number here can need more
+    // bits than a BigInteger holds.
     const BigInteger::DivisionResult divided = value.divide(first);
     if (!divided.remainder.is_zero() || divided.quotient != second) {
         result.outcome = CubeOutcome::prime;
@@ -285,8 +289,10 @@ std::optional<BigInteger> fermat_split_with_order(const BigInteger& value, const
     const BigInteger smallest_x = root * root < value ? root + one : root;
     const BigInteger smallest_sum = smallest_x + smallest_x;
 
-    // The first sum at or above that which lies in the progression.
-    const BigInteger wanted = (value + one) % squared_order;
+    // The first sum at or above that which lies in the progression. The
+    // remainder is taken before the 1 is added, because a value at the full
+    // capacity of a BigInteger leaves no room for value + 1.
+    const BigInteger wanted = (value % squared_order + one) % squared_order;
     const BigInteger reached = smallest_sum % squared_order;
     const BigInteger ahead = wanted >= reached ? wanted - reached : squared_order - reached + wanted;
     BigInteger sum = smallest_sum + ahead;
@@ -294,14 +300,16 @@ std::optional<BigInteger> fermat_split_with_order(const BigInteger& value, const
         sum = sum + squared_order;
     }
 
-    // No split has a factor sum above value + 1, which is the sum of 1 and
-    // the value itself.
-    const BigInteger largest_sum = value + one;
+    // Both factors of a split are at least 2, so the smaller is at most half
+    // the value and the sum is below the value itself. Comparing against the
+    // value rather than against value + 1, which is the sum of the split
+    // into 1 and the value, costs nothing here and never needs a bit the
+    // value does not already have.
 
     static const SquareFilter filter;
     BigInteger difference_root;
     for (std::uint64_t step = 0; step < step_limit; ++step, sum = sum + stride) {
-        if (sum > largest_sum) {
+        if (sum > value) {
             break;
         }
         const BigInteger half_sum = sum / two;

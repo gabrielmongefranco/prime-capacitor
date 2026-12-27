@@ -581,15 +581,34 @@ driver runs it after the cube bound. The square tables moved to `src/square-filt
 so that both searches share them rather than keeping two copies.
 
 Three measurements settle the engineering questions the issue raised. The budget of 128
-sums costs 0.39 milliseconds on a part of 8,192 bits, 2.3 at 32,768 and 18 at 131,072,
-which is why it is skipped when the order is too small to reach a pair of factors within
-a few times each other: at 524,288 bits the same budget costs 149 milliseconds and could
-not have reached anything. In the regime the derivation names, an order near the fourth
-root of the part, the first sum worth testing is the right one, so the search succeeds in
-a single step rather than in a run; the end-to-end test splits a 326-bit product that
+sums costs 0.39 milliseconds on a part of 8,192 bits, 2.3 at 32,768, 18 at 131,072 and
+149 at 524,288. In the regime the derivation names, an order near the fourth root of the
+part, the first sum worth testing is already the right one, so the search succeeds in a
+single step rather than in a run; the end-to-end test splits a 326-bit product that
 nothing else in the library can name a factor of, and the cube bound then proves both
-163-bit factors prime. No comparison against ordinary Fermat search was run, because at
-these sizes a stride of 1 does not finish. Evidence: in the library, measured.
+163-bit factors prime. The comparison against ordinary Fermat search was run only at the
+sizes where a stride of 1 finishes: on 4,033 an ordinary search from the square root
+tests ten values of x and the strided one tests one, and on 3,277 it is fourteen against
+one. At the sizes the library cares about a stride of 1 does not finish at all, so there
+is no larger comparison to give.
+
+One thing the derivation does not say, and which a review of the first attempt caught,
+is how far the run reaches when the order is small. A first version spent the budget only
+when the order was near the fourth root of the part, on the reasoning that a smaller
+order could not cover a useful band of factor ratios. That reasoning measured the wrong
+thing. The sums run from twice the square root of the part upward, and a gap of `g`
+between the two factors needs the sum to reach about `g^2 / (4 sqrt(C))` past that start,
+so the run finds every split with
+
+    g  <  2 F sqrt(step_limit) C^(1/4),
+
+whatever `F` is. At `F = 2` that is still a gap near the fourth root of the part. And
+`F = 2` is free: the claim `{base C - 1, order 2, order_primes {2}}` passes for every odd
+number, because `(C - 1)^2` is 1 modulo `C` and `C - 2` shares no factor with an odd `C`.
+So any caller can turn the step into a bounded Fermat search for two close factors, and
+the budget is now spent on every part that holds a proved order. The test for it is two
+neighbouring 256-bit primes, which nothing else in the library reaches with the search
+off. Evidence: in the library, measured.
 
 #### Issue #97: deciding a cofactor below the cube bound
 
