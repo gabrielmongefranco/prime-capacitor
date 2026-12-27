@@ -871,8 +871,9 @@ void check_screen_divisor_sweep() {
 /// What the first screen of the cofactor reports, which the factoring driver
 /// reuses instead of running the same test on the same number again.
 void check_cofactor_screen() {
-    const std::uint64_t bound = 1u << 20;
-    const auto screen_of = [bound](const BigInteger& n) {
+    // A constant this small needs no capture, which Clang points out.
+    constexpr std::uint64_t bound = 1u << 20;
+    const auto screen_of = [](const BigInteger& n) {
         detail::CofactorScreen screen;
         const BoundedFactorization bounded = detail::factor_with_bound_screened(n, bound, &screen);
         CHECK_EQUAL_AT(n.to_decimal(), bounded.cofactor.to_decimal(),
