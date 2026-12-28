@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 apr-cl.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-12-02
-Last Modified: 2026-12-02
+Last Modified: 2026-12-28
 Summary: The APR-CL test, the Jacobi sum test of Cohen and Lenstra, which
          proves a large odd number prime or composite without depending on
          the generalized Riemann hypothesis: the preliminary checks, the
@@ -52,6 +52,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "big-modular.hpp"
 #include "big-number-arithmetic.hpp"
 #include "big-primality.hpp"
+#include "thread-runner.hpp"
 #include "cyclotomic-ring.hpp"
 #include "jacobi-sums.hpp"
 
@@ -140,85 +141,6 @@ bool in_power_of_2_set(std::uint64_t x) noexcept {
 std::string defect_message(const char* what) {
     return std::string("The APR-CL test found a defect in Prime Capacitor: ") + what +
            " Please report it. The bounded-base test and ECPP do not use this code.";
-}
-
-// ### Threads ###
-
-#if defined(PRIME_CAPACITOR_THREADS)
-/// Joins every thread in a list when it goes out of scope, after asking them
-/// to stop, so that no thread outlives the values it reads, even when an
-/// exception leaves the function that started them.
-class ThreadJoiner {
-public:
-    ThreadJoiner(std::vector<std::thread>& threads, std::atomic<bool>& stop) noexcept
-        : threads_(threads), stop_(stop) {}
-    ThreadJoiner(const ThreadJoiner&) = delete;
-    ThreadJoiner& operator=(const ThreadJoiner&) = delete;
-    ~ThreadJoiner() {
-        stop_.store(true, std::memory_order_relaxed);
-        join_all();
-    }
-
-    void join_all() noexcept {
-        for (std::thread& thread : threads_) {
-            if (thread.joinable()) {
-                thread.join();
-            }
-        }
-    }
-
-private:
-    std::vector<std::thread>& threads_;
-    std::atomic<bool>& stop_;
-};
-#endif
-
-/// Runs body(worker) once on the calling thread, as worker 0, and once on
-/// each of up to thread_count - 1 extra threads, as workers 1 and up. The
-/// bodies share their work through counters of their own, so a thread that
-/// the system cannot start leaves its work to the others. An exception in
-/// any body sets stop and is thrown again here once every thread has been
-/// joined.
-template <typename Body>
-void run_on_threads(unsigned thread_count, std::atomic<bool>& stop, Body&& body) {
-#if defined(PRIME_CAPACITOR_THREADS)
-    if (thread_count > 1) {
-        std::vector<std::exception_ptr> errors(thread_count);
-        const auto guarded = [&body, &errors, &stop](unsigned worker) noexcept {
-            try {
-                body(worker);
-            } catch (...) {
-                errors[worker] = std::current_exception();
-                stop.store(true, std::memory_order_relaxed);
-            }
-        };
-        std::vector<std::thread> threads;
-        threads.reserve(thread_count - 1);
-        {
-            ThreadJoiner joiner(threads, stop);
-            for (unsigned worker = 1; worker < thread_count; ++worker) {
-                try {
-                    threads.emplace_back(guarded, worker);
-                } catch (const std::system_error&) {
-                    break; // The threads that did start take the remaining work.
-                }
-            }
-            guarded(0);
-            joiner.join_all();
-        }
-        for (const std::exception_ptr& error : errors) {
-            if (error) {
-                std::rethrow_exception(error);
-            }
-        }
-        return;
-    }
-#else
-    // Without thread support every body runs here, and nothing sets stop.
-    static_cast<void>(thread_count);
-    static_cast<void>(stop);
-#endif
-    body(0u);
 }
 
 // ### Pairs And Their Jacobi Sums ###

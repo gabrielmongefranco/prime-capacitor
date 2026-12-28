@@ -423,9 +423,36 @@ an earlier seed produces a split.
 One claim in the issue does not hold against the source. It names "the existing
 parallel work on independent factor parts" as a comparison point, and there is no
 such work. `work_on` is called from a plain serial loop over parts, and the thread
-count option reaches only the primality proof. Factoring is single-threaded today, so
-that control would have to be built before anything could be compared against it. No
-speedup claim exists for this scheduler. Evidence: derived only.
+count option reached only the primality proof. Factoring was single-threaded, so that
+control did not exist to compare against.
+
+Measured and built. Curves of one row now run on `thread_count` threads, and the
+design question the issue left open is answered by taking curves in batches of
+neighbouring starting values: every curve of a batch finishes before the next batch
+starts, and the batch's answer is read off in order of starting value. The factor is
+therefore always the one the smallest starting value found, which is the factor one
+thread returns, so the answer does not depend on the thread count. Later in-flight
+work is not cancelled, it is finished and then discarded in favour of the earlier
+seed. That discarded work is the cost of the threads: at most one batch beyond what
+one thread would have run, against a row of 74 to tens of thousands of curves.
+
+Curves scale almost perfectly, because they share nothing. Eight curves at
+B1 = 11,000 on a 384-bit modulus took 0.184 s on one thread, 0.092 s on two (2.00
+times) and 0.047 s on four (3.91 times). Through the public `factor`, a product of
+two 73-digit primes with `search_digits` at 25 took 1.896 s on one thread, 1.091 on
+two, 0.822 on three and 0.696 on four, with the same answer every time.
+
+Memory is the limit that decides how many curves a row may really run at once. A
+polynomial second stage plans for up to 256 MiB by itself, and the planned figure
+climbs with both the row and the modulus: 4.6 MiB at the 30-digit row for a 256-bit
+modulus, 77.2 MiB for an 8,192-bit one, and 181.4 MiB at the 40-digit row for a
+2,048-bit modulus. Four of those at once would be most of a gibibyte, so the batch
+size is cut to keep the planned memory of the curves running together within what one
+stage is allowed. The default 20-digit row uses the standard second stage, which
+plans no such block, so there the threads alone decide. Measured peak memory for
+concurrent curves at the 30-digit row on a 512-bit modulus: 10.4 MiB for one, 16.5
+for two, 28.5 for four, all four finishing in the time one took. Evidence: measured
+and built.
 
 #### Issue #92: ordering Williams seeds by residue class
 
@@ -1165,7 +1192,7 @@ at all; several still need code or an outside tool that the project does not hav
 | [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Reusing the first screening result | In the library, measured | None; shares a contract question with [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) |
 | [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Measured, not built | Nothing blocks it; the measurement says not to build it |
 | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Sharing setup across elliptic curves | Measured, not built | None; pairs with [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) |
-| [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Derived only | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |
+| [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Measured and built | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |
 | [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured | A certified factor progression, which [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) now supplies; [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) is in the library too |
 | [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Building a trace with a chosen discriminant | Prototyped | None for the construction; useful with [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) |
 | [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | In the library | None |
