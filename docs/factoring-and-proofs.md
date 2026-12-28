@@ -265,6 +265,7 @@ These methods keep the cost of the large-number operations in line as the inputs
 |---|---|
 | `recognize_combinatorial_number`, `factor_combinatorial_number`, `combinatorial_factors`, `combinatorial_value`, `combinatorial_factor_bound`, `maximum_combinatorial_index` | The central binomial coefficients, Catalan numbers, and ternary Fuss-Catalan numbers that equal a value, the factors of any member, and the prime factors of a value up to twice its bit length |
 | `split_sophie_germain` | The two parts of a number 4y^4 + 1 |
+| `split_aurifeuillean` | The two parts of an Aurifeuillean number: the fifth cyclotomic polynomial at five times a square, or the sixth at three times a square |
 | `factorial_exponent`, `binomial_exponent`, `q_factorial_exponent`, `q_binomial_exponent`, `multiplicative_order_modulo_prime` | The exponent of a prime in n!, C(n, k), and their q-analogs, and the order of a number modulo a prime |
 | `power_plus_constant_remainder`, `divides_power_plus_constant`, `exponent_in_power_minus_one`, `exponent_in_power_plus_one`, `find_small_factors_of_power` | Remainders, exact prime exponents, and small prime factors of b^n + c, without building it |
 | `read_moduli`, `parse_modulus`, `audit_moduli`, `batch_gcd`, `has_roca_fingerprint`, `find_close_prime_factor`, and the tool `prime-capacitor-audit-keys` | Public moduli read from text, and the known weaknesses found in them |

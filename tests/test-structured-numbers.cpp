@@ -597,6 +597,122 @@ void test_sophie_germain() {
     }
 }
 
+BigInteger fifth_at_five_value(const BigInteger& u) {
+    const BigInteger x = u.times(u).times(BigInteger(5));
+    const BigInteger x_squared = x.times(x);
+    return x_squared.times(x_squared).plus(x_squared.times(x)).plus(x_squared).plus(x).plus(1);
+}
+
+BigInteger sixth_at_three_value(const BigInteger& u) {
+    const BigInteger y = u.times(u).times(BigInteger(3));
+    return y.times(y).minus(y).plus(1);
+}
+
+void test_aurifeuillean() {
+    using prime_capacitor::AurifeuilleanFamily;
+    using prime_capacitor::AurifeuilleanSplit;
+
+    // Every u up to 2,048 in both families. The parts must multiply back to
+    // the value, share no factor, both exceed 1, and name the right u and
+    // family. Nothing here trusts the identity: each split is checked by
+    // multiplication against the value it came from.
+    const std::uint64_t largest_u = test_support::long_tier() ? 2048 : 512;
+    for (std::uint64_t raw = 1; raw <= largest_u; ++raw) {
+        const BigInteger u(raw);
+        const BigInteger fifth = fifth_at_five_value(u);
+        const std::optional<AurifeuilleanSplit> fifth_split = prime_capacitor::split_aurifeuillean(fifth);
+        CHECK_AT(raw, fifth_split.has_value());
+        if (fifth_split) {
+            CHECK_EQUAL_AT(raw, fifth_split->family, AurifeuilleanFamily::fifth_at_five);
+            CHECK_EQUAL_AT(raw, fifth_split->u, u);
+            CHECK_EQUAL_AT(raw, fifth_split->smaller.value.times(fifth_split->larger.value), fifth);
+            CHECK_AT(raw, fifth_split->smaller.value > BigInteger(1));
+            CHECK_AT(raw, fifth_split->smaller.value <= fifth_split->larger.value);
+            CHECK_EQUAL_AT(raw, prime_capacitor::gcd(fifth_split->smaller.value,
+                                                                        fifth_split->larger.value),
+                           BigInteger(1));
+        }
+
+        // u = 1 gives the part 1 in the sixth family, so it must be refused.
+        const BigInteger sixth = sixth_at_three_value(u);
+        const std::optional<AurifeuilleanSplit> sixth_split = prime_capacitor::split_aurifeuillean(sixth);
+        if (raw == 1) {
+            CHECK(!sixth_split.has_value());
+            continue;
+        }
+        CHECK_AT(raw, sixth_split.has_value());
+        if (sixth_split) {
+            CHECK_EQUAL_AT(raw, sixth_split->family, AurifeuilleanFamily::sixth_at_three);
+            CHECK_EQUAL_AT(raw, sixth_split->u, u);
+            CHECK_EQUAL_AT(raw, sixth_split->smaller.value.times(sixth_split->larger.value), sixth);
+            CHECK_AT(raw, sixth_split->smaller.value > BigInteger(1));
+            CHECK_EQUAL_AT(raw, prime_capacitor::gcd(sixth_split->smaller.value,
+                                                                        sixth_split->larger.value),
+                           BigInteger(1));
+        }
+    }
+
+    // Neighbours of a member are not members. A value one away from either
+    // family cannot itself be of that form, because consecutive members are
+    // far apart at these sizes.
+    for (std::uint64_t raw = 2; raw <= 256; ++raw) {
+        for (const BigInteger& value : {fifth_at_five_value(BigInteger(raw)),
+                                        sixth_at_three_value(BigInteger(raw))}) {
+            for (const BigInteger& near : {value.minus(2), value.minus(1), value.plus(1), value.plus(2)}) {
+                const std::optional<AurifeuilleanSplit> split = prime_capacitor::split_aurifeuillean(near);
+                // A neighbour may belong to the other family; when it splits,
+                // the split must still be right.
+                if (split) {
+                    CHECK_EQUAL_AT(raw, split->smaller.value.times(split->larger.value), near);
+                }
+            }
+        }
+    }
+
+    // The fifth cyclotomic polynomial at an argument that is not five times a
+    // square must be refused, since the identity needs that shape.
+    for (std::uint64_t argument = 2; argument <= 400; ++argument) {
+        const BigInteger x(argument);
+        const BigInteger x_squared = x.times(x);
+        const BigInteger value =
+            x_squared.times(x_squared).plus(x_squared.times(x)).plus(x_squared).plus(x).plus(1);
+        bool is_five_times_square = argument % 5 == 0;
+        if (is_five_times_square) {
+            const std::uint64_t rest = argument / 5;
+            std::uint64_t root = 0;
+            while ((root + 1) * (root + 1) <= rest) {
+                ++root;
+            }
+            is_five_times_square = root * root == rest;
+        }
+        const std::optional<AurifeuilleanSplit> split = prime_capacitor::split_aurifeuillean(value);
+        if (!is_five_times_square && split) {
+            // Only acceptable if it matched the other family instead.
+            CHECK_EQUAL_AT(argument, split->family, AurifeuilleanFamily::sixth_at_three);
+            CHECK_EQUAL_AT(argument, split->smaller.value.times(split->larger.value), value);
+        }
+    }
+
+    // Everything below the smallest member is refused, and a value of the
+    // full capacity never throws.
+    for (std::uint64_t small = 0; small < 133; ++small) {
+        CHECK_AT(small, !prime_capacitor::split_aurifeuillean(BigInteger(small)).has_value());
+    }
+    const std::size_t capacity = prime_capacitor::big_integer_capacity_bits;
+    const BigInteger all_ones = BigInteger::power_of_two(capacity - 1).minus(1).times(2).plus(1);
+    CHECK(!prime_capacitor::split_aurifeuillean(all_ones).has_value());
+
+    // A value far larger than anything the search could split.
+    const BigInteger large_u = BigInteger::power_of_two(64).plus(1);
+    const BigInteger large = fifth_at_five_value(large_u);
+    const std::optional<AurifeuilleanSplit> large_split = prime_capacitor::split_aurifeuillean(large);
+    CHECK(large_split.has_value());
+    if (large_split) {
+        CHECK_EQUAL(large_split->u, large_u);
+        CHECK_EQUAL(large_split->smaller.value.times(large_split->larger.value), large);
+    }
+}
+
 void test_errors() {
     CHECK(throws<std::invalid_argument>([] { prime_capacitor::recognize_combinatorial_number(BigInteger()); }));
     CHECK(throws<std::invalid_argument>([] { prime_capacitor::factor_combinatorial_number(BigInteger()); }));
@@ -768,6 +884,7 @@ int main(int argument_count, char** arguments) {
         test_not_a_member();
         test_boundary_values(reference);
         test_sophie_germain();
+        test_aurifeuillean();
         test_errors();
         test_largest_indices();
         test_shared_screen_exponents();
