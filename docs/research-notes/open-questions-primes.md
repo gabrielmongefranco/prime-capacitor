@@ -735,11 +735,24 @@ one number that turns out to be prime is the rest, and no screening change can
 reach it, so by 512 bits even a presieve that cost nothing could win only about
 one part in two hundred.
 
-Two things are deliberately not claimed. There is no 768-bit presieve sample, so
-no net figure is given at that width. And the batch case the issue actually asks
-about is still unmeasured: amortizing the product across a stream can only
-reduce the presieve side of the table above, which is where it would have to
-help, but it cannot touch the headroom that bounds the result at every width.
+The batch case the issue actually asks about is bounded by the same table
+without needing its own measurement. Amortizing the product across a stream can
+only reduce the presieve column; it cannot raise the column of rejections
+saved. So the best a batch presieve could possibly do is the saving with a
+presieve that costs nothing at all, which is 0.019 milliseconds at 128 bits,
+0.058 at 256 and 0.675 at 512: **1.78%, 0.66% and 0.51%** of the searches those
+widths take. A presieve that was free, perfectly amortized and instant would
+still win under two per cent, and less as the numbers grow.
+
+That also corrects a looser bound given earlier. Taking the screening share of
+a search, 24.0% at 128 bits, and removing two candidates in five from it
+suggests a ceiling near a tenth of a search, but that treats the whole
+non-proof share as rejections. It is not: at 128 bits the rejections measure
+0.048 milliseconds of the 0.26 that the non-proof share covers, the rest being
+the sieving itself. The free-presieve figures above are the real ceiling.
+
+One thing is deliberately not claimed: there is no 768-bit presieve sample, so
+no net figure is given at that width.
 The shape of the result matches
 [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66), screening
 candidates in parallel, which was closed for the same reason: the screening is
