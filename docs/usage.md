@@ -1310,9 +1310,10 @@ int main() {
 - The exponents come from the lifting-the-exponent lemma, which the
   [derivations](derivations.md) page works out. The search tries only
   the numbers that a prime factor can be, from the order of b modulo the prime.
-  For the Fermat numbers 2^(2^j) + 1 with j of at least 2, every prime factor
-  is 1 modulo 2^(j+2), so the search steps by twice the order and tries half as
-  many numbers. For b = 2 and an odd n it also skips the numbers outside the two
+  For 2^n + 1 whose exponent is a multiple of 4, every prime factor is 1
+  modulo twice the order, so the search steps by twice the order and tries
+  half as many numbers. The Fermat numbers 2^(2^j) + 1 with j of at least 2
+  are the best known of those exponents, not the only ones. For b = 2 and an odd n it also skips the numbers outside the two
   classes modulo 8 that a prime factor must lie in.
 
 The times below come from the comments in the header, measured on one core of a

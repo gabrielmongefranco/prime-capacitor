@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 power-forms.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-26
+Last Modified: 2026-12-28
 Summary: Numbers of the form b^n + c without building them: remainders
          modulo any 64-bit modulus, divisibility, exact prime exponents in
          b^n - 1 and b^n + 1, and the search for their prime factors up to a
@@ -234,18 +234,25 @@ SearchPlan plan_search(std::uint64_t b, std::uint64_t n, PowerFormSign sign, std
                     odd_factors.push_back(factor);
                 }
             }
-            // A Fermat number 2^(2^j) + 1 has an odd part of 1 in its
-            // exponent. For j of at least 2 the order 2^(j+1) of a prime
-            // factor is a multiple of 8, so the prime is 1 modulo 8, 2 is a
-            // square modulo it, and the order divides half of p - 1. Every
-            // prime factor is then 1 modulo 2^(j+2), so the search can step by
-            // twice the order. The j of at least 2 condition is the
-            // precondition of that proof: for j = 1 the number is 5, whose
-            // factor 5 is 5 modulo 8. No call can reach it, because every
-            // Fermat number with j below 6 is small enough to be factored
-            // directly below, so the condition states the requirement rather
-            // than guarding a reachable case.
-            const bool fermat_number = b == 2 && (n >> twos_in_n) == 1 && twos_in_n >= 2;
+            // For 2^n + 1 whose exponent is a multiple of 4, every prime
+            // factor is 1 modulo twice the order, so the search can step by
+            // twice the order instead of the order.
+            //
+            // A prime factor p of 2^n + 1 has 2^n = -1 modulo p, so the order
+            // d of 2 divides 2n but not n, which puts exactly one more factor
+            // of two in d than in n. With four dividing n that makes d a
+            // multiple of 8, so p is 1 modulo 8, so 2 is a square modulo p,
+            // so the order divides half of p - 1 and p is 1 modulo 2d.
+            //
+            // The proof needs two of its three conditions and not the third.
+            // It needs base 2, because it rests on the quadratic character of
+            // 2 at primes that are 1 modulo 8, which says nothing about any
+            // other base. It needs four to divide n, which is where the
+            // multiple of 8 comes from: for 2^2 + 1 = 5 the factor 5 is 5
+            // modulo 8 and the argument fails. It does not need the odd part
+            // of the exponent to be 1, which is what makes a Fermat number a
+            // Fermat number, because nothing above looks at the odd part.
+            const bool order_doubles = b == 2 && twos_in_n >= 2;
             for (const std::uint64_t odd_divisor : all_divisors(odd_factors)) {
                 if (odd_divisor > largest_useful_step / power_of_two) {
                     continue;
@@ -259,14 +266,18 @@ SearchPlan plan_search(std::uint64_t b, std::uint64_t n, PowerFormSign sign, std
                     half_order < 64 ? detail::checked_power(b, static_cast<unsigned>(half_order)) : std::nullopt;
                 if (power && *power != UINT64_MAX) {
                     add_prime_factors_up_to(*power + 1, limit, plan.factored_primes);
-                } else if (!fermat_number) {
+                } else if (!order_doubles) {
                     plan.steps.push_back(order); // The order is even, so it is its own step.
-                } else if (twos_in_n + 2 < 64) {
-                    // Twice the order. When that doubled step would be 2^64 or
-                    // more, the only 64-bit number in its class is 1, which is
-                    // not prime, so no step is needed at all.
+                } else if (order <= largest_useful_step / 2) {
                     plan.steps.push_back(2 * order);
                 }
+                // A doubled step above the largest useful one needs no step at
+                // all: the smallest number in its class is 1 plus the step,
+                // which is already above the limit, so the class holds nothing
+                // to search. Testing the order against half the largest useful
+                // step, rather than the count of twos against 64, is what
+                // keeps the doubling from overflowing now that the odd part of
+                // the exponent can be more than 1.
             }
         }
     }

@@ -114,9 +114,18 @@ modulo p is exactly 2^(j+1). For j of at least 2 that order is a multiple of 8, 
 1 modulo 8, and the supplementary law of quadratic reciprocity then says 2 is a square
 modulo p. The order therefore divides half of p - 1, which makes p equal to 1 modulo
 2^(j+2). The [orders and power forms](factor-orders-and-power-forms.md) page carries the
-same derivation. `plan_search` in `src/power-forms.cpp` now pushes twice the order as
-the step for base 2 with the plus-one form and an exponent that is a power of two of at
-least 4, and keeps the order itself in every other case.
+same derivation. `plan_search` in `src/power-forms.cpp` pushes twice the order as the
+step for base 2 with the plus-one form, and keeps the order itself in every other case.
+
+The condition was later widened, which is
+[#131](https://github.com/gabrielmongefranco/prime-capacitor/issues/131). The argument
+above never reads the odd part of the exponent: it needs the order of 2 to be a
+multiple of 8, and that follows from 4 dividing the exponent alone, because a prime
+factor of 2^n + 1 has exactly one more factor of two in its order than n has. So every
+exponent that is a multiple of 4 takes the doubled step, not only the powers of two.
+That doubled the stride for 2^68 + 1, 2^204 + 1 and the rest, halving their search:
+2^68 + 1 up to 2^30 fell from 70.1 to 35.4 milliseconds, and 2^204 + 1 from 87.4 to
+43.9, with the same factors found.
 
 Three details are worth keeping.
 

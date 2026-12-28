@@ -491,8 +491,39 @@ the tiny exhaustive census.
 
 The seed list in `src/factor-finding.hpp` is `2/7`, `6/5`, 3, 4, 5, 6, 8, 9, 10, 11,
 with square-free parts `-3`, `-1`, 5, 3, 21, 2, 15, 77, 6, 13, so trace 6 is already
-the sixth seed with square-free part 2, and the seed limit is 10. Nothing has been
-built or timed end to end. Evidence: measured.
+the sixth seed with square-free part 2, and the seed limit is 10.
+
+Reviewed against the source, and not built. Three things stop it.
+
+The census the issue rests on is measured in a weaker model than the code it would
+change. It scores one final greatest common divisor at the end of the first stage,
+while `run_stage_one` in `src/factor-finding.cpp` takes one every 4,096 primes and,
+when the result is the whole modulus, rewinds to its checkpoint and replays the chunk
+one prime power at a time. That replay splits exactly the ties the census counts as
+failures, and the second stage then runs on top. So both the gains and the losses in
+the census are of a quantity the implementation already handles differently.
+
+Taken at face value the number is below this project's bar anyway: the endpoint split
+rate moves from 27.29% to 27.52% over all 2,373,983,965 pairs, which is +0.23
+percentage points, and it is bought by losing 27,710,976 pairs the present order
+splits. That is the scale that closed [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89)
+and [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90), for a step
+that runs three times before thousands of curves.
+
+The scale gap is about 550 times. The census uses `B = 100`. The driver runs p + 1 at
+`B1 = 55,000` with a second stage to 1,900,000, after a p - 1 run at 110,000 has
+already failed. The one group where the issue's effect is large is 89 primes below a
+million whose successor divides `lcm(1, ..., 100)`, and ordinary trial division finds
+every one of those before this code is reached.
+
+The conditional form cannot be plumbed as written. Nothing tells the method which
+residue classes are permitted: `search_for_factor` takes the number, the digit target
+and the thread count, and the one residue fact the library derives, the common order
+from certified orders, is a local variable in the part worker that is dropped before
+the search runs. Where such an order is known and large enough to matter, the square
+and cube bounds usually settle the part outright instead. A caller who does know the
+family can already reach trace 6 today by asking for six seeds, which both
+`find_factor_p_plus_1` and `KeyAuditOptions` accept. Evidence: measured, not built.
 
 #### Issue #93: building a trace with a chosen discriminant
 
@@ -519,7 +550,33 @@ small values of `D` and `t` whose local conditions are known or cheap to test, h
 all three denominator cases, keep the original seed budget, compare factors obtained
 per processor second, and vary `t` within a fixed `D` to separate choosing a group
 from choosing an element with a useful order. No timing against the library's fixed
-traces exists. Evidence: prototyped.
+traces exists.
+
+Reviewed against the source, and not built. The algebra is right, and every
+engineering part of the proposal is either already in the library or already measured
+as too small.
+
+The two concrete asks are done. Traces are already rational: the seed table is an
+array of numerator and denominator pairs, and the loop inverts the denominator before
+multiplying. The three outcomes of that inversion are each handled already, because
+`ModularContext::invert` returns the common factor when it fails and the caller turns
+a proper divisor into the answer and the whole modulus into the next seed.
+
+The construction needs no new code even for a new discriminant. `P = 2(t^2 + D) /
+(t^2 - D)` is a small rational, and the table takes exactly a numerator and a
+denominator, so prescribing a square class is a two-number edit rather than a feature.
+`D = 3` with `t = 3` gives `24/6 = 4`, which is already the fourth row.
+
+The nearest measurement exists and came out small. The census compares the first three
+traces against `2/7`, `6/5`, 6, which is precisely a swap of square class 5 for class
+2 in third position, and moves the endpoint split rate by +0.23 percentage points.
+
+The issue's own counterexample undoes its premise. Traces 14 and -4 share a square
+class and behave differently modulo 65. Choosing the discriminant fixes which ambient
+group the trace lives in; it does not fix the order of the element, and only the
+smoothness of that order finds a factor. There is also no shortage to solve: three of
+ten distinct square classes are used by default, and the method does not run at all
+unless a caller sets a bound. Evidence: measured, not built.
 
 #### Issue #94: retrying Pollard's method with another base
 
@@ -1193,8 +1250,8 @@ at all; several still need code or an outside tool that the project does not hav
 | [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Measured, not built | Nothing blocks it; the measurement says not to build it |
 | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Sharing setup across elliptic curves | Measured, not built | None; pairs with [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) |
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Measured and built | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |
-| [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured | A certified factor progression, which [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) now supplies; [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) is in the library too |
-| [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Building a trace with a chosen discriminant | Prototyped | None for the construction; useful with [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) |
+| [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured, not built | A certified factor progression, which [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) now supplies; [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) is in the library too |
+| [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Building a trace with a chosen discriminant | Measured, not built | None for the construction; useful with [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) |
 | [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | In the library | None |
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | In the library, measured | None; the worker now carries the claims and re-proves each one per part |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | In the library | None; the search it needed turned out to belong with the certified orders rather than in the general worker |

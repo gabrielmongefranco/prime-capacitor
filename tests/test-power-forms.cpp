@@ -451,6 +451,75 @@ void check_search_examples() {
         CHECK_EQUAL_AT(exponent, next_fermat, found.size());
     }
 
+    // The same completeness check for exponents that are multiples of four
+    // with an odd part above 1. These take the doubled step too, and no
+    // Fermat number is among them, so they cover exactly what the narrower
+    // rule used to exclude. Checked prime by prime against divisibility,
+    // which shares no code with the search.
+    const std::uint64_t doubled_limit = std::uint64_t{1} << 20;
+    const std::uint64_t doubled_exponents[] = {68, 76, 100, 132, 204};
+    for (const std::uint64_t exponent : doubled_exponents) {
+        const std::vector<PrimeFactor> found = find_small_factors_of_power(2, exponent, plus, doubled_limit);
+        std::size_t next_found = 0;
+        for (const std::uint64_t prime : primes_up_to(doubled_limit)) {
+            const bool divides = divides_power_plus_constant(prime, 2, exponent, 1);
+            const bool listed = next_found < found.size() && found[next_found].prime == prime;
+            CHECK_EQUAL_AT(prime, listed, divides);
+            if (listed) {
+                ++next_found;
+            }
+        }
+        CHECK_EQUAL_AT(exponent, next_found, found.size());
+    }
+
+    // Exponents with one factor of two keep the plain order as their step,
+    // because the proof of the doubled step needs four to divide the
+    // exponent. These are the control for the cases above.
+    const std::uint64_t single_two_exponents[] = {6, 10, 14, 22};
+    for (const std::uint64_t exponent : single_two_exponents) {
+        const std::vector<PrimeFactor> found = find_small_factors_of_power(2, exponent, plus, doubled_limit);
+        std::size_t next_found = 0;
+        for (const std::uint64_t prime : primes_up_to(doubled_limit)) {
+            const bool divides = divides_power_plus_constant(prime, 2, exponent, 1);
+            const bool listed = next_found < found.size() && found[next_found].prime == prime;
+            CHECK_EQUAL_AT(prime, listed, divides);
+            if (listed) {
+                ++next_found;
+            }
+        }
+        CHECK_EQUAL_AT(exponent, next_found, found.size());
+    }
+
+    // A base other than 2 keeps the plain order, because the proof rests on
+    // the quadratic character of 2 and does not carry to another base.
+    const std::uint64_t other_base_exponents[] = {4, 8, 12, 20};
+    for (const std::uint64_t exponent : other_base_exponents) {
+        for (const std::uint64_t base : {std::uint64_t{3}, std::uint64_t{5}, std::uint64_t{7}}) {
+            const std::vector<PrimeFactor> found = find_small_factors_of_power(base, exponent, plus, doubled_limit);
+            std::size_t next_found = 0;
+            for (const std::uint64_t prime : primes_up_to(doubled_limit)) {
+                const bool divides = divides_power_plus_constant(prime, base, exponent, 1);
+                const bool listed = next_found < found.size() && found[next_found].prime == prime;
+                CHECK_EQUAL_AT(prime, listed, divides);
+                if (listed) {
+                    ++next_found;
+                }
+            }
+            CHECK_EQUAL_AT(exponent, next_found, found.size());
+        }
+    }
+
+    // An exponent whose odd part puts the order above half the largest useful
+    // step. The exponent 2^61 * 3 gives an order of 2^62 * 3, and doubling
+    // that would pass 2^64 and wrap to a stride that is not a multiple of the
+    // true one, which would quietly miss factors. The search must form no
+    // step at all instead, which is right because the smallest number in the
+    // class is already above any 64-bit limit. This is the case the old guard
+    // on the count of twos did not cover, since 61 + 2 is still below 64.
+    check_factor_list("2^(2^61 * 3) + 1", find_small_factors_of_power(2, (std::uint64_t{1} << 61) * 3, plus,
+                                                                      largest_64_bit_value),
+                      {});
+
     // n = 2^62 is the largest exponent whose doubled step would need 2^64.
     // No 64-bit number above 1 is 1 modulo 2^64, so the answer is empty and
     // the search must not form a step at all.
