@@ -27,6 +27,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -45,6 +46,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "factor-finding.hpp"
 #include "prime-table.hpp"
 #include "special-forms.hpp"
+#include "thread-runner.hpp"
 
 namespace prime_capacitor {
 namespace {
@@ -180,9 +182,80 @@ constexpr unsigned search_p_minus_1_bases = 3;
 /// p - 1 once with 10 B1, p + 1 three times with 5 B1, and then the curves of
 /// each row of the table up to that size, smaller rows first. The curves use
 /// sigma = 6, 7, 8, ... in order, so the search always gives the same answer.
+/// How many curves of one row may run at the same time. Curves are
+/// independent, so the only limits are the threads the caller allows and the
+/// memory the second stages would hold at once. A polynomial second stage
+/// plans for up to 256 MiB by itself, so without the second limit a batch
+/// could hold several times that; with it, the batch keeps to one stage's
+/// worth of planned memory however many threads there are. A standard
+/// second stage, which is what the default 20-digit row uses, plans for no
+/// such block and is bounded by the threads alone.
+unsigned concurrent_curves(const Words& n, std::uint64_t b1, std::uint64_t b2, unsigned curve_count,
+                           unsigned thread_count) {
+    unsigned concurrent = std::min<unsigned>(std::max(thread_count, 1u), curve_count);
+    if (const std::optional<detail::PolynomialStageTwoPlan> plan =
+            detail::polynomial_stage_two_plan(b1, b2, n.size())) {
+        const std::uint64_t each = std::max<std::uint64_t>(plan->memory_bytes, 1);
+        const std::uint64_t affordable = std::max<std::uint64_t>(detail::polynomial_stage_two_memory_limit / each, 1);
+        concurrent = static_cast<unsigned>(std::min<std::uint64_t>(concurrent, affordable));
+    }
+    return std::max(concurrent, 1u);
+}
+
+/// Runs the curves of one row, several at a time, and returns the factor of
+/// the smallest starting value that found one.
+///
+/// The answer does not depend on the thread count. Curves are taken in
+/// batches of neighbouring starting values, every curve of a batch finishes
+/// before the next batch starts, and the batch's answer is read off in order
+/// of starting value. So the factor is the one the smallest starting value
+/// gives, which is the factor one thread would have returned, and a batch is
+/// entered only when every earlier starting value has already come back with
+/// nothing. What the threads change is how long that takes.
+///
+/// The cost of the extra threads is the curves of the winning batch that
+/// start after the winner: at most one batch of work beyond what one thread
+/// would have done. A row of the schedule holds from 74 to tens of thousands
+/// of curves, so that is a small share of a row that finds something and
+/// none at all of a row that does not.
+std::optional<Words> run_curve_row(const Words& n, std::uint64_t b1, std::uint64_t b2, std::uint64_t first_sigma,
+                                   unsigned curve_count, unsigned thread_count) {
+    const unsigned concurrent = concurrent_curves(n, b1, b2, curve_count, thread_count);
+    if (concurrent <= 1) {
+        return detail::ecm(n, b1, b2, curve_count, first_sigma);
+    }
+    std::vector<std::optional<Words>> found(concurrent);
+    for (unsigned done = 0; done < curve_count; done += concurrent) {
+        const unsigned batch = std::min(concurrent, curve_count - done);
+        for (std::optional<Words>& slot : found) {
+            slot.reset();
+        }
+        // Workers take curves from a shared counter rather than owning one
+        // each, so that a thread the system cannot start leaves its curves
+        // to the others instead of dropping them. Each result goes to the
+        // slot of its own starting value, so which thread ran it does not
+        // matter.
+        std::atomic<unsigned> next_curve{0};
+        std::atomic<bool> stop{false};
+        detail::run_on_threads(batch, stop, [&](unsigned /* worker */) {
+            for (unsigned index = next_curve.fetch_add(1); index < batch; index = next_curve.fetch_add(1)) {
+                found[index] = detail::ecm(n, b1, b2, 1, first_sigma + done + index);
+            }
+        });
+        for (unsigned worker = 0; worker < batch; ++worker) {
+            if (found[worker]) {
+                return found[worker];
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 /// The p - 1 step may try another starting value when one leaves nothing to
-/// go on, which keeps the same answer for the same input.
-std::optional<Words> search_for_factor(const Words& n, unsigned digits) {
+/// go on, which keeps the same answer for the same input. The curves of each
+/// row run on thread_count threads, and the answer is the same whatever that
+/// count is; see run_curve_row.
+std::optional<Words> search_for_factor(const Words& n, unsigned digits, unsigned thread_count) {
     if (digits == 0) {
         return std::nullopt;
     }
@@ -205,8 +278,9 @@ std::optional<Words> search_for_factor(const Words& n, unsigned digits) {
     std::uint64_t sigma = 6;
     for (std::size_t row = 0; row <= last_row; ++row) {
         const detail::EcmScheduleRow& curves = detail::gmp_ecm_schedule[row];
-        if (std::optional<Words> found = detail::ecm(n, curves.b1, searchable_b2(curves.b1, curves.gmp_ecm_b2, n),
-                                                     curves.expected_curves, sigma)) {
+        const std::uint64_t b2 = searchable_b2(curves.b1, curves.gmp_ecm_b2, n);
+        if (std::optional<Words> found =
+                run_curve_row(n, curves.b1, b2, sigma, curves.expected_curves, thread_count)) {
             return found;
         }
         sigma += curves.expected_curves;
@@ -532,7 +606,8 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
         return {new_part(std::move(divisor), part.exponent), new_part(std::move(rest), part.exponent)};
     }
 
-    const std::optional<Words> found = search_for_factor(part.value.words(), options.search_digits);
+    const std::optional<Words> found =
+        search_for_factor(part.value.words(), options.search_digits, options.thread_count);
     if (!found) {
         part.status = PartStatus::composite;
         part.settled = true;

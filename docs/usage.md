@@ -810,7 +810,7 @@ much work `factor` does.
 | `trial_division_bound` | 2^20 (1,048,576) | The primes up to this bound are found exactly, as by `factor_with_bound`. From 2 to 2^24. |
 | `search_digits` | 20 | The size, in decimal digits, of the factors that the search is set up to find. 0 turns the search off, so no time is spent looking for a factor; a part is still split when the base-2 test exposes a divisor of it as a by-product of work already done. The divisor itself is nearly free, but the two new parts go through the rest of the steps, so a part that splits can cost one or two primality proofs of parts no larger than `maximum_proof_bits`. Other values up to 65 are rounded up to 20, 25, 30, and so on. |
 | `maximum_proof_bits` | 1,024 | The largest part that is proven prime with `is_prime`. It also decides whether a part above the 8,192-bit screening limit that is a Mersenne number 2^p - 1 or a Proth number k \* 2^m + 1 is settled by the exact test for its shape. From 0 to 131,072. |
-| `thread_count` | 1 | The threads for the proofs, as for `is_prime`. The search runs on the calling thread. |
+| `thread_count` | 1 | The threads for the proofs and for the search, as for `is_prime`. The search runs the curves of each step on these threads and returns the same factor whatever the count is. See "Threads in the search" below. |
 | `certified_orders` | empty | Claims you supply about the order of a base at every prime factor of n. Each one is proved again against every part before it is used. See "Certified orders" below. |
 
 - The search runs the p - 1 method with three starting values, of which it
@@ -842,6 +842,31 @@ much work `factor` does.
 - n of 0, an option outside its range, and a malformed certified order throw
   `std::invalid_argument`. If the parts do not multiply back to n, the library
   throws `InternalError`.
+
+#### Threads in the search
+
+The search for a factor tries one elliptic curve after another. Curves do not
+depend on each other, so `thread_count` runs several at a time.
+
+The answer does not change. Curves are taken in batches of neighbouring
+starting values, every curve of a batch finishes before the next batch
+starts, and the factor you get is always the one the smallest starting value
+found. That is the same factor one thread would have returned, so a result
+you recorded on one machine still matches on another with a different number
+of processors.
+
+What changes is how long it takes. Factoring a product of two 73-digit primes
+with `search_digits` set to 25 took 1.90 seconds on one thread and 0.70 on
+four.
+
+Two things keep the gain below the thread count. Some steps need a large
+working set, and the library holds the number of curves running at once down
+so their memory together stays within the budget one step is allowed; a high
+`thread_count` then runs fewer curves at a time than you asked for. And when
+a curve succeeds, the curves that started beside it finish anyway, so a
+search that ends early does a little work it did not need. A step runs from
+74 to tens of thousands of curves, so that extra work is a small share of a
+step that finds something, and none at all of one that does not.
 
 #### Certified orders
 

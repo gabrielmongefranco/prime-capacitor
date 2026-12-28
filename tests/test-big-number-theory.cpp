@@ -530,6 +530,71 @@ void check_single_searches() {
     CHECK_EQUAL(prime_capacitor::find_factor_ecm(m67, 11000, 1900000, 74, 6), curve);
 }
 
+/// The search runs its curves on several threads, and the factor it returns
+/// must not depend on how many. These numbers need enough curves that the
+/// batches really do run more than one at a time.
+void check_search_threads() {
+    const auto describe = [](const std::vector<FactorPart>& parts) {
+        std::string text;
+        for (const FactorPart& part : parts) {
+            if (!text.empty()) {
+                text += " ";
+            }
+            text += part.value.to_decimal() + "^" + std::to_string(part.exponent);
+        }
+        return text;
+    };
+
+    struct Case {
+        BigInteger value;
+        unsigned digits;
+    };
+    std::vector<Case> cases = {
+        {next_prime(BigInteger::power_of_two(60) + BigInteger(12345)) *
+             next_prime(BigInteger::power_of_two(61) + BigInteger(999)),
+         20},
+
+        // A square, so the perfect-power root runs before the search.
+        {next_prime(BigInteger::power_of_two(63) + BigInteger(55)) *
+             next_prime(BigInteger::power_of_two(63) + BigInteger(55)),
+         20},
+    };
+    if (test_support::long_tier()) {
+        cases.push_back({next_prime(BigInteger::power_of_two(72) + BigInteger(77)) *
+                             next_prime(BigInteger::power_of_two(74) + BigInteger(31)),
+                         25});
+    }
+    for (const Case& sample : cases) {
+        FactorOptions options;
+        options.search_digits = sample.digits;
+        options.thread_count = 1;
+        const std::string expected = describe(prime_capacitor::factor(sample.value, options));
+        CHECK(!expected.empty());
+        const std::vector<unsigned> counts = test_support::long_tier()
+                                                 ? std::vector<unsigned>{2u, 3u, 4u, 8u, prime_capacitor::all_processors}
+                                                 : std::vector<unsigned>{2u, 4u};
+        for (const unsigned threads : counts) {
+            options.thread_count = threads;
+            CHECK_EQUAL(describe(prime_capacitor::factor(sample.value, options)), expected);
+        }
+    }
+
+    if (!test_support::long_tier()) {
+        return;
+    }
+
+    // A step whose second stage needs a large working set must still answer
+    // the same way, however many threads the caller offers.
+    FactorOptions wide;
+    wide.search_digits = 30;
+    wide.thread_count = 1;
+    const BigInteger pair = next_prime(BigInteger::power_of_two(96) + BigInteger(61)) *
+                            next_prime(BigInteger::power_of_two(97) + BigInteger(15));
+    const std::string expected = describe(prime_capacitor::factor(pair, wide));
+    wide.thread_count = 4;
+    CHECK_EQUAL(describe(prime_capacitor::factor(pair, wide)), expected);
+}
+
 /// Keys built from random primes: m = 54 * (p - 1) * (q - 1) is a multiple
 /// of lambda(3^4 * p * q), since lambda(3^4) is 54.
 void check_lambda_multiple() {
@@ -879,6 +944,7 @@ int main(int argc, char** argv) {
         check_built_numbers();
         check_shared_factors();
         check_single_searches();
+        check_search_threads();
         check_lambda_multiple();
         check_certified_orders();
         check_large_prime_helpers();

@@ -407,10 +407,17 @@ struct FactorOptions {
     /// test on 2^44497 - 1, for example, takes about 2.4 seconds on one core.
     std::size_t maximum_proof_bits = PC_DEFAULT_MAXIMUM_PROOF_BITS;
 
-    /// The number of threads for the proofs, as for is_prime: 1 for the
-    /// calling thread only, all_processors (0) for one thread per processor,
-    /// and at most maximum_thread_count. The search runs on the calling
-    /// thread.
+    /// The number of threads for the proofs and for the search, as for
+    /// is_prime: 1 for the calling thread only, all_processors (0) for one
+    /// thread per processor, and at most maximum_thread_count.
+    ///
+    /// The search runs the curves of each step on these threads. The answer
+    /// is the same whatever the count is: the curves are taken in batches of
+    /// neighbouring starting values, and the factor returned is always the
+    /// one the smallest starting value found, which is the factor one thread
+    /// would have returned. Memory holds the count down where a step needs a
+    /// large working set, so a high count does not always run that many
+    /// curves at once.
     unsigned thread_count = 1;
 
     /// Claims about the order of a base at every prime factor of n, each
