@@ -78,6 +78,27 @@ bases in groups the size of the arithmetic lanes, stopping after the group that 
 failure. The populations are the strong pseudoprimes to base 2 below 500,000 and sixty
 Chernick Carmichael numbers. [Two roots of minus one][two-roots] · [Open questions][open]
 
+### What a curve rebuilds from nothing
+
+Run the measurement that decides issue 90. It reads the library's internal headers, so
+it is built against a build tree rather than an installed package, and it takes a few
+minutes.
+
+```sh
+g++ -std=c++17 -O2 -I include -I src -o build/ecm-shared-setup \
+    docs/research-notes/factor-evidence/ecm-shared-setup.cpp \
+    build/libprime-capacitor.a -lpthread
+```
+
+```sh
+build/ecm-shared-setup
+```
+
+It times the prime-power schedule of the first stage and the transform tables of the
+polynomial second stage, both of which every curve builds again, and then times whole
+curves so the two can be read as a fraction of one. [Shared setup][shared] · [Open
+questions][open]
+
 ### Conclusion
 
 The baseline compares two public interfaces on the same integers. The census can be checked byte for byte. The mathematical checks allow a reviewer to repeat the small examples independently of the C++ library.
@@ -88,7 +109,7 @@ The baseline compares two public interfaces on the same integers. The census can
 - [Public C interface probe][probe], [recorded output][baseline] and [the special-form change, before and after][special].
 - [Williams endpoint script][census], [saved counts][counts] and [tabular data license][data-license].
 - [Mathematical checks][checks], [order arguments][orders], [curve experiments][curves] and [geometric methods][geometry].
-- [The count for two roots of minus one][two-roots].
+- [The count for two roots of minus one][two-roots] and [what a curve rebuilds][shared].
 
 [source]: https://github.com/gabrielmongefranco/prime-capacitor/tree/b4341a6b8fca82a14298eb451000bf624de26d46
 [report]: ../prime-factor-research.md
@@ -103,6 +124,7 @@ The baseline compares two public interfaces on the same integers. The census can
 [curves]: ../factor-curve-experiments.md
 [geometry]: ../factor-geometry.md
 [two-roots]: two-roots-of-minus-one.py
+[shared]: ecm-shared-setup.cpp
 [open]: ../open-questions-factoring.md
 
 [Back to project README](../../../README.md)

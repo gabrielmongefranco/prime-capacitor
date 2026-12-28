@@ -345,8 +345,56 @@ together until the next one would overflow 64 bits. `ecm` in the same file calls
 once per curve. The checkpoint rule, which restores the saved state and reapplies the
 chunk one prime power at a time when a greatest common divisor returns the whole
 modulus, is in the code comments but is not written up anywhere in the research
-notes. Nobody has measured what fraction of elliptic-curve time or memory this would
-recover. Evidence: derived only.
+notes.
+
+Measured, which is what the issue asks for first. The program is
+[ecm-shared-setup.cpp](factor-evidence/ecm-shared-setup.cpp); it reads the library's
+internal headers, so it is built against a build tree, and the file's own comment
+gives the command. Taken on an Intel Xeon processor with ADX and AVX-512 IFMA, built
+with GCC 13 at -O2.
+
+| B1 | Schedule of the first stage | Multipliers it builds |
+|---|---|---|
+| 11,000 | 0.017 ms | 279 |
+| 250,000 | 0.409 ms | 6,770 |
+| 3,000,000 | 4.84 ms | 75,854 |
+| 11,000,000 | 17.5 ms | 330,767 |
+| 43,000,000 | 67.5 ms | 1,269,898 |
+
+| Modulus | Transform tables, block 1,920 | Transform primes |
+|---|---|---|
+| 256 bits | 0.172 ms | 9 |
+| 512 bits | 0.346 ms | 17 |
+| 1,024 bits | 0.782 ms | 34 |
+
+| Modulus | One whole curve at B1 = 11,000 | One whole curve at B1 = 250,000 |
+|---|---|---|
+| 128 bits | 12.5 ms | 217 ms |
+| 256 bits | 16.4 ms | 337 ms |
+| 512 bits | 30.3 ms | 716 ms |
+
+Put the two together against the third. At 512 bits and B1 = 250,000, which is the
+30-digit row and the first row where the polynomial stage runs, a curve takes 716
+milliseconds, of which the schedule is 0.409 and the transform tables 0.346: eleven
+parts in ten thousand. At the 20-digit default the standard second stage builds no
+transform tables at all, and the schedule alone is 0.017 of 30.3 milliseconds, six
+parts in ten thousand. The fraction is largest where the modulus is smallest, because
+the schedule does not depend on the modulus at all, and even at 128 bits and
+B1 = 250,000 it is 0.409 of 217 milliseconds, under two parts in a thousand.
+
+Memory is not the argument either. The transform tables for a 512-bit modulus take
+about 300 kibibytes against the planner's budget of 256 mebibytes for the second
+stage, and more to the point only one curve runs at a time, so sharing them would not
+lower the peak at all. It would save the rebuilding, not the holding.
+
+So the duplicated setup is between six parts in ten thousand and two parts in a
+thousand of elliptic-curve time, everywhere in the range the library uses. A shared
+schedule keyed by `B1` and the checkpoint grouping, and shared tables keyed by the
+modulus and the plan, would each need a lifetime rule and a story for several threads
+calling at once, in exchange for a saving that does not clear the noise of the
+measurement that found it. Recommended: leave it unbuilt. The reasoning in the issue
+is right, and the one thing it was missing is now here. Evidence: measured, not
+built.
 
 #### Issue #91: running curves in batches
 
@@ -1116,7 +1164,7 @@ at all; several still need code or an outside tool that the project does not hav
 | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Keeping a divisor found during a primality check | In the library, measured | None; shares a contract question with [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) |
 | [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Reusing the first screening result | In the library, measured | None; shares a contract question with [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) |
 | [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Measured, not built | Nothing blocks it; the measurement says not to build it |
-| [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Sharing setup across elliptic curves | Derived only | None; pairs with [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) |
+| [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Sharing setup across elliptic curves | Measured, not built | None; pairs with [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) |
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Derived only | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |
 | [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured | A certified factor progression, which [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) now supplies; [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) is in the library too |
 | [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Building a trace with a chosen discriminant | Prototyped | None for the construction; useful with [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) |
