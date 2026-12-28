@@ -543,10 +543,29 @@ the required allocation before starting, rather than failing part way, handle
 resources or is cancelled. Test coverage would need prime exponents giving both
 prime and composite Mersenne numbers, composite exponents, and inputs on both
 sides of the general interface's limit. The resource shape does not change: `O(p)`
-bits of state and `p - 2` strictly sequential rounds for an odd prime `p`. Issue
-#78 is what makes the larger sizes worth reaching, and the existing
-exponent-based Mersenne reduction in `src/special-forms.cpp` is the piece this
-would reuse.
+bits of state and `p - 2` strictly sequential rounds for an odd prime `p`. The
+existing exponent-based Mersenne reduction in `src/special-forms.cpp` is the
+piece this would reuse.
+
+The dependence on [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78)
+is gone, which makes this more attractive than it looked. That issue has now
+been measured, and the library's own square beats an exact transform at every
+width the library can hold, so an entry point would need no new arithmetic at
+all: it would run the Karatsuba square that is already there.
+
+What it would cost is now known too. A square at 1,048,576 bits takes 9.08
+milliseconds, so an exponent near a million needs about a million of them, which
+is two and a half hours on one core, strictly sequential. The widest value the
+library can hold is `big_integer_capacity_bits`, 2,097,152, so exponents up to
+about two million are within reach of the storage that exists; the ordinary
+input ceiling of 131,072 bits is the only thing in the way, which is exactly
+what this issue proposes to lift.
+
+So the open question is no longer arithmetic but interface: whether the library
+should offer a call that runs for hours on one core, and what it reports when it
+is cancelled or runs out of resources. That is a design decision rather than a
+measurement, and it is the reason this is still open. Evidence: measured, not
+built.
 
 One sentence in the surrounding documentation is now stale, although the issue
 does not repeat it. Section 5 of the first report still says that the Mersenne
@@ -598,6 +617,40 @@ polynomial transform code for comparison, and no research page mentions the
 existing transform at all. Nothing blocks the measurement. Issue #77 is what
 would let any win be used above 131,072 bits.
 
+Measured, and the crossover is above everything the library can hold. The
+program is [transform-against-karatsuba.cpp](transform-against-karatsuba.cpp),
+which squares a dense value both ways and first checks that the two agree, so
+the timings are of a transform that is right. It uses two 31-bit transform
+primes with precomputed roots and Shoup multipliers, and 16-bit coefficients,
+which keeps every product coefficient below the pair's product. Taken on an
+Intel Xeon processor, built with GCC 13 at -O2.
+
+| Width | Transform | The library's square | Transform cost |
+|---|---|---|---|
+| 131,072 bits | 2.19 ms | 0.33 ms | 6.7 times |
+| 262,144 bits | 4.54 ms | 1.00 ms | 4.5 times |
+| 524,288 bits | 9.73 ms | 3.01 ms | 3.2 times |
+| 1,048,576 bits | 20.64 ms | 9.08 ms | 2.3 times |
+
+The library's square really is of the Karatsuba shape: dividing its time by the
+word count raised to 1.585 gives 1.86, 1.85, 1.91, 1.91 and 1.91 nanoseconds
+across those widths, which is flat. The transform's lead grows by about a factor
+of 1.4 for each doubling, so this implementation would draw level near 6 million
+bits.
+
+That is above `big_integer_capacity_bits`, which is 2,097,152, so inside
+everything the library can represent the shipped square wins, and at the public
+input limit of 131,072 bits it wins by a factor of 6.7. A transform written for
+speed, with a higher radix and vector instructions, is usually three to five
+times faster than this one; even five times would move the crossover only to
+about one million bits, still above the public limit by a factor of eight. So
+the answer does not depend on how well the transform is written.
+
+The reconstruction question the issue raises does not arise here. Two transform
+primes of 31 bits cover every product coefficient exactly, checked against the
+library's own square at 1,024, 4,096 and 16,384 bits, so nothing is rounded and
+no floating-point bound is needed. Evidence: measured, not built.
+
 ### Issue #81: a deeper GCD presieve across a stream of candidates
 
 Issue [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) asks
@@ -613,7 +666,28 @@ candidates. The shallow tier costs a median of 0.0256 milliseconds, with a
 minimum of 0.0198 and a maximum of 0.0568, which is roughly 5% of the 0.47
 millisecond proof rather than 83%. Only the deep tier is mentioned in the
 research page, so the documented conclusion rests on the worse of the two
-measurements. One quoted figure also does not reconcile. For the 1,510,928-bit
+measurements.
+
+Measured against what a presieve would actually replace, and it is still
+negative, by a wide margin. Two numbers settle it.
+
+The first is how much of a search a presieve can touch at all. Everything other
+than the proof of the answer is 24.0% of `next_prime` at 128 bits, 6.1% at 192,
+4.0% at 256, 1.3% at 512 and 1.4% at 768. The proof of the one number that turns
+out to be prime is the rest, and no screening change can reach it. A deeper
+sieve removes about two candidates in five, since survival runs with the
+reciprocal of the logarithm of the sieve bound, so the most it can win is about
+a tenth of a search at 128 bits and under a hundredth from 256 bits up.
+
+The second number closes it. Rejecting a composite candidate that has no factor
+below 43 costs 0.0001 milliseconds, because the sieve to 4,096 catches it before
+any modular power is computed. The cheapest tier in the raw file costs 0.0256
+milliseconds per candidate. So the presieve is about 250 times more expensive
+than the rejection it would replace, and that holds whichever tier is used.
+
+The shape of the result matches [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66),
+screening candidates in parallel, which was closed for the same reason: the
+screening is not where the time goes. Evidence: measured, not built. One quoted figure also does not reconcile. For the 1,510,928-bit
 product the file's 30 rows give a minimum of 0.313, a median of 0.469, a mean of
 0.493 and a maximum of 0.853 milliseconds. The quoted 0.390 milliseconds is none
 of these, and no page records how it was derived, so anyone writing this up
