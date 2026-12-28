@@ -547,11 +547,13 @@ bits of state and `p - 2` strictly sequential rounds for an odd prime `p`. The
 existing exponent-based Mersenne reduction in `src/special-forms.cpp` is the
 piece this would reuse.
 
-The dependence on [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78)
-is gone, which makes this more attractive than it looked. That issue has now
-been measured, and the library's own square beats an exact transform at every
-width the library can hold, so an entry point would need no new arithmetic at
-all: it would run the Karatsuba square that is already there.
+This no longer waits on [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78)
+to be built, though the two remain linked. That issue has now been measured: an
+untuned exact transform loses to the shipped square at every width the library
+can hold, and at the public input limit it loses even against a transform five
+times faster. So an entry point could be built today on the square that is
+already there. What a faster transform would change is how far past the limit
+the entry point stays practical, which is why the two still belong together.
 
 What it would cost is now known too. A square at 1,048,576 bits takes 9.08
 milliseconds, so an exponent near a million needs about a million of them, which
@@ -638,13 +640,36 @@ across those widths, which is flat. The transform's lead grows by about a factor
 of 1.4 for each doubling, so this implementation would draw level near 6 million
 bits.
 
-That is above `big_integer_capacity_bits`, which is 2,097,152, so inside
-everything the library can represent the shipped square wins, and at the public
-input limit of 131,072 bits it wins by a factor of 6.7. A transform written for
-speed, with a higher radix and vector instructions, is usually three to five
-times faster than this one; even five times would move the crossover only to
-about one million bits, still above the public limit by a factor of eight. So
-the answer does not depend on how well the transform is written.
+That is above `big_integer_capacity_bits`, which is 2,097,152, so this
+transform loses at every width the library can represent, and at the public
+input limit of 131,072 bits it loses by a factor of 6.6.
+
+How far that carries depends on how well a transform is written, and the honest
+answer is: not as far as the paragraph above would suggest on its own. A
+transform built for speed, with a higher radix and vector instructions, is
+usually three to five times faster than this one. Dividing the measured ratios
+by that factor:
+
+| Width | As measured | Three times faster | Four times | Five times |
+|---|---|---|---|---|
+| 131,072 bits | 6.64 | 2.21 | 1.66 | 1.33 |
+| 262,144 bits | 4.54 | 1.51 | 1.14 | 0.91 |
+| 524,288 bits | 3.23 | 1.08 | 0.81 | 0.65 |
+| 1,048,576 bits | 2.27 | 0.76 | 0.57 | 0.45 |
+
+A ratio below one means the transform wins. So a transform three times faster
+than this one would overtake the shipped square between 524,288 and 1,048,576
+bits, and one five times faster between 131,072 and 262,144. Only the figure at
+the public input limit survives whatever the implementation: even a fivefold
+transform is a third slower there, so for the inputs the library accepts today
+the shipped square is the right one.
+
+Above that limit the question is open and turns on the implementation, which is
+the opposite of what a first reading of the measured column suggests. That also
+restores the pairing the issue asserts: a transform becomes interesting exactly
+in the range that [#77](https://github.com/gabrielmongefranco/prime-capacitor/issues/77)
+would open up, so the two belong together after all. Settling it needs a
+transform written for speed and measured, not this one.
 
 The reconstruction question the issue raises does not arise here. Two transform
 primes of 31 bits cover every product coefficient exactly, checked against the
@@ -668,26 +693,38 @@ millisecond proof rather than 83%. Only the deep tier is mentioned in the
 research page, so the documented conclusion rests on the worse of the two
 measurements.
 
-Measured against what a presieve would actually replace, and it is still
-negative, by a wide margin. Two numbers settle it.
+Measured against what a presieve would actually replace, and still negative,
+though by less than a first measurement suggested.
 
-The first is how much of a search a presieve can touch at all. Everything other
-than the proof of the answer is 24.0% of `next_prime` at 128 bits, 6.1% at 192,
-4.0% at 256, 1.3% at 512 and 1.4% at 768. The proof of the one number that turns
-out to be prime is the rest, and no screening change can reach it. A deeper
-sieve removes about two candidates in five, since survival runs with the
-reciprocal of the logarithm of the sieve bound, so the most it can win is about
-a tenth of a search at 128 bits and under a hundredth from 256 bits up.
+The number that decides it is how much of a search a presieve can touch at all.
+Everything other than the proof of the answer is 24.0% of `next_prime` at 128
+bits, 6.1% at 192, 4.0% at 256, 1.3% at 512 and 1.4% at 768. The proof of the
+one number that turns out to be prime is the rest, and no screening change can
+reach it. A deeper sieve removes about two candidates in five, since survival
+runs with the reciprocal of the logarithm of the sieve bound, so the most it can
+win is about a tenth of a search at 128 bits and under a hundredth from 256 bits
+up.
 
-The second number closes it. Rejecting a composite candidate that has no factor
-below 43 costs 0.0001 milliseconds, because the sieve to 4,096 catches it before
-any modular power is computed. The cheapest tier in the raw file costs 0.0256
-milliseconds per candidate. So the presieve is about 250 times more expensive
-than the rejection it would replace, and that holds whichever tier is used.
+The per-candidate comparison is closer than that, and cuts both ways. A
+candidate that survives the sieve to 4,096 and is then rejected costs 0.0068
+milliseconds at 128 bits, 0.0144 at 256, 0.0504 at 512 and 0.1232 at 768,
+against 0.0256 milliseconds for the cheapest presieve tier in the raw file. So
+at the smaller sizes the presieve costs more than the rejection it would
+replace, and at 512 bits and above it costs less. Taking the 768-bit case, where
+it looks best: about 32 candidates survive the existing sieve in a typical gap,
+removing two in five of them saves about 1.6 milliseconds, and the presieve
+itself costs about 0.8, for a net gain near 0.8 milliseconds in a search of 738.
+That is one part in a thousand, because the proof of the answer is 727 of those
+738 milliseconds.
 
-The shape of the result matches [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66),
-screening candidates in parallel, which was closed for the same reason: the
-screening is not where the time goes. Evidence: measured, not built. One quoted figure also does not reconcile. For the 1,510,928-bit
+So the conclusion stands on the headroom alone, not on the per-candidate
+figures, and the batch case the issue actually asks about is still unmeasured.
+Amortizing the product across a stream could only improve the presieve side of
+that comparison, and the headroom caps whatever it recovers at about one percent
+of a search. The shape of the result matches
+[#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66), screening
+candidates in parallel, which was closed for the same reason: the screening is
+not where the time goes. Evidence: measured, not built. One quoted figure also does not reconcile. For the 1,510,928-bit
 product the file's 30 rows give a minimum of 0.313, a median of 0.469, a mean of
 0.493 and a maximum of 0.853 milliseconds. The quoted 0.390 milliseconds is none
 of these, and no page records how it was derived, so anyone writing this up
