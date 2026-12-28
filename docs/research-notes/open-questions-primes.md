@@ -667,8 +667,9 @@ by that factor:
 A ratio below one means the transform wins. So a transform three times faster
 than this one would overtake the shipped square between 524,288 and 1,048,576
 bits, and one five times faster between 131,072 and 262,144. Only the figure at
-the public input limit survives whatever the implementation: even a fivefold transform is about half as fast again there, so
-for the inputs the library accepts today the shipped square is the right one.
+the public input limit survives whatever the implementation: even a fivefold
+transform is about half as fast again there, so for the inputs the library
+accepts today the shipped square is the right one.
 
 Above that limit the question is open and turns on the implementation, which is
 the opposite of what a first reading of the measured column suggests. That also
@@ -739,7 +740,9 @@ expensive; what it cannot change is the headroom, which is what bounds the
 result at every width. The shape of the result matches
 [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66), screening
 candidates in parallel, which was closed for the same reason: the screening is
-not where the time goes. Evidence: measured, not built. One quoted figure also does not reconcile. For the 1,510,928-bit
+not where the time goes. Evidence: measured, not built.
+
+One quoted figure also does not reconcile. For the 1,510,928-bit
 product the file's 30 rows give a minimum of 0.313, a median of 0.469, a mean of
 0.493 and a maximum of 0.853 milliseconds. The quoted 0.390 milliseconds is none
 of these, and no page records how it was derived, so anyone writing this up
