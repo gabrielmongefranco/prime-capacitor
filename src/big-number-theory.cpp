@@ -37,6 +37,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "prime-capacitor/prime-capacitor.hpp"
 
+#include "big-factor.hpp"
 #include "big-modular.hpp"
 #include "big-number-arithmetic.hpp"
 #include "big-primality.hpp"
@@ -97,10 +98,20 @@ struct WorkingPart {
     bool settled;
     bool power_checked;
     std::vector<std::size_t> order_claims;
+
+    /// What an earlier screen of this exact value found, when one ran. It
+    /// saves the worker from running the strong test to base 2 a second time
+    /// on the number the bounded factorization already tested. It is set on
+    /// that one part and nowhere else: new_part leaves it empty, so a part
+    /// that came from a split, from a perfect-power root, or from the shared
+    /// factor of two others is a different number and gets its own test. A
+    /// merge of two equal values keeps it, because the value is the same.
+    std::optional<detail::CofactorScreen> screen;
 };
 
 WorkingPart new_part(BigInteger value, unsigned exponent, std::vector<std::size_t> order_claims = {}) {
-    return WorkingPart{std::move(value), exponent, PartStatus::unknown, false, false, std::move(order_claims)};
+    return WorkingPart{std::move(value), exponent, PartStatus::unknown, false, false, std::move(order_claims),
+                       std::nullopt};
 }
 
 /// The claims of both parents, in ascending order with no repeats, for a
@@ -157,11 +168,20 @@ std::uint64_t searchable_b2(std::uint64_t b1, std::uint64_t b2, const Words& n) 
     return below_search_bound(b2);
 }
 
+/// How many starting values the p - 1 step of the search may try. A second
+/// one is reached only when the first raised its power to 1 modulo every
+/// prime factor at once, which finds nothing, so the usual run costs exactly
+/// what it did before. Three is enough: each one separates two primes with
+/// probability at least one half; see pollard_p_minus_1.
+constexpr unsigned search_p_minus_1_bases = 3;
+
 /// Looks for a factor of an odd composite part with no small prime factors,
 /// following the advice in the GMP-ECM README for factors of digits digits:
 /// p - 1 once with 10 B1, p + 1 three times with 5 B1, and then the curves of
 /// each row of the table up to that size, smaller rows first. The curves use
 /// sigma = 6, 7, 8, ... in order, so the search always gives the same answer.
+/// The p - 1 step may try another starting value when one leaves nothing to
+/// go on, which keeps the same answer for the same input.
 std::optional<Words> search_for_factor(const Words& n, unsigned digits) {
     if (digits == 0) {
         return std::nullopt;
@@ -173,7 +193,8 @@ std::optional<Words> search_for_factor(const Words& n, unsigned digits) {
     const detail::EcmScheduleRow& target = detail::gmp_ecm_schedule[last_row];
     const std::uint64_t minus_b1 = below_search_bound(target.b1 * detail::gmp_ecm_p_minus_1_b1_multiplier);
     if (std::optional<Words> found =
-            detail::pollard_p_minus_1(n, minus_b1, searchable_b2(minus_b1, target.gmp_ecm_b2, n))) {
+            detail::pollard_p_minus_1(n, minus_b1, searchable_b2(minus_b1, target.gmp_ecm_b2, n),
+                                      detail::StageTwoKind::automatic, search_p_minus_1_bases)) {
         return found;
     }
     const std::uint64_t plus_b1 = below_search_bound(target.b1 * detail::gmp_ecm_p_plus_1_b1_multiplier);
@@ -323,6 +344,9 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
         if (power.exponent > 1) {
             part.value = BigInteger::from_words(power.root);
             part.exponent *= power.exponent;
+            // The root is a different number from the one that was screened,
+            // so what the screen says about that one no longer applies.
+            part.screen.reset();
             return {std::move(part)};
         }
     }
@@ -474,8 +498,18 @@ std::vector<WorkingPart> work_on(WorkingPart part, const FactorOptions& options)
     // extra cost, because the sequence of squares it computes can reach 1
     // from a square root of 1 other than 1 and -1. Taking it splits the part
     // without any search, and both pieces go back through this worker.
+    // The bounded factorization has already run this test on the cofactor it
+    // handed over, with the same divisor sink, so its answer is reused
+    // rather than paid for twice. Every other part is a number it never saw.
     Words screen_divisor;
-    if (detail::passes_strong_test_to_base_2(part.value.words(), &screen_divisor)) {
+    bool passes_base_2;
+    if (part.screen && part.screen->base_2_ran) {
+        passes_base_2 = part.screen->base_2_passed;
+        screen_divisor = part.screen->base_2_divisor;
+    } else {
+        passes_base_2 = detail::passes_strong_test_to_base_2(part.value.words(), &screen_divisor);
+    }
+    if (passes_base_2) {
         if (bits > options.maximum_proof_bits) {
             // Every composite 2^p - 1 passes the test to base 2, so base 3
             // gets a chance to show such a part composite before it is left
@@ -548,7 +582,9 @@ std::vector<FactorPart> factor(const BigInteger& n, const FactorOptions& options
         return result;
     }
 
-    const BoundedFactorization bounded = factor_with_bound(n, options.trial_division_bound);
+    detail::CofactorScreen screen;
+    const BoundedFactorization bounded =
+        detail::factor_with_bound_screened(n, options.trial_division_bound, &screen);
     append_small_factors(result, bounded.factors);
 
     // The large parts all divide the cofactor, which has no prime up to the
@@ -562,7 +598,11 @@ std::vector<FactorPart> factor(const BigInteger& n, const FactorOptions& options
         for (std::size_t index = 0; index < all_claims.size(); ++index) {
             all_claims[index] = index;
         }
-        parts.push_back(new_part(bounded.cofactor, 1, std::move(all_claims)));
+        WorkingPart first = new_part(bounded.cofactor, 1, std::move(all_claims));
+        // The screen describes the cofactor and nothing else, so it travels
+        // only on this part.
+        first.screen = screen;
+        parts.push_back(std::move(first));
     }
     for (;;) {
         const auto unsettled =
@@ -601,12 +641,17 @@ std::vector<FactorPart> factor(const BigInteger& n) {
 // ### Finding One Factor ###
 
 std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2) {
+    return find_factor_p_minus_1(n, b1, b2, 1);
+}
+
+std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2,
+                                                unsigned bases) {
     // The public methods keep b2 below maximum_search_bound, as their header
     // states, although the internal methods accept larger bounds.
     if (b2 >= maximum_search_bound) {
         throw std::invalid_argument("The bounds B1 and B2 must be below 1,099,540,988,100. Use smaller bounds.");
     }
-    return to_optional_big(detail::pollard_p_minus_1(n.words(), b1, b2));
+    return to_optional_big(detail::pollard_p_minus_1(n.words(), b1, b2, detail::StageTwoKind::automatic, bases));
 }
 
 std::optional<BigInteger> find_factor_p_plus_1(const BigInteger& n, std::uint64_t b1, std::uint64_t b2,

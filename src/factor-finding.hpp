@@ -325,14 +325,35 @@ std::optional<PolynomialStageTwoPlan> polynomial_stage_two_plan(std::uint64_t b1
 
 // ### Factor Finding ###
 
+/// The most starting values that pollard_p_minus_1 tries.
+inline constexpr unsigned maximum_p_minus_1_bases = 8;
+
 /// Pollard's p - 1 method, with 3 as the starting value. Finds a prime p of n
 /// when the order of 3 modulo p, a divisor of p - 1, divides the product of
 /// the prime powers up to b1, times at most one prime above b1 and up to b2.
 /// The second stage also catches a few other orders; see stage_two_step and
 /// polynomial_stage_two_plan.
+///
+/// bases, from 1 to maximum_p_minus_1_bases, is how many starting values the
+/// method may try. A second one is reached only when the first raised its
+/// power to 1 modulo every prime factor of n at once, which finds nothing
+/// and says nothing about n: the greatest common divisor is n itself. That
+/// happens when the order of the starting value divides the bound's product
+/// at every prime factor, and another starting value usually has a larger
+/// order at one of them. For n = p q with p - 1 dividing the product and
+/// q - 1 not, a starting value taken at random separates the two with
+/// probability at least one half, so a few are enough.
+///
+/// A run that simply reaches the end of its bounds is not retried, because
+/// another starting value would run the same bounds again for a smaller
+/// chance. So bases above 1 costs nothing except in the case it is for.
+std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::uint64_t b2, StageTwoKind kind,
+                                       unsigned bases);
+
+/// The same with one starting value.
 std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::uint64_t b2, StageTwoKind kind);
 
-/// The same with StageTwoKind::automatic.
+/// The same with StageTwoKind::automatic and one starting value.
 std::optional<Words> pollard_p_minus_1(const Words& n, std::uint64_t b1, std::uint64_t b2);
 
 /// The most starting values that williams_p_plus_1 tries.

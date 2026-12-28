@@ -225,11 +225,29 @@ calls it again on the same value.
 
 The duplication only happens in the band where both screens run, meaning above 64
 bits, at or below 8,192 bits, and above `(trial bound + 1)^2`. The saving is one
-base-2 strong test per factored input inside that band. No end-to-end saving has been
-measured, and there is no number attached to this idea at all. The design the issue
-proposes is a small internal record tied to the exact cofactor value, invalidated
-after a perfect-power root, after a split, and after combining unequal values, with
-the public result and its documented limits unchanged. Evidence: derived only.
+base-2 strong test per factored input inside that band.
+
+The record is in the library. `CofactorScreen` in `src/big-factor.hpp` holds whether
+the test ran, its answer, and the divisor it exposed, and
+`factor_with_bound_screened` fills it; `factor` puts it on the one part the bounded
+factorization hands over and `work_on` reads it instead of testing that number again.
+The first screen now takes the divisor sink as well, so the reuse keeps what issue #87
+added rather than throwing it away. The public `factor_with_bound` passes no record, so
+nothing about its result or its cost changes.
+
+Measured end to end, with the search off and no proofs allowed, on numbers whose
+cofactor is the whole input: 2^7823 - 1 went from 0.264 to 0.184 seconds, 2^8191 - 1
+from 0.292 to 0.206, 2^4099 - 1 from 0.046 to 0.035, and 2^4253 - 1 from 0.052 to
+0.039. That is about three tenths of the screening cost, which is what one of two
+equal tests is worth.
+
+Two things the issue asks for are worth recording as they turned out. The two states
+do stay apart: a cofactor above the screening limit reports that the test never ran,
+which is a different record from one that ran and passed, and a test covers both. And
+the invalidation after a perfect-power root is not theoretical. Writing the record
+without it made `factor` report the square of a 89-bit prime as composite, because the
+record for the square was read against the root; the suite caught it at once.
+Evidence: in the library, measured.
 
 #### Issue #89: two square roots of minus one
 
@@ -256,14 +274,44 @@ The measurement proposed is to compare the search time saved against the storage
 comparison cost in the two cases where nothing is gained, namely prime inputs and
 composites whose bases all give the same sign class.
 
-This idea needs information from two bases, while
-[#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) needs one base
-producing a nontrivial square root of `+1`, so they fire on different conditions. Its
-evidence is the weakest in this group: nobody has measured how often such pairs turn up
-on realistic large composite cofactors, and the only numbers anywhere are the ones
-modulo 65. Evidence: speculative.
+Measured, which the issue asks for and nobody had done. The script is
+[two-roots-of-minus-one.py](factor-evidence/two-roots-of-minus-one.py), and it runs in
+a few seconds with nothing but the standard library. What it counts is not whether the
+split can happen but how often it happens to a number the library is actually testing,
+under the rules the library follows.
 
-### Elliptic-curve, Williams and Pollard methods
+Two of those rules do most of the work. A strong test passes through a square root of
+minus one only when it reaches minus one at a squaring step; a base whose first power is
+already 1 gives no root at all, and that is the common case. And the library stops at
+the first base that fails, except that the odd bases run in groups the size of its
+arithmetic lanes, four with the scalar kernel and eight with AVX-512 IFMA, so a group
+holding a failure still yields the roots of the bases beside it.
+
+| Population | Bases 2 and 3 | 4 a group | 8 a group |
+|---|---|---|---|
+| The 32 strong pseudoprimes to base 2 below 500,000 | 0 | 1 | 3 |
+| 60 Chernick Carmichael numbers | 0 | 1 | 3 |
+
+The first column is the one that matters most, and it is empty. Bases 2 and 3 are the
+only two the factoring worker runs on a part of its own, and on both populations they
+never give inequivalent roots. The Carmichael row is the friendliest population the
+idea could be given, since those numbers pass the Fermat test to every base prime to
+them, and it reads the same.
+
+So the split only ever comes from inside the bounded-base test, at three in a hundred
+with the scalar kernel and nine with IFMA, on numbers that got past the base-2 screen
+in the first place. Of the seven known strong pseudoprimes to the first few prime bases,
+which are the only numbers for which the library keeps more than one root, one splits:
+341,550,071,728,321 at 32,010,157. Every one of those seven is below 2^64, where the
+64-bit factor takes them apart before any of this code runs.
+
+That puts the cost in the wrong place. The roots appear inside the vectorized,
+multi-threaded bounded-base test, the hottest path in the library, where a shared store
+of roots needs per-thread state. The gain is a few in a hundred on a population that is
+itself vanishingly rare among the parts the driver screens, and those parts are within
+`maximum_proof_bits` by definition, so the elliptic curve search is already looking for
+the same factor. Recommended: leave it unbuilt, and keep the measurement rather than
+the machinery. Evidence: measured, not built.
 
 #### Issue #90: sharing setup across elliptic curves
 
@@ -423,14 +471,28 @@ the failure mode rather than a case the library mishandles. Reproduce it by runn
 the test `test_pollard_base_choice` from
 `docs/research-notes/factor-evidence/factor-identities.py`.
 
-The proposed design compares seeded random units against small prime bases before
-spending more elliptic curves, takes the greatest common divisor first when a base is
-not coprime to `N` since that may itself be the answer, and tracks the first stage and
-the checkpoint replay separately so the retry cost is attributable. The comparison
-should run at a fixed total budget on synthetic cohorts with known order structure.
-The current source still has one fixed base: `pollard_p_minus_1` in
-`src/factor-finding.cpp` builds its power method from the small value 3, with no
-retry. Evidence: prototyped.
+The retry is in the library. `pollard_p_minus_1` in `src/factor-finding.cpp` takes a
+count of starting values, from 1 to 8, which are 3 and then the small primes other than
+3; the driver's search gives it three. Two choices are worth recording, because they are
+not in the issue.
+
+The retry fires only when a run ends with the greatest common divisor equal to `N`, the
+case the issue is about. A run that simply reaches the end of its bounds is not retried:
+another starting value would run the same bounds again, and its order at each prime is a
+divisor of the same `p - 1`, so it is no more likely to be smooth. That is what makes a
+count above 1 free. Nothing changes for the ordinary run, which is why the driver can
+carry the budget without a measurement to justify it.
+
+The greatest common divisor of a starting value with `N`, which the issue asks for, is
+taken only from the second starting value on. Taking it for the first would change what
+a single run answers: for `N = 15` the method returns 5 today, and the first starting
+value, 3, shares a factor with 15, so checking it first would answer 3 instead. Reaching
+a later starting value means the method has nothing else to go on, so the free answer is
+taken there and the published contract of a single run is left alone.
+
+No comparison at a fixed total budget on synthetic cohorts was run. There is nothing to
+compare: the retry costs nothing unless the first run ends in the case it is for, so it
+cannot lose against the elliptic curves it precedes. Evidence: in the library.
 
 #### Issue #103: genus-two curves against two ordinary curves
 
@@ -1052,13 +1114,13 @@ at all; several still need code or an outside tool that the project does not hav
 |---|---|---|---|
 | [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) | Proving a leftover factor of known shape | Built and measured | None |
 | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) | Keeping a divisor found during a primality check | In the library, measured | None; shares a contract question with [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) |
-| [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Reusing the first screening result | Derived only | None; shares a contract question with [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) |
-| [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Speculative | [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), for the screen that returns a residue |
+| [#88](https://github.com/gabrielmongefranco/prime-capacitor/issues/88) | Reusing the first screening result | In the library, measured | None; shares a contract question with [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87) |
+| [#89](https://github.com/gabrielmongefranco/prime-capacitor/issues/89) | Two square roots of minus one | Measured, not built | Nothing blocks it; the measurement says not to build it |
 | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Sharing setup across elliptic curves | Derived only | None; pairs with [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) |
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Running curves in batches | Derived only | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) shares the setup; [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) depends on this one |
 | [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Ordering Williams seeds by residue class | Measured | A certified factor progression, which [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) now supplies; [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) is in the library too |
 | [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Building a trace with a chosen discriminant | Prototyped | None for the construction; useful with [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) |
-| [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | Prototyped | None |
+| [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retrying Pollard's method with another base | In the library | None |
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | In the library, measured | None; the worker now carries the claims and re-proves each one per part |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | In the library | None; the search it needed turned out to belong with the certified orders rather than in the general worker |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | In the library | None; it sits straight after the square bound that [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) added, which is the lower half of the same rule |

@@ -868,6 +868,81 @@ void check_screen_divisor_sweep() {
     }
 }
 
+/// What the first screen of the cofactor reports, which the factoring driver
+/// reuses instead of running the same test on the same number again.
+void check_cofactor_screen() {
+    // A constant this small needs no capture, which Clang points out.
+    constexpr std::uint64_t bound = 1u << 20;
+    const auto screen_of = [](const BigInteger& n) {
+        detail::CofactorScreen screen;
+        const BoundedFactorization bounded = detail::factor_with_bound_screened(n, bound, &screen);
+        CHECK_EQUAL_AT(n.to_decimal(), bounded.cofactor.to_decimal(),
+                       prime_capacitor::factor_with_bound(n, bound).cofactor.to_decimal());
+        return screen;
+    };
+
+    // A number whose cofactor is 1, and one whose cofactor is small enough
+    // to be prime by the bound alone. Neither is tested, so neither reports.
+    const detail::CofactorScreen smooth = screen_of(BigInteger(360));
+    CHECK(!smooth.base_2_ran);
+    const detail::CofactorScreen small = screen_of(BigInteger(1000003));
+    CHECK(!small.base_2_ran);
+
+    // A prime cofactor within the screening limit is tested and passes.
+    const BigInteger prime = BigInteger::power_of_two(521) - BigInteger(1);
+    const detail::CofactorScreen passed = screen_of(prime);
+    CHECK(passed.base_2_ran);
+    CHECK(passed.base_2_passed);
+    CHECK(passed.base_2_divisor.empty());
+
+    // A composite cofactor within the limit is tested and fails. The two
+    // factors are Mersenne primes, so neither is below the bound.
+    const BigInteger composite = prime * (BigInteger::power_of_two(607) - BigInteger(1));
+    const detail::CofactorScreen failed = screen_of(composite);
+    CHECK(failed.base_2_ran);
+    CHECK(!failed.base_2_passed);
+
+    // A composite that passes the test to base 2 reports that it passed,
+    // which is a different state from never having been tested. Every
+    // composite 2^p - 1 with an odd prime p passes it.
+    const detail::CofactorScreen fooled = screen_of(BigInteger::power_of_two(1061) - BigInteger(1));
+    CHECK(fooled.base_2_ran);
+    CHECK(fooled.base_2_passed);
+
+    // Above the screening limit nothing is tested, so nothing is reported
+    // and the cofactor's status stays unknown for that reason rather than
+    // for a failed test.
+    const BigInteger beyond = BigInteger::power_of_two(9689) - BigInteger(1);
+    detail::CofactorScreen above;
+    const BoundedFactorization bounded = detail::factor_with_bound_screened(beyond, bound, &above);
+    CHECK(!above.base_2_ran);
+    CHECK_EQUAL(bounded.cofactor_kind == CofactorKind::unknown, true);
+
+    // Every divisor the screen reports really divides the cofactor. The
+    // sweep above shows how rarely one appears, so this walks the same
+    // numbers through the screened path and checks whatever it finds.
+    RandomGenerator random(0x5eed0108);
+    unsigned long long reported = 0;
+    for (int round = 0; round < 64; ++round) {
+        ReferenceWords value(3);
+        for (std::uint64_t& word : value) {
+            word = random.next();
+        }
+        value.back() |= std::uint64_t{1} << 63;
+        value[0] |= 1u;
+        const BigInteger n = to_big(value);
+        const detail::CofactorScreen screen = screen_of(n);
+        if (screen.base_2_divisor.empty()) {
+            continue;
+        }
+        ++reported;
+        CHECK_AT(round, !screen.base_2_passed);
+        const BigInteger divisor = BigInteger::from_words(screen.base_2_divisor);
+        CHECK_AT(round, divisor > BigInteger(1) && divisor < n && (n % divisor).is_zero());
+    }
+    static_cast<void>(reported);
+}
+
 /// factor_with_bound uses trial division for n of fewer than 96 words, which
 /// is n of at most 6,080 bits, as its documentation says, for every bound.
 void check_trial_division_threshold() {
@@ -913,6 +988,7 @@ int main(int argc, char** argv) {
         check_tree_shape();
         check_strong_test_to_base_2();
         check_screen_divisor_sweep();
+        check_cofactor_screen();
         check_trial_division_threshold();
         check_defect_detection();
 #endif

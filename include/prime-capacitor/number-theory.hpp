@@ -550,6 +550,19 @@ inline constexpr std::uint64_t maximum_search_bound = PC_MAXIMUM_SEARCH_BOUND;
 PRIME_CAPACITOR_API std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1,
                                                                     std::uint64_t b2);
 
+/// The same, allowed to try up to bases starting values, from 1 to 8. The
+/// first is 3 and the rest are the small primes. A second one is tried only
+/// when the first raised its power to 1 modulo every prime factor of n at
+/// once: the greatest common divisor is then n itself, which finds nothing
+/// and says nothing. Another starting value usually has a larger order at
+/// one of the primes, and for n = p q with p - 1 smooth enough and q - 1 not
+/// it separates them with probability at least one half, so a few are
+/// enough. A run that simply reaches the end of its bounds is not retried.
+/// So a count above 1 costs nothing except in the case it is for, and the
+/// same arguments always give the same answer.
+PRIME_CAPACITOR_API std::optional<BigInteger> find_factor_p_minus_1(const BigInteger& n, std::uint64_t b1,
+                                                                    std::uint64_t b2, unsigned bases);
+
 /// Williams' p + 1 method, run once for each of the first seeds starting
 /// values, from 1 to 10. Each run finds a prime p of n when either p + 1 or
 /// p - 1, depending on the starting value and on p, is made of small primes

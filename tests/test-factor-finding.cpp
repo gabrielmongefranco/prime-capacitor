@@ -582,6 +582,20 @@ void check_argument_rules() {
                     invalid);
         CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, bounds.first, bounds.second, 1, 6); }), invalid);
     }
+    CHECK_EQUAL(exception_thrown_by([&] {
+                    detail::pollard_p_minus_1(n, 10, 10, detail::StageTwoKind::automatic, 0);
+                }),
+                invalid);
+    CHECK_EQUAL(exception_thrown_by([&] {
+                    detail::pollard_p_minus_1(n, 10, 10, detail::StageTwoKind::automatic,
+                                              detail::maximum_p_minus_1_bases + 1);
+                }),
+                invalid);
+    CHECK_EQUAL(exception_thrown_by([&] {
+                    detail::pollard_p_minus_1(n, 10, 10, detail::StageTwoKind::automatic,
+                                              detail::maximum_p_minus_1_bases);
+                }),
+                std::string("none"));
     CHECK_EQUAL(exception_thrown_by([&] { detail::williams_p_plus_1(n, 10, 10, 0); }), invalid);
     CHECK_EQUAL(exception_thrown_by([&] { detail::williams_p_plus_1(n, 10, 10, detail::maximum_p_plus_1_seeds + 1); }),
                 invalid);
@@ -593,6 +607,58 @@ void check_argument_rules() {
     // The largest accepted bounds and the smallest odd input are accepted.
     CHECK_EQUAL(exception_thrown_by([&] { detail::pollard_p_minus_1({3}, 2, 2); }), std::string("none"));
     CHECK_EQUAL(exception_thrown_by([&] { detail::ecm(n, 2, limit - 1, 0, 6); }), std::string("none"));
+}
+
+/// A starting value whose power reaches 1 at every prime factor at once
+/// leaves the method with nothing, and another starting value gets past it.
+void check_p_minus_1_other_bases() {
+    // The fixture of issue 94. 88,573 is 23 times 3,851, and 3 has order 11
+    // at both, so with the bound 11 its power is 1 modulo the whole number.
+    const Words fixture{88573};
+    CHECK(!detail::pollard_p_minus_1(fixture, 11, 11).has_value());
+    const std::optional<Words> retried =
+        detail::pollard_p_minus_1(fixture, 11, 11, detail::StageTwoKind::automatic, 3);
+    CHECK(retried.has_value());
+    CHECK_EQUAL(retried.value_or(Words{}), Words{23});
+
+    // The same from the public function, which takes the same count.
+    const prime_capacitor::BigInteger fixture_big(88573);
+    const std::optional<prime_capacitor::BigInteger> public_one =
+        prime_capacitor::find_factor_p_minus_1(fixture_big, 11, 11);
+    const std::optional<prime_capacitor::BigInteger> public_three =
+        prime_capacitor::find_factor_p_minus_1(fixture_big, 11, 11, 3);
+    CHECK(!public_one.has_value());
+    CHECK(public_three.has_value() && *public_three == prime_capacitor::BigInteger(23));
+
+    // Every count from 2 up gives the same answer, and the first count that
+    // reaches base 2, which is the second in the list, is where it starts.
+    for (unsigned bases = 2; bases <= detail::maximum_p_minus_1_bases; ++bases) {
+        const std::optional<Words> found =
+            detail::pollard_p_minus_1(fixture, 11, 11, detail::StageTwoKind::automatic, bases);
+        CHECK_EQUAL_AT(bases, found.value_or(Words{}), Words{23});
+    }
+
+    // A run that simply reaches the end of its bounds is not retried, so a
+    // larger count changes neither the answer nor the work. 1,000,003 and
+    // 2^61 - 1 have no order small enough for the bound 11.
+    const Words beyond = reference_product({1000003}, large_prime);
+    for (unsigned bases = 1; bases <= detail::maximum_p_minus_1_bases; ++bases) {
+        CHECK_AT(bases, !detail::pollard_p_minus_1(beyond, 11, 11, detail::StageTwoKind::automatic, bases)
+                             .has_value());
+    }
+
+    // A later starting value that shares a factor with the input is not a
+    // unit, and the shared factor is the answer. For 91 = 7 times 13 the
+    // bound 11 leaves every earlier starting value with nothing, and the
+    // one that shares a factor is reached. The first starting value is
+    // never checked that way, so a single run answers what it always did.
+    const Words shares{91};
+    CHECK(!detail::pollard_p_minus_1(shares, 11, 11).has_value());
+    const std::optional<Words> shared =
+        detail::pollard_p_minus_1(shares, 11, 11, detail::StageTwoKind::automatic,
+                                  detail::maximum_p_minus_1_bases);
+    CHECK(shared.has_value());
+    CHECK_EQUAL(shared.value_or(Words{}), Words{13});
 }
 
 /// Checks the step of the second stage against the rule in the header.
@@ -1834,6 +1900,7 @@ void run_tests() {
     check_built_p_minus_1();
     check_built_p_plus_1();
     check_found_at_once();
+    check_p_minus_1_other_bases();
     check_curve_orders();
     check_curve_cases();
     check_curve_sweep();
