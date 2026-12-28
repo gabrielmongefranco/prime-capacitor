@@ -110,7 +110,7 @@ struct Ntt {
             for (u64& x : a) x = static_cast<unsigned __int128>(x) * factor % prime;
         }
     }
-    // The squared coefficients, modulo this prime.
+    /// The squared coefficients, modulo this prime.
     std::vector<u64> square(const std::vector<u32>& limbs, std::size_t length) const {
         std::vector<u64> a(length, 0);
         for (std::size_t i = 0; i < limbs.size(); ++i) a[i] = limbs[i];
@@ -121,8 +121,34 @@ struct Ntt {
     }
 };
 
-/// Rebuilds the square from the two residue sets and compares it with the
-/// library's own, so the timings below are of a transform that is right.
+/// Rebuilds the integer from the two residue sets: one Chinese-remainder
+/// step for each coefficient, then one carry pass over the 16-bit places.
+/// The library's square returns a whole integer, so a fair comparison has to
+/// pay for this as well as for the convolutions.
+std::vector<u64> rebuild(const std::vector<u64>& a, const std::vector<u64>& b, const Ntt& first,
+                         const Ntt& second) {
+    const u64 inverse = power_mod(first.prime % second.prime, second.prime - 2, second.prime);
+    std::vector<u64> words((a.size() * 16) / 64 + 2, 0);
+    unsigned __int128 carry = 0;
+    std::size_t bit = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const u64 low = a[i] % second.prime;
+        const u64 difference = b[i] >= low ? b[i] - low : b[i] + second.prime - low;
+        const u64 step = static_cast<u64>(static_cast<unsigned __int128>(difference) * inverse %
+                                          second.prime);
+        const unsigned __int128 coefficient =
+            static_cast<unsigned __int128>(a[i]) + static_cast<unsigned __int128>(first.prime) * step;
+        carry += coefficient;
+        const u64 place = static_cast<u64>(carry & 0xFFFFu);
+        carry >>= 16;
+        words[bit / 64] |= place << (bit % 64);
+        bit += 16;
+    }
+    return words;
+}
+
+/// Checks the rebuilt integer against the library's own square, so the path
+/// that is timed below is the path that is known to be right.
 bool transform_agrees(std::size_t bits, const Ntt& first, const Ntt& second) {
     const BigInteger value = BigInteger::power_of_two(bits) - BigInteger(3);
     const std::size_t count = (bits + 15) / 16;
@@ -137,19 +163,9 @@ bool transform_agrees(std::size_t bits, const Ntt& first, const Ntt& second) {
     while (length < 2 * count) {
         length <<= 1;
     }
-    const std::vector<u64> a = first.square(limbs, length);
-    const std::vector<u64> b = second.square(limbs, length);
-    const u64 inverse = power_mod(first.prime % second.prime, second.prime - 2, second.prime);
-    BigInteger rebuilt(0);
-    BigInteger place(1);
-    for (std::size_t i = 0; i < length; ++i) {
-        const u64 difference = (b[i] + second.prime - a[i] % second.prime) % second.prime;
-        const u64 carry = static_cast<u64>(static_cast<unsigned __int128>(difference) * inverse %
-                                           second.prime);
-        rebuilt = rebuilt + (BigInteger(a[i]) + BigInteger(first.prime) * BigInteger(carry)) * place;
-        place = place * base;
-    }
-    return rebuilt == value * value;
+    const std::vector<u64> words = rebuild(first.square(limbs, length), second.square(limbs, length),
+                                           first, second);
+    return BigInteger::from_words(words) == value * value;
 }
 
 int main() {
@@ -175,8 +191,12 @@ int main() {
         const int rounds = bits <= 262144 ? 4 : 2;
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < rounds; ++i) {
-            volatile u64 sink = first.square(limbs, length)[0] + second.square(limbs, length)[0];
-            (void)sink;
+            const std::vector<u64> a = first.square(limbs, length);
+            const std::vector<u64> b = second.square(limbs, length);
+            const std::vector<u64> whole = rebuild(a, b, first, second);
+            if (whole.empty()) {
+                return 1;
+            }
         }
         const double transform_each =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / rounds;

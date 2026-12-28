@@ -627,12 +627,19 @@ primes with precomputed roots and Shoup multipliers, and 16-bit coefficients,
 which keeps every product coefficient below the pair's product. Taken on an
 Intel Xeon processor, built with GCC 13 at -O2.
 
+Both sides produce a whole integer. The transform's time includes the Chinese
+remainder step for every coefficient and the carry pass that follows it, not
+only the two convolutions, because the library's square returns a whole integer
+too and a comparison that left those out would be of different amounts of work.
+The program checks the rebuilt integer against the library's square before
+timing anything, over the same code path it then times.
+
 | Width | Transform | The library's square | Transform cost |
 |---|---|---|---|
-| 131,072 bits | 2.19 ms | 0.33 ms | 6.7 times |
-| 262,144 bits | 4.54 ms | 1.00 ms | 4.5 times |
-| 524,288 bits | 9.73 ms | 3.01 ms | 3.2 times |
-| 1,048,576 bits | 20.64 ms | 9.08 ms | 2.3 times |
+| 131,072 bits | 2.40 ms | 0.33 ms | 7.27 times |
+| 262,144 bits | 4.92 ms | 1.03 ms | 4.78 times |
+| 524,288 bits | 10.63 ms | 3.07 ms | 3.46 times |
+| 1,048,576 bits | 22.08 ms | 9.38 ms | 2.35 times |
 
 The library's square really is of the Karatsuba shape: dividing its time by the
 word count raised to 1.585 gives 1.86, 1.85, 1.91, 1.91 and 1.91 nanoseconds
@@ -652,17 +659,16 @@ by that factor:
 
 | Width | As measured | Three times faster | Four times | Five times |
 |---|---|---|---|---|
-| 131,072 bits | 6.64 | 2.21 | 1.66 | 1.33 |
-| 262,144 bits | 4.54 | 1.51 | 1.14 | 0.91 |
-| 524,288 bits | 3.23 | 1.08 | 0.81 | 0.65 |
-| 1,048,576 bits | 2.27 | 0.76 | 0.57 | 0.45 |
+| 131,072 bits | 7.27 | 2.42 | 1.82 | 1.45 |
+| 262,144 bits | 4.78 | 1.59 | 1.19 | 0.96 |
+| 524,288 bits | 3.46 | 1.15 | 0.87 | 0.69 |
+| 1,048,576 bits | 2.35 | 0.78 | 0.59 | 0.47 |
 
 A ratio below one means the transform wins. So a transform three times faster
 than this one would overtake the shipped square between 524,288 and 1,048,576
 bits, and one five times faster between 131,072 and 262,144. Only the figure at
-the public input limit survives whatever the implementation: even a fivefold
-transform is a third slower there, so for the inputs the library accepts today
-the shipped square is the right one.
+the public input limit survives whatever the implementation: even a fivefold transform is about half as fast again there, so
+for the inputs the library accepts today the shipped square is the right one.
 
 Above that limit the question is open and turns on the implementation, which is
 the opposite of what a first reading of the measured column suggests. That also
@@ -718,10 +724,19 @@ That is one part in a thousand, because the proof of the answer is 727 of those
 738 milliseconds.
 
 So the conclusion stands on the headroom alone, not on the per-candidate
-figures, and the batch case the issue actually asks about is still unmeasured.
-Amortizing the product across a stream could only improve the presieve side of
-that comparison, and the headroom caps whatever it recovers at about one percent
-of a search. The shape of the result matches
+figures, and both parts of it depend on the width. At 128 bits the ceiling is
+the largest, about a tenth of a search, but the presieve there costs nearly four
+times the rejection it would replace, so the ceiling is out of reach. At 768
+bits the presieve is the cheaper side, but the ceiling has fallen to about a
+hundredth and the measured net is a tenth of that. Neither end is worth
+building, for opposite reasons, and the one-part-in-a-thousand figure belongs to
+the 768-bit case and to the per-candidate cost model, not to every width.
+
+The batch case the issue actually asks about is still unmeasured. Amortizing the
+product across a stream could only improve the presieve side of the comparison,
+which would matter most at 128 bits where the presieve is currently too
+expensive; what it cannot change is the headroom, which is what bounds the
+result at every width. The shape of the result matches
 [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66), screening
 candidates in parallel, which was closed for the same reason: the screening is
 not where the time goes. Evidence: measured, not built. One quoted figure also does not reconcile. For the 1,510,928-bit
