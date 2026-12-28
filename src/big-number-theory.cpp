@@ -28,6 +28,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include <algorithm>
 #include <atomic>
+#include <exception>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -177,11 +178,6 @@ std::uint64_t searchable_b2(std::uint64_t b1, std::uint64_t b2, const Words& n) 
 /// probability at least one half; see pollard_p_minus_1.
 constexpr unsigned search_p_minus_1_bases = 3;
 
-/// Looks for a factor of an odd composite part with no small prime factors,
-/// following the advice in the GMP-ECM README for factors of digits digits:
-/// p - 1 once with 10 B1, p + 1 three times with 5 B1, and then the curves of
-/// each row of the table up to that size, smaller rows first. The curves use
-/// sigma = 6, 7, 8, ... in order, so the search always gives the same answer.
 /// How many curves of one row may run at the same time. Curves are
 /// independent, so the only limits are the threads the caller allows and the
 /// memory the second stages would hold at once. A polynomial second stage
@@ -192,7 +188,10 @@ constexpr unsigned search_p_minus_1_bases = 3;
 /// such block and is bounded by the threads alone.
 unsigned concurrent_curves(const Words& n, std::uint64_t b1, std::uint64_t b2, unsigned curve_count,
                            unsigned thread_count) {
-    unsigned concurrent = std::min<unsigned>(std::max(thread_count, 1u), curve_count);
+    // threads_to_use is what turns all_processors (0) into one thread per
+    // processor, and it is the same resolution the proofs use, so a caller
+    // who asks for all of them gets all of them here too.
+    unsigned concurrent = std::min<unsigned>(detail::threads_to_use(thread_count), curve_count);
     if (const std::optional<detail::PolynomialStageTwoPlan> plan =
             detail::polynomial_stage_two_plan(b1, b2, n.size())) {
         const std::uint64_t each = std::max<std::uint64_t>(plan->memory_bytes, 1);
@@ -225,10 +224,14 @@ std::optional<Words> run_curve_row(const Words& n, std::uint64_t b1, std::uint64
         return detail::ecm(n, b1, b2, curve_count, first_sigma);
     }
     std::vector<std::optional<Words>> found(concurrent);
+    std::vector<std::exception_ptr> failures(concurrent);
     for (unsigned done = 0; done < curve_count; done += concurrent) {
         const unsigned batch = std::min(concurrent, curve_count - done);
         for (std::optional<Words>& slot : found) {
             slot.reset();
+        }
+        for (std::exception_ptr& failure : failures) {
+            failure = nullptr;
         }
         // Workers take curves from a shared counter rather than owning one
         // each, so that a thread the system cannot start leaves its curves
@@ -237,20 +240,39 @@ std::optional<Words> run_curve_row(const Words& n, std::uint64_t b1, std::uint64
         // matter.
         std::atomic<unsigned> next_curve{0};
         std::atomic<bool> stop{false};
+        // A curve that throws is kept beside its own starting value rather
+        // than thrown from here, because one thread stops at the first
+        // starting value that either finds a factor or throws, and never
+        // reaches the ones after it. Reading the batch in order below
+        // reproduces that: an earlier value that found a factor wins over a
+        // later one that threw, and the failure of the earliest value that
+        // has one is the failure the caller sees.
         detail::run_on_threads(batch, stop, [&](unsigned /* worker */) {
             for (unsigned index = next_curve.fetch_add(1); index < batch; index = next_curve.fetch_add(1)) {
-                found[index] = detail::ecm(n, b1, b2, 1, first_sigma + done + index);
+                try {
+                    found[index] = detail::ecm(n, b1, b2, 1, first_sigma + done + index);
+                } catch (...) {
+                    failures[index] = std::current_exception();
+                }
             }
         });
         for (unsigned worker = 0; worker < batch; ++worker) {
             if (found[worker]) {
                 return found[worker];
             }
+            if (failures[worker]) {
+                std::rethrow_exception(failures[worker]);
+            }
         }
     }
     return std::nullopt;
 }
 
+/// Looks for a factor of an odd composite part with no small prime factors,
+/// following the advice in the GMP-ECM README for factors of digits digits:
+/// p - 1 once with 10 B1, p + 1 three times with 5 B1, and then the curves of
+/// each row of the table up to that size, smaller rows first. The curves use
+/// sigma = 6, 7, 8, ... in order, so the search always gives the same answer.
 /// The p - 1 step may try another starting value when one leaves nothing to
 /// go on, which keeps the same answer for the same input. The curves of each
 /// row run on thread_count threads, and the answer is the same whatever that

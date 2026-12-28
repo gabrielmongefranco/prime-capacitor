@@ -27,11 +27,13 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -581,6 +583,34 @@ void check_search_threads() {
 
     if (!test_support::long_tier()) {
         return;
+    }
+
+    // Asking for every processor must really use them. The answer is the
+    // same at every thread count by design, so time is the only thing that
+    // shows whether the count was honoured, and a count resolved to 1 by
+    // mistake looks exactly like one thread. This runs only where there are
+    // at least four processors, and only in the long tier, so the margin it
+    // asserts is far wider than the noise: one thread took about 17 seconds
+    // on the machine this was written on and every processor about 6.5.
+    if (std::thread::hardware_concurrency() >= 4) {
+        FactorOptions timed;
+        timed.search_digits = 25;
+        const BigInteger hard = next_prime(BigInteger::power_of_two(72) + BigInteger(77)) *
+                                next_prime(BigInteger::power_of_two(74) + BigInteger(31));
+
+        timed.thread_count = 1;
+        const auto one_start = std::chrono::steady_clock::now();
+        const std::string one_answer = describe(prime_capacitor::factor(hard, timed));
+        const double one_thread = std::chrono::duration<double>(std::chrono::steady_clock::now() - one_start).count();
+
+        timed.thread_count = prime_capacitor::all_processors;
+        const auto all_start = std::chrono::steady_clock::now();
+        const std::string all_answer = describe(prime_capacitor::factor(hard, timed));
+        const double every_processor =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - all_start).count();
+
+        CHECK_EQUAL(all_answer, one_answer);
+        CHECK(every_processor < one_thread * 0.75);
     }
 
     // A step whose second stage needs a large working set must still answer
