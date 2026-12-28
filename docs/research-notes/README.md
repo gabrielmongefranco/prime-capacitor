@@ -139,8 +139,8 @@ geometric ideas are closed, and the reasons are in
 |---|---|---|---|
 | [#90](https://github.com/gabrielmongefranco/prime-capacitor/issues/90) | Share the prime-power schedule and transform setup across ECM curves | medium | Measured, not built |
 | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) | Schedule independent ECM curves in bounded, repeatable batches | medium | Built |
-| [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Choose the Williams p+1 seed order using known factor residue classes | medium | Open |
-| [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Construct Williams traces with a prescribed discriminant square class | low | Open |
+| [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Choose the Williams p+1 seed order using known factor residue classes | medium | Measured, not built |
+| [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Construct Williams traces with a prescribed discriminant square class | low | Measured, not built |
 | [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retry Pollard p−1 with additional bases when one base hits both factors | medium | In the library |
 | [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Compare split genus-two ECM with two ordinary elliptic curves at equal cost | low | Open |
 
@@ -153,6 +153,7 @@ geometric ideas are closed, and the reasons are in
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Use a certified common order to prove or split residual cofactors below the cube bound | medium | In the library |
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Evaluate divisor enumeration in a certified residue class above the fourth-root threshold | low | Open |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Double the trial-factor stride for Fermat numbers with index at least two | high | In the library |
+| [#131](https://github.com/gabrielmongefranco/prime-capacitor/issues/131) | Double the trial-factor stride for any plus-one power of 2 whose exponent is a multiple of 4 | high | In the library |
 | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Split the cyclotomic family Φ₅(5u²) before expanding the full integer | medium | Open |
 
 #### Number field sieve selection
