@@ -575,19 +575,17 @@ std::optional<AurifeuilleanSplit> split_fifth_at_five(const BigInteger& value) {
 /// y^2: it exceeds (y - 1)^2 by y and falls short of y^2 by y - 1. So the
 /// root is y - 1 for every y of at least 2.
 ///
-/// The membership test is written on the root r rather than on y = r + 1,
-/// because y^2 can need one bit more than the library can hold while the
-/// value itself fits: a value just below the largest representable one has
-/// a root of about half its width, whose successor squares to one bit too
-/// many. Substituting y = r + 1 into y^2 - y + 1 gives r^2 + r + 1, which
-/// is at most the largest representable value, so the test asks the same
-/// question in a form that cannot overflow.
+/// The membership test multiplies y by y - 1 rather than squaring y, because
+/// y^2 can need one bit more than the library can hold while the value
+/// itself fits: a value just below the largest representable one has a root
+/// of about half its width, whose successor squares to one bit too many.
+/// Since y^2 - y + 1 is y(y - 1) + 1, the same question has a form whose
+/// largest intermediate is below the value being tested.
 std::optional<AurifeuilleanSplit> split_sixth_at_three(const BigInteger& value) {
-    const BigInteger root = BigInteger::from_words(detail::integer_square_root(value.words()));
-    if (root.times(root).plus(root).plus(1) != value) {
+    const BigInteger y = BigInteger::from_words(detail::integer_square_root(value.words())).plus(1);
+    if (y.times(y.minus(1)).plus(1) != value) {
         return std::nullopt;
     }
-    const BigInteger y = root.plus(1);
     const std::optional<BigInteger> u = square_part(y, 3);
     if (!u || *u < BigInteger(2)) {
         return std::nullopt;

@@ -731,6 +731,10 @@ void test_aurifeuillean() {
     const std::size_t capacity = prime_capacitor::big_integer_capacity_bits;
     const BigInteger all_ones = BigInteger::power_of_two(capacity - 1).minus(1).times(2).plus(1);
     CHECK(!prime_capacitor::split_aurifeuillean(all_ones).has_value());
+    // All ones itself fails the remainder test, so it never reaches a root.
+    // Subtracting 122 leaves a remainder that passes the sixth family's
+    // screen, which does reach one.
+    CHECK(!prime_capacitor::split_aurifeuillean(all_ones.minus(122)).has_value());
 
     // Values whose square root is the largest the library can hold. Asking
     // whether such a value is y^2 - y + 1 by squaring y would need one bit

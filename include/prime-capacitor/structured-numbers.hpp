@@ -337,16 +337,22 @@ struct AurifeuilleanSplit {
 /// of AurifeuilleanFamily, returns u and the two parts, which multiply to
 /// value and share no factor. Returns no value for every other number.
 ///
-/// Nothing else in the library finds this split above small sizes. Every
-/// prime factor of such a number has order 5 or 6 for the base, so a
-/// certified order is far too small for the square and cube bounds to fire,
-/// and the two parts are a balanced pair, which is the case the elliptic
-/// curve search is worst at. Above about 133 bits each part is larger than
-/// the digit target the search is set up for, so the value cannot otherwise
-/// be split at all.
+/// The rest of the library has little to bring to these numbers. Every prime
+/// factor of such a number has order 5 or 6 for the base, so a certified
+/// order is far too small for the square and cube bounds to fire, and the
+/// two parts are a balanced pair, which is the case the elliptic curve
+/// search is worst at. How much that costs a caller depends on the number
+/// rather than on its width: the parts of a large member can still have
+/// small prime divisors that the search finds at once. The usage page
+/// records what factor did on two particular inputs.
 ///
 /// The status of each part is never more than what was proven, on the same
 /// rules as split_sophie_germain.
+///
+/// A part of a large member can be wider than is_prime accepts. Check
+/// bit_length against maximum_big_integer_bits before passing a part to
+/// is_prime, which throws std::length_error above that width. factor takes
+/// a part of any width, though it may leave it unresolved.
 ///
 /// A root is taken only for a value that passes a remainder test: one
 /// division by 720,720 and then six comparisons. About one odd number in

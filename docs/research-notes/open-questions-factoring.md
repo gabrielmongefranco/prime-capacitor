@@ -945,7 +945,7 @@ at three times a square, `y^2 - y + 1` with `y = 3u^2`, which splits into
 Recognition is exact. For the fifth family the fourth root recovers `x` exactly,
 because the value exceeds `x^4` by `x^3 + x^2 + x + 1`, which is less than the
 `4x^3 + 6x^2 + 4x + 1` separating consecutive fourth powers. For the sixth, the
-square root gives `y - 1`, since the value sits `y - 2` above `(y - 1)^2` and
+square root gives `y - 1`, since the value sits `y` above `(y - 1)^2` and
 `y - 1` below `y^2`. Both identities were checked for every `u` to 599 before
 anything was written, including that the parts are coprime and above 1, and the
 Cunningham link was checked for the first four exponents of each column.
@@ -1369,19 +1369,19 @@ at all; several still need code or an outside tool that the project does not hav
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | In the library, measured | None; the worker now carries the claims and re-proves each one per part |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | In the library | None; the search it needed turned out to belong with the certified orders rather than in the general worker |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | In the library | None; it sits straight after the square bound that [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) added, which is the lower half of the same rule |
-| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Measured, not built | A lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library |
+| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Prototyped | Not built: the ratio of logarithms reaches a quarter only for cofactors of about 24 bits. A lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Doubling the trial stride for Fermat numbers | In the library | None |
 | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Splitting a cyclotomic family without expanding it | Built | None; shares the structured-number recognizer |
-| [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Keeping a power formula alongside the residual | Closed, premise does not hold | An outside research sieve, and a place to hold the formula |
-| [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Sharing one algebraic side between two sieves | Needs a sieve the library does not have | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100), plus a sieve that can reuse one factor base |
-| [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Genus-two curves against two ordinary curves | Measured, not built | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) for the control, plus genus-two arithmetic |
-| [#104](https://github.com/gabrielmongefranco/prime-capacitor/issues/104) | A two-point certificate for a recovered factor | Measured, not built | A certificate-format extension and its review |
-| [#105](https://github.com/gabrielmongefranco/prime-capacitor/issues/105) | The cost of reading boundary zeros | Measured, not built | A certified L-function evaluator near the imaginary axis |
-| [#106](https://github.com/gabrielmongefranco/prime-capacitor/issues/106) | The precision needed at the residue | Measured, not built | A certified evaluator at 1 with a two-sided error bound |
-| [#109](https://github.com/gabrielmongefranco/prime-capacitor/issues/109) | Certifying where two integer hulls differ | Measured, not built | An exact hull enumerator for the two control walks |
-| [#110](https://github.com/gabrielmongefranco/prime-capacitor/issues/110) | A weighted lattice count at two levels | Measured, not built | An implementation of the published weighted walk |
-| [#111](https://github.com/gabrielmongefranco/prime-capacitor/issues/111) | Rational slopes over a short interval | Measured, not built | Lehman and Hiary implementations for the comparison |
-| [#113](https://github.com/gabrielmongefranco/prime-capacitor/issues/113) | Restricted Fourier sums over the product | Closed, premise does not hold | None |
+| [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Keeping a power formula alongside the residual | Derived only | Closed: the premise needs a sieve the library has no equivalent of. An outside research sieve, and a place to hold the formula |
+| [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Sharing one algebraic side between two sieves | Derived only | Not built: needs a number field sieve the library does not have. [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100), plus a sieve that can reuse one factor base |
+| [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Genus-two curves against two ordinary curves | Derived only | Not built: the published ratio covers the first stage only, while the schedule spends most of its time in the second. [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) for the control, plus genus-two arithmetic |
+| [#104](https://github.com/gabrielmongefranco/prime-capacitor/issues/104) | A two-point certificate for a recovered factor | Prototyped | Not built: the curve must carry the full torsion, which costs more to find than the routes already here. A certificate-format extension and its review |
+| [#105](https://github.com/gabrielmongefranco/prime-capacitor/issues/105) | The cost of reading boundary zeros | Prototyped | Not built: every route to the continuation needs the quantity being sought. A certified L-function evaluator near the imaginary axis |
+| [#106](https://github.com/gabrielmongefranco/prime-capacitor/issues/106) | The precision needed at the residue | Prototyped | Not built: precision is not the constraint, and an accurate enough estimate is equivalent to factoring. A certified evaluator at 1 with a two-sided error bound |
+| [#109](https://github.com/gabrielmongefranco/prime-capacitor/issues/109) | Certifying where two integer hulls differ | Prototyped | Not built: the hulls agree exactly where the minimizer is not a factor pair. An exact hull enumerator for the two control walks |
+| [#110](https://github.com/gabrielmongefranco/prime-capacitor/issues/110) | A weighted lattice count at two levels | Prototyped; the cost derived only | Not built: no walk was implemented or timed, and the difference of the counts is itself the factorization. An implementation of the published weighted walk |
+| [#111](https://github.com/gabrielmongefranco/prime-capacitor/issues/111) | Rational slopes over a short interval | Prototyped | Not built: the substitution shows it is Lehman’s method with a multiplier. Lehman and Hiary implementations for the comparison |
+| [#113](https://github.com/gabrielmongefranco/prime-capacitor/issues/113) | Restricted Fourier sums over the product | Measured | Closed: restriction destroys the peak rather than sharpening it. None |
 
 ### Conclusion
 

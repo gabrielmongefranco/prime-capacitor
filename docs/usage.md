@@ -1212,9 +1212,11 @@ worst at. Measured on one core of a 2026 Intel Xeon processor:
 | 266 bits, first family, u = 2^32 + 1 | 1,306 ms, one part of 164 bits left unsettled | 234 ms, every part settled |
 | 394 bits, first family, u = 2^48 + 1 | 1,665 ms, one part of 312 bits left unsettled | 158 ms, every part settled |
 
-Below about 260 bits `factor` settles these numbers on its own, so the split
-saves nothing there; above it, the split is the difference between a complete
-answer and an incomplete one.
+Those are two particular inputs, not a rule about width. The parts of a large
+member can still have small prime divisors that the search finds at once, so
+whether `factor` settles a member on its own depends on the number rather than
+on its size. What the split always gives is the algebraic factorization, at a
+cost that does not depend on how hard the parts are.
 
 The split itself costs very little. A value is rejected by one division by
 720,720 and six comparisons, which keeps about one odd number in 890 for the
@@ -1222,7 +1224,10 @@ first family and one in 250 for the second; only those reach a root. The two
 parts share no factor, the library checks that they multiply back to the value,
 and they carry the same statuses as the parts of `split_sophie_germain` above.
 They are not proven prime: pass a part with the status unknown to `is_prime` or
-`factor`.
+`factor`. A part of a large member can be wider than `is_prime` accepts, so
+check `part.value.bit_length()` against `maximum_big_integer_bits` first;
+above that width `is_prime` throws `std::length_error`. `factor` takes a part
+of any width, though it may leave it unresolved.
 
 ### Prime exponents of factorials and binomials
 
