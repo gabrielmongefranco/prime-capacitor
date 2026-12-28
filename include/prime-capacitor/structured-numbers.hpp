@@ -3,12 +3,13 @@ This file is part of Prime Capacitor
 structured-numbers.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-28
 Summary: C++17 interface for recognizing central binomial coefficients,
          Catalan numbers, and ternary Fuss-Catalan numbers from their value,
          for factoring any number with the bound that is enough for every
          member of those families, and for splitting numbers of the form
-         4y^4 + 1 into their two algebraic parts.
+         4y^4 + 1, and the two Aurifeuillean families, into their two
+         algebraic parts.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -295,8 +296,10 @@ PRIME_CAPACITOR_API std::optional<SophieGermainSplit> split_sophie_germain(const
 /// Which Aurifeuillean family a value belongs to.
 enum class AurifeuilleanFamily {
     /// x^4 + x^3 + x^2 + x + 1 with x = 5u^2, the fifth cyclotomic
-    /// polynomial at five times a square. Covers (5^(2k+1) - 1) / (5 - 1)
-    /// divided through, the 5^n - 1 column of the Cunningham tables.
+    /// polynomial at five times a square. When u is itself a power of five,
+    /// u = 5^j, the value is (5^(5(2j+1)) - 1) / (5^(2j+1) - 1), which is
+    /// where the family meets the 5^n - 1 column of the Cunningham tables.
+    /// Most members have no such form, since u is any whole number.
     fifth_at_five,
     /// y^2 - y + 1 with y = 3u^2, the sixth cyclotomic polynomial at three
     /// times a square. Covers the 3^n + 1 column of the same tables.
@@ -347,7 +350,7 @@ struct AurifeuilleanSplit {
 ///
 /// A root is taken only for a value that passes a remainder test: one
 /// division by 720,720 and then six comparisons. About one odd number in
-/// 1,010 reaches the fourth root of the fifth family, and one in 252 the
+/// 890 reaches the fourth root of the fifth family, and one in 250 the
 /// square root of the sixth.
 ///
 /// Before returning, the library checks that the parts multiply back to

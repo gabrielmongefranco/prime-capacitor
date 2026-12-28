@@ -3,11 +3,12 @@ This file is part of Prime Capacitor
 structured-numbers.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-28
 Summary: Recognizes central binomial coefficients, Catalan numbers, and
          ternary Fuss-Catalan numbers from their value, factors any number
          with the bound that is enough for every member of those families,
-         and splits numbers of the form 4y^4 + 1 into their two parts.
+         and splits numbers of the form 4y^4 + 1, and the two Aurifeuillean
+         families, into their two parts.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -504,8 +505,9 @@ bool holds(const std::uint32_t residue, const std::initializer_list<std::uint32_
 }
 
 /// The residues of x^4 + x^3 + x^2 + x + 1 with x = 5u^2, computed by
-/// running u over a full period of each modulus. About one odd number in
-/// 1,010 passes all six.
+/// running u over a full period of each modulus. Three of the eight odd
+/// residues modulo 16 pass, and the other five moduli cut that further, so
+/// about one odd number in 890 passes all six.
 bool may_be_fifth_at_five(const std::uint32_t residue) noexcept {
     return holds(residue % 16u, {1u, 5u, 13u}) && holds(residue % 9u, {1u, 4u, 7u}) &&
            residue % 5u == 1u && holds(residue % 7u, {1u, 2u, 4u}) &&
@@ -513,7 +515,7 @@ bool may_be_fifth_at_five(const std::uint32_t residue) noexcept {
 }
 
 /// The residues of y^2 - y + 1 with y = 3u^2, found the same way. About one
-/// odd number in 252 passes all six.
+/// odd number in 250 passes all six.
 bool may_be_sixth_at_three(const std::uint32_t residue) noexcept {
     return holds(residue % 16u, {1u, 5u, 7u, 15u}) && holds(residue % 9u, {1u, 7u}) &&
            holds(residue % 5u, {1u, 2u, 3u}) && holds(residue % 7u, {0u, 1u, 3u}) &&
@@ -570,13 +572,22 @@ std::optional<AurifeuilleanSplit> split_fifth_at_five(const BigInteger& value) {
 /// The split of y^2 - y + 1 at y = 3u^2, or no value.
 ///
 /// The square root recovers y because the value lies between (y - 1)^2 and
-/// y^2: it exceeds (y - 1)^2 by y - 2 and falls short of y^2 by y - 1. So
-/// the root is y - 1 for every y of at least 2.
+/// y^2: it exceeds (y - 1)^2 by y and falls short of y^2 by y - 1. So the
+/// root is y - 1 for every y of at least 2.
+///
+/// The membership test is written on the root r rather than on y = r + 1,
+/// because y^2 can need one bit more than the library can hold while the
+/// value itself fits: a value just below the largest representable one has
+/// a root of about half its width, whose successor squares to one bit too
+/// many. Substituting y = r + 1 into y^2 - y + 1 gives r^2 + r + 1, which
+/// is at most the largest representable value, so the test asks the same
+/// question in a form that cannot overflow.
 std::optional<AurifeuilleanSplit> split_sixth_at_three(const BigInteger& value) {
-    const BigInteger y = BigInteger::from_words(detail::integer_square_root(value.words())).plus(1);
-    if (y.times(y).minus(y).plus(1) != value) {
+    const BigInteger root = BigInteger::from_words(detail::integer_square_root(value.words()));
+    if (root.times(root).plus(root).plus(1) != value) {
         return std::nullopt;
     }
+    const BigInteger y = root.plus(1);
     const std::optional<BigInteger> u = square_part(y, 3);
     if (!u || *u < BigInteger(2)) {
         return std::nullopt;

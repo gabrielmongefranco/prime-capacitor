@@ -3,10 +3,11 @@ This file is part of Prime Capacitor
 test-structured-numbers.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-28
 Summary: Tests the recognizer for central binomial, Catalan, and ternary
          Fuss-Catalan numbers, the factoring with twice the bit length as
-         the bound, and the split of 4y^4 + 1, against values built by
+         the bound, and the splits of 4y^4 + 1 and of the two Aurifeuillean
+         families, against values built by
          exact recurrences and by Kummer's theorem.
 Notes: See README file for documentation and full license information.
 
@@ -633,7 +634,10 @@ void test_aurifeuillean() {
                            BigInteger(1));
         }
 
-        // u = 1 gives the part 1 in the sixth family, so it must be refused.
+        // The sixth family starts at u = 2, because u = 1 gives the value 7,
+        // whose smaller part would be 1. That value is below the smallest
+        // member of either family, so the size floor refuses it before the
+        // guard on u is consulted.
         const BigInteger sixth = sixth_at_three_value(u);
         const std::optional<AurifeuilleanSplit> sixth_split = prime_capacitor::split_aurifeuillean(sixth);
         if (raw == 1) {
@@ -646,6 +650,7 @@ void test_aurifeuillean() {
             CHECK_EQUAL_AT(raw, sixth_split->u, u);
             CHECK_EQUAL_AT(raw, sixth_split->smaller.value.times(sixth_split->larger.value), sixth);
             CHECK_AT(raw, sixth_split->smaller.value > BigInteger(1));
+            CHECK_AT(raw, sixth_split->smaller.value <= sixth_split->larger.value);
             CHECK_EQUAL_AT(raw, prime_capacitor::gcd(sixth_split->smaller.value,
                                                                         sixth_split->larger.value),
                            BigInteger(1));
@@ -693,6 +698,31 @@ void test_aurifeuillean() {
         }
     }
 
+    // The sixth cyclotomic polynomial at an argument that is not three times
+    // a square must be refused. Without that check a non-member reaches the
+    // part arithmetic, where it throws rather than returning no value.
+    for (std::uint64_t argument = 2; argument <= 400; ++argument) {
+        const BigInteger y(argument);
+        const BigInteger value = y.times(y).minus(y).plus(1);
+        bool is_three_times_square = argument % 3 == 0;
+        if (is_three_times_square) {
+            const std::uint64_t rest = argument / 3;
+            std::uint64_t root = 0;
+            while ((root + 1) * (root + 1) <= rest) {
+                ++root;
+            }
+            is_three_times_square = root * root == rest && root >= 2;
+        }
+        const std::optional<AurifeuilleanSplit> split = prime_capacitor::split_aurifeuillean(value);
+        if (is_three_times_square) {
+            CHECK_AT(argument, split.has_value());
+        } else if (split) {
+            // Acceptable only if it matched the other family instead.
+            CHECK_EQUAL_AT(argument, split->family, AurifeuilleanFamily::fifth_at_five);
+            CHECK_EQUAL_AT(argument, split->smaller.value.times(split->larger.value), value);
+        }
+    }
+
     // Everything below the smallest member is refused, and a value of the
     // full capacity never throws.
     for (std::uint64_t small = 0; small < 133; ++small) {
@@ -702,14 +732,31 @@ void test_aurifeuillean() {
     const BigInteger all_ones = BigInteger::power_of_two(capacity - 1).minus(1).times(2).plus(1);
     CHECK(!prime_capacitor::split_aurifeuillean(all_ones).has_value());
 
-    // A value far larger than anything the search could split.
+    // Values whose square root is the largest the library can hold. Asking
+    // whether such a value is y^2 - y + 1 by squaring y would need one bit
+    // more than the capacity and throw, so the question has to be asked on
+    // the root instead. All ones above does not reach this, because its
+    // remainder rules it out before any root is taken; these values do.
+    const BigInteger half = BigInteger::power_of_two(capacity / 2);
+    CHECK(!prime_capacitor::split_aurifeuillean(half.times(half.minus(1)).plus(1)).has_value());
+    const BigInteger window = half.minus(1).times(half.minus(1));
+    for (std::uint64_t offset = 0; offset < 600; ++offset) {
+        CHECK_AT(offset, !prime_capacitor::split_aurifeuillean(window + BigInteger(offset)).has_value());
+    }
+
+    // Values far larger than anything the search could split, in both
+    // families.
     const BigInteger large_u = BigInteger::power_of_two(64).plus(1);
-    const BigInteger large = fifth_at_five_value(large_u);
-    const std::optional<AurifeuilleanSplit> large_split = prime_capacitor::split_aurifeuillean(large);
-    CHECK(large_split.has_value());
-    if (large_split) {
-        CHECK_EQUAL(large_split->u, large_u);
-        CHECK_EQUAL(large_split->smaller.value.times(large_split->larger.value), large);
+    for (int family = 0; family < 2; ++family) {
+        const BigInteger large =
+            family == 0 ? fifth_at_five_value(large_u) : sixth_at_three_value(large_u);
+        const std::optional<AurifeuilleanSplit> large_split = prime_capacitor::split_aurifeuillean(large);
+        CHECK_AT(family, large_split.has_value());
+        if (large_split) {
+            CHECK_EQUAL_AT(family, large_split->u, large_u);
+            CHECK_EQUAL_AT(family, large_split->smaller.value.times(large_split->larger.value), large);
+            CHECK_AT(family, large_split->smaller.value <= large_split->larger.value);
+        }
     }
 }
 

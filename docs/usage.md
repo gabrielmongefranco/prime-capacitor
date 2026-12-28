@@ -1217,8 +1217,8 @@ saves nothing there; above it, the split is the difference between a complete
 answer and an incomplete one.
 
 The split itself costs very little. A value is rejected by one division by
-720,720 and six comparisons, which keeps about one odd number in 1,010 for the
-first family and one in 252 for the second; only those reach a root. The two
+720,720 and six comparisons, which keeps about one odd number in 890 for the
+first family and one in 250 for the second; only those reach a root. The two
 parts share no factor, the library checks that they multiply back to the value,
 and they carry the same statuses as the parts of `split_sophie_germain` above.
 They are not proven prime: pass a part with the status unknown to `is_prime` or
