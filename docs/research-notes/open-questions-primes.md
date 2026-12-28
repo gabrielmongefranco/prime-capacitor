@@ -700,44 +700,47 @@ millisecond proof rather than 83%. Only the deep tier is mentioned in the
 research page, so the documented conclusion rests on the worse of the two
 measurements.
 
-Measured against what a presieve would actually replace, and still negative,
-though by less than a first measurement suggested.
+Measured against what a presieve would actually replace, at the widths where
+both sides have numbers, and it loses at every one of them.
 
-The number that decides it is how much of a search a presieve can touch at all.
+The shallow tier of `experiment-evidence/06-miller-rabin/sieve-overhead.tsv`
+holds medians by candidate width, not one figure: 0.022195 milliseconds at 128
+bits, 0.025405 at 256 and 0.035310 at 512, with no samples at 768. Those are the
+only presieve costs that can be used, and only at those three widths.
+
+Against them stand two things measured here. A candidate that survives the sieve
+to 4,096 and is then rejected costs 0.0068 milliseconds at 128 bits, 0.0144 at
+256 and 0.0504 at 512. And a search reaches 7.0 such survivors at 128 bits, 10.1
+at 256 and 33.5 at 512, counted over twenty searches at each width.
+
+A deeper sieve would pay its own cost on every survivor and save the rejection
+of about two in five of them, since survival runs with the reciprocal of the
+logarithm of the sieve bound. That gives:
+
+| Width | Survivors | Rejections saved | Presieve cost | Net | Share of the search |
+|---|---|---|---|---|---|
+| 128 bits | 7.0 | 0.019 ms | 0.155 ms | -0.136 ms | -12.7% |
+| 256 bits | 10.1 | 0.058 ms | 0.257 ms | -0.198 ms | -2.3% |
+| 512 bits | 33.5 | 0.675 ms | 1.183 ms | -0.508 ms | -0.4% |
+
+So it is a loss at every width that has been measured, and worst where the
+headroom is largest. For the presieve to break even it would have to cost less
+than two fifths of the rejection it replaces, and at 512 bits, where it is
+closest, it costs 0.035 against a rejection of 0.050.
+
+The headroom explains why the loss shrinks rather than turning into a gain.
 Everything other than the proof of the answer is 24.0% of `next_prime` at 128
 bits, 6.1% at 192, 4.0% at 256, 1.3% at 512 and 1.4% at 768. The proof of the
 one number that turns out to be prime is the rest, and no screening change can
-reach it. A deeper sieve removes about two candidates in five, since survival
-runs with the reciprocal of the logarithm of the sieve bound, so the most it can
-win is about a tenth of a search at 128 bits and under a hundredth from 256 bits
-up.
+reach it, so by 512 bits even a presieve that cost nothing could win only about
+one part in two hundred.
 
-The per-candidate comparison is closer than that, and cuts both ways. A
-candidate that survives the sieve to 4,096 and is then rejected costs 0.0068
-milliseconds at 128 bits, 0.0144 at 256, 0.0504 at 512 and 0.1232 at 768,
-against 0.0256 milliseconds for the cheapest presieve tier in the raw file. So
-at the smaller sizes the presieve costs more than the rejection it would
-replace, and at 512 bits and above it costs less. Taking the 768-bit case, where
-it looks best: about 32 candidates survive the existing sieve in a typical gap,
-removing two in five of them saves about 1.6 milliseconds, and the presieve
-itself costs about 0.8, for a net gain near 0.8 milliseconds in a search of 738.
-That is one part in a thousand, because the proof of the answer is 727 of those
-738 milliseconds.
-
-So the conclusion stands on the headroom alone, not on the per-candidate
-figures, and both parts of it depend on the width. At 128 bits the ceiling is
-the largest, about a tenth of a search, but the presieve there costs nearly four
-times the rejection it would replace, so the ceiling is out of reach. At 768
-bits the presieve is the cheaper side, but the ceiling has fallen to about a
-hundredth and the measured net is a tenth of that. Neither end is worth
-building, for opposite reasons, and the one-part-in-a-thousand figure belongs to
-the 768-bit case and to the per-candidate cost model, not to every width.
-
-The batch case the issue actually asks about is still unmeasured. Amortizing the
-product across a stream could only improve the presieve side of the comparison,
-which would matter most at 128 bits where the presieve is currently too
-expensive; what it cannot change is the headroom, which is what bounds the
-result at every width. The shape of the result matches
+Two things are deliberately not claimed. There is no 768-bit presieve sample, so
+no net figure is given at that width. And the batch case the issue actually asks
+about is still unmeasured: amortizing the product across a stream can only
+reduce the presieve side of the table above, which is where it would have to
+help, but it cannot touch the headroom that bounds the result at every width.
+The shape of the result matches
 [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66), screening
 candidates in parallel, which was closed for the same reason: the screening is
 not where the time goes. Evidence: measured, not built.
