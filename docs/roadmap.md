@@ -149,9 +149,14 @@ measured speed.
 
 #### Open items
 
-- **ECPP above about 3,000 bits.** A larger table of class polynomials, other
-  class invariants, or discriminants built from products of small prime
-  discriminants would let ECPP reach further.
+- **ECPP above about 3,000 bits.** Other class invariants, or discriminants
+  built from products of small prime discriminants, would let ECPP reach
+  further. A larger table is measured and ruled out: covering the three
+  discriminants one real 1,536-bit proof asked for needs class number 29, which
+  takes the compiled table from 0.64 MB to 4.91 MB and still leaves a ceiling.
+  Computing each polynomial when the prover selects it is the route left. The
+  figures are in
+  [open research questions on finding and proving primes](research-notes/open-questions-primes.md).
 - **A checker in a proof assistant.** The certificate format has one fixed
   grammar with no options, so a checker written in Lean could read it. That
   belongs to work area 2.

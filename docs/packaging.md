@@ -230,7 +230,9 @@ much smaller depends entirely on which corner. Against that, the figures count t
 alone: the C++ standard library, the board's startup code, its linker script, the rest of
 the firmware and the heap that large numbers need are all on top. Most of the total is one
 table, the class polynomials the elliptic curve proof uses, which take about two thirds of
-it; a program that never proves a large prime would leave that table behind.
+it; a program that never proves a large prime would leave that table behind. That share is
+also why the table has not grown: raising it to class number 29 would add about 4.3 MB,
+which every package would carry.
 
 So treat the table as a ceiling and the two needs above as the real answer. Even at the
 ceiling the comparison is stark. The 8-bit boards, such as the Uno R3 and the original

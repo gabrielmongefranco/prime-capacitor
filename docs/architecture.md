@@ -1079,7 +1079,8 @@ same certificate for every thread count.
   the compiled table adds about 0.66 MB to the library.
 - **Reach.** With this table ECPP proved 10 of 10 random primes at 1,024 bits,
   9 of 10 at 1,536 bits and 7 of 10 at 2,048 bits, and none above about 3,000
-  bits. Larger tables or other class invariants would reach further.
+  bits. Other class invariants would reach further. A larger table would too,
+  but it buys less than it costs: see design decision 7 below.
 - **Soundness.** A step proves its number prime from the curve, the point, m
   and q alone. The discriminant, the class polynomial and the claim that m is
   the number of points are not part of the proof, so an error in any of them
@@ -1134,7 +1135,15 @@ This section lists the main design choices for the proofs, each with its reason.
    IFMA. ECPP is never the standard choice, because its time varies with the
    number and it can answer unknown.
 7. **The class polynomial table stops at class number 16.** It is computed
-   offline and checked by tests, and the proof does not depend on it.
+   offline and checked by tests, and the proof does not depend on it. The limit
+   is a size decision rather than a mathematical one. Raising it to class
+   number 29, which is what one real 1,536-bit proof needed, would take the
+   compiled table from 0.64 MB to 4.91 MB and the source file from 1.83 MB to
+   13.7 MB, and the cost per added class number keeps growing: class number 28
+   alone adds more coefficient words than the whole present table. Since the
+   class polynomials are already about two thirds of the library, a table large
+   enough to matter would make the library several times its size and still
+   leave a ceiling.
 8. **Limits.** APR-CL accepts 4,096 bits and ECPP 16,384 bits. A certificate
    has lines of at most 5,000 bytes, numbers of at most 4,933 digits, at most
    32 MiB and at most 2^28 units of work, so that a valid certificate cannot
