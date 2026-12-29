@@ -739,21 +739,32 @@ clock starts after its own setup, so the recurrence column is not a measured
 speedup of an integrated interface. The setup left out builds the same
 16,384-point plan that the fresh-plan column above pays for, which is under a
 millisecond against tens of seconds of rounds, so it does not explain the
-difference either way. And this prototype is itself not the fastest possible,
-and it is not even stable against its own build. An independent run on a Xeon
-Platinum 8573C reported 132.6 microseconds for a kept-plan square at 131,072
-bits on a value with every bit set. This one takes 352 on that same pattern and
-352 on a dense random value: unlike the ordinary transform above, its
-butterflies are branch-free, so the input pattern does not change their cost
-and does not account for the gap. Splitting this program's kernel into its own
-translation unit, with no change to the code, ran the 131,071 recurrence in
-38.4 seconds rather than 48.4. So the measured column here is one build of one
-implementation's number, not a bound in either direction.
+difference either way.
+
+And this prototype is not the fastest possible, nor even stable against its own
+build. The [review of this work](https://github.com/gabrielmongefranco/prime-capacitor/pull/138#pullrequestreview-6537690492)
+published a vector kernel of its own, which was rebuilt from that source and
+rerun here on the same pinned core. Every square it produced agreed with the
+library at 131,072, 262,144, 524,288 and 1,048,576 bits, on an all-ones input
+and a dense one alike. Measured against its own library column, which is the
+only sound way to compare two programs, it is 3.95 times faster than the
+shipped square at 131,072 bits on a dense input, 585 microseconds against 148,
+and 8.60 times faster at 1,048,576, 13,376 against 1,555. The same ratios for
+this prototype are 1.78 and 4.13, so the published kernel is about twice as
+fast as this one at both widths, on this machine. The figure of 132.6 microseconds quoted in that review was taken on a
+faster processor and on a value with every bit set; this prototype costs 352 on
+that pattern as well as on a dense one, because its butterflies are branch-free,
+so the input pattern does not account for the difference. Splitting this
+program's kernel into its own translation unit, with no change to the code, ran
+the 131,071 recurrence in 38.4 seconds rather than 48.4. So the measured column
+here is one build of one implementation's number, not a bound in either
+direction.
 
 What this settles and what it does not. It settles that the shipped square is
 not the right one at every width the library accepts: on a processor with this
-instruction, a transform beats it at the public input limit, by about a factor
-of 1.8 on the square and 1.3 on a whole recurrence. It does not settle that
+instruction, a transform beats it at the public input limit, by a factor of 1.8
+on the square and 1.3 on a whole recurrence for this prototype, and 3.9 on the
+square for the faster kernel measured beside it. It does not settle that
 such a path should ship. That needs a runtime check for the instruction, a
 scalar fallback, agreement with the existing path on a corpus rather than two
 exponents, and a decision about carrying a second squaring route for one
