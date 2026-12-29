@@ -11,7 +11,7 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-This page records ten research questions that are now closed. Seven of them were
+This page records eleven research questions that are now closed. Eight of them were
 measured or worked out far enough to show that the library should not change, and
 three closed because the work shipped. Each section says what was asked, what was
 measured, and how far the answer really reaches. Read it before you reopen any of
@@ -246,6 +246,60 @@ have to be tested against independently verified prime gaps, and compared with
 `next_prime` including the cost of setting the engine up, not just the cost of the
 queries.
 
+### A deeper greatest common divisor presieve across a stream of candidates
+
+Issue [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) asked
+whether removing candidates with a single greatest common divisor against a large
+product of small primes pays once the cost is spread over a whole stream. The library
+already screens: `search_for_prime` in `src/big-primality.cpp` marks multiples of every
+odd prime below 4,096, and the public `is_prime` tries odd primes below 1,024. The
+question was whether going deeper, to 65,536 or to 1,048,576, earns its cost.
+
+The raw file, `experiment-evidence/06-miller-rabin/sieve-overhead.tsv`, holds 60 rows:
+three candidate widths by two product sizes by ten observations. The two products are
+the two sieve bounds, 94,027 bits for every prime through 65,536 and 1,510,928 bits for
+every prime through 1,048,576. Median cost per candidate is 0.022195, 0.025405 and
+0.035310 milliseconds for the shallower product at 128, 256 and 512 bits, and 0.390413,
+0.367475 and 0.669143 for the deeper one.
+
+Each bound has to be paired with its own yield. Among candidates that already survive
+screening to 4,096, extending to 65,536 removes 24.86 percent and extending to
+1,048,576 removes 39.87 percent, each being one minus the product of (1 - 1/p) over the
+primes that extension adds. Paired that way, a presieve charged to every candidate
+loses at every width measured: 13.4, 2.5 and 0.6 percent of a search for the shallower
+product, and 253.6, 41.6 and 16.5 percent for the deeper one. To break even the
+shallower tier would have to cost under 0.0017 milliseconds a candidate at 128 bits,
+0.0036 at 256 and 0.0125 at 512. It costs 0.022, 0.025 and 0.035.
+
+The reason is headroom rather than the price of a division. Everything other than the
+proof of the answer is 24.0 percent of `next_prime` at 128 bits, 6.1 at 192, 4.0 at
+256, 1.3 at 512 and 1.4 at 768. The proof of the one candidate that turns out to be
+prime is the rest, and no screening change reaches it. That is the same arithmetic that
+closed [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66).
+
+The batch case the issue asks about was not measured, and the answer there is weaker.
+Amortizing the product can only lower the cost column, never raise what is saved, so
+the figure to compare a batch against is the saving with a presieve that cost nothing:
+1.11 percent at 128 bits and 0.32 at 512 for the shallower product, 1.77 and 0.51 for
+the deeper one. Those are model estimates for one candidate stream rather than a
+ceiling, because the hit fraction is the expected rate for uniform residues rather than
+the hits a stream actually has, and the cost charged to a removed candidate is the mean
+cost of all rejections rather than of the candidates a presieve removes. An independent
+batch replay on other hardware found the shallower product a small win at 512 bits,
+worth 0.103 percent of search processor time in 15 of 15 paired blocks, and a loss at
+128 and 256.
+
+Anyone building the batch case should know that `batch_gcd_words` does not answer this
+question. It gives, for each value, the greatest common divisor of that value with the
+product of all the other values in the batch, which is the weak-key problem it cites. A
+presieve needs every candidate against one fixed product of small primes. The
+`reciprocal_of` and `remainder_by_reciprocal` routines beside it are reusable, but the
+product tree and the descent over it would have to be written.
+
+The full measurement, including the tables above and what the earlier analysis got
+wrong, is in
+[Open research questions on finding and proving primes](open-questions-primes.md).
+
 ### Factor extraction from the unit slice of a quadratic cone
 
 Issue [#107](https://github.com/gabrielmongefranco/prime-capacitor/issues/107) proposed
@@ -345,13 +399,14 @@ square form factorization on the same inputs and came in below N^(1/4).
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Step by twice the order when searching for factors of a Fermat number? | Yes, and it shipped. Every prime factor of 2^(2^j) + 1 with j of at least 2 is 1 modulo 2^(j+2), so half the candidates can never be factors. For 2^64 + 1 up to 2^30 the candidate count falls from 8,388,607 to 4,194,303. | Nothing for base 2. Widening it to base 4, or to any other power of two, needs its own proof and its own measurement. |
 | [#80](https://github.com/gabrielmongefranco/prime-capacitor/issues/80) | Use a smaller witness bound for the exact Miller-Rabin test? | No. Built and measured, then left out, because the exactness would rest on an unreviewed lemma and the saving is 7 to 13 percent. See [the page on it](smaller-witness-bound.md). | A number theorist's review of the containment lemma. |
 | [#83](https://github.com/gabrielmongefranco/prime-capacitor/issues/83) | Find the least prime above an integer by bisection on exact prime counts? | No. Bisection lost to direct search by four to five orders of magnitude, and a prefix query would have to cost about 19 nanoseconds to match it. | A published counting engine with finite operation and memory estimates over a useful input range. |
+| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | Remove candidates with one greatest common divisor against a large product of small primes? | No for an ordinary search. Paired with its own yield, each bound loses at every width measured, from 13.4 down to 0.6 percent of a search for the shallower product and 253.6 down to 16.5 for the deeper one, because everything outside the final proof is at most 24 percent of a search. | An end-to-end measurement of a named workload, with the product build, boundary primes and failed-batch cleanup charged, showing a repeatable gain of a few percent. |
 | [#107](https://github.com/gabrielmongefranco/prime-capacitor/issues/107) | Split N from the integer points on the unit slice of the cone u^2 - v^2 = 4Nz^2? | No. For odd N the slice is Fermat's difference of squares, which the library already has, and points above the slice such as (19, -11, 2) for N = 15 dehomogenize to fractions such as 30 / 4. | A cheap way to produce integer points at z > 1 that dehomogenize to whole numbers, beating `fermat_search` on the same inputs. |
 | [#108](https://github.com/gabrielmongefranco/prime-capacitor/issues/108) | Count lattice points in the one-unit hyperbola shell instead of dividing? | No. Each term of the count is 1 exactly when d divides N, so it is trial division, and the tangent bound is 1 column at the balanced point. | A certified interval-count oracle that beats direct divisibility on the same endpoints with region building and divisor verification charged. |
 | [#112](https://github.com/gabrielmongefranco/prime-capacitor/issues/112) | Produce useful square roots of 1 by walking the topograph of x^2 - Ny^2? | No. Every basis the walk visits has discriminant 4N, so the walk adds no information, and the Pell solution it waits for already drives Shanks' square form factorization. | Measured steps to a useful relation, below N^(1/4), against Shanks' square form factorization on the same inputs. |
 
 ### Conclusion
 
-Seven of these ten questions were answered no, and the library stays as it is. Three
+Eight of these eleven questions were answered no, and the library stays as it is. Three
 shipped, and their real parameters are recorded above. If you are thinking about any of
 them again, start from the last column of the table above, because the rest of the work
 has already been done and repeating it will not change the answer. The scripts and raw

@@ -11,9 +11,12 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-This page collects the research questions about finding and proving primes that
-are still open. Each one has a GitHub issue, and each is open because the thing
-it asks for has not been built or has not been measured. The page records the
+This page collects the research questions about finding and proving primes, most
+of which are still open because the thing each asks for has not been built or
+has not been measured. It keeps the full measurement for a question even after
+its issue closes, so nothing is lost; the decision for a closed one is in
+[Research questions already settled](settled-questions.md), and the current
+state of any issue is on GitHub rather than here. The page records the
 mathematics, every figure that was measured, and what a person would have to
 settle before starting. Nothing here is a promise about a release.
 
@@ -795,7 +798,7 @@ one 50-bit prime covers them in the second, both checked against the library's
 own square at every width timed, so nothing is rounded and no floating-point
 bound is needed. Evidence: measured, not built.
 
-### Issue #81: a deeper GCD presieve across a stream of candidates
+### Issue #81: a deeper GCD presieve across a stream of candidates, now closed
 
 Issue [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) asks
 whether removing candidates with a single greatest common divisor against a large
@@ -909,7 +912,9 @@ The shape of the result matches
 [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66), screening
 candidates in parallel, which was closed for the same reason: the screening is
 not where the time goes. For an ordinary search the recommendation stands, which
-is to skip the presieve. Evidence: measured, not built.
+is to skip the presieve, and the issue closed on that. Evidence: measured, not
+built; the decision is recorded in
+[Research questions already settled](settled-questions.md).
 
 
 A presieve has two correctness traps. If `gcd(n, P_B)` equals `n`, the whole
@@ -965,17 +970,17 @@ own product tree and descent over them.
 
 ### Conclusion
 
-Thirteen questions remain open. Six concern elliptic-curve proofs, where the
+Twelve questions remain open. Six concern elliptic-curve proofs, where the
 largest measured cost is polynomial powering in issue #70 and the hardest
 blocking piece of work is class polynomials inside the library in issue #68. Four
 concern prime generation, where the pieces exist in the library and what is
-missing is a generator layer. Three concern arithmetic and bounds, where the
-two that have now been measured, the transform in issue #78 and the presieve in
-issue #81, both need a decision rather than another run: whether to carry a
-second squaring route for one processor family, and whether any real workload
-keeps enough candidates for a batch presieve to matter. To pick one up, open its
-issue, read the matching section above, and re-measure against the current
-library before trusting any figure that predates pull requests #117 to #122.
+missing is a generator layer. Two concern arithmetic and bounds. The third one
+there, the presieve of issue #81, has had its decision and its issue is closed:
+skip it for an ordinary search. The transform of issue #78 was measured too and
+still needs one, namely whether to carry a second squaring route for a single
+processor family. To pick one up, open its issue, read the matching section
+above, and re-measure against the current library before trusting any figure
+that predates pull requests #117 to #122.
 
 ### Additional resources
 
