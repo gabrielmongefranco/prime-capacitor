@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 structured-numbers.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-28
+Last Modified: 2026-12-29
 Summary: Recognizes central binomial coefficients, Catalan numbers, and
          ternary Fuss-Catalan numbers from their value, factors any number
          with the bound that is enough for every member of those families,
@@ -579,8 +579,12 @@ std::optional<AurifeuilleanSplit> split_fifth_at_five(const BigInteger& value) {
 /// y^2 can need one bit more than the library can hold while the value
 /// itself fits: a value just below the largest representable one has a root
 /// of about half its width, whose successor squares to one bit too many.
-/// Since y^2 - y + 1 is y(y - 1) + 1, the same question has a form whose
-/// largest intermediate is below the value being tested.
+/// Since y^2 - y + 1 is y(y - 1) + 1, the same question has a form that
+/// always fits: any value the library can hold is below 2^2097152, so its
+/// root puts y at 2^1048576 or less, and y(y - 1) + 1 is then below 2^2097152
+/// as well. The intermediate is bounded by the capacity, not by the value
+/// being tested, which it can exceed: for a square input r^2 the root gives
+/// y = r + 1, and r(r + 1) is larger than r^2.
 std::optional<AurifeuilleanSplit> split_sixth_at_three(const BigInteger& value) {
     const BigInteger y = BigInteger::from_words(detail::integer_square_root(value.words())).plus(1);
     if (y.times(y.minus(1)).plus(1) != value) {

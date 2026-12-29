@@ -100,19 +100,9 @@ current round of work.
 ### Factoring
 
 This is a later phase. The ideas below are recorded so they are not lost.
-Six of them are in the library: the cofactor shapes of
-[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86), the
-divisor of
-[#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), the
-certified order of
-[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), the
-factor sums of
-[#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96), the
-cube bound of
-[#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) and the
-Fermat stride of
-[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99). The
-rest are unbuilt. The
+Several are in the library and the rest are unbuilt; the status column of the
+table below says which is which, issue by issue, and is the one place that
+count is kept. The
 [factoring research report](prime-factor-research.md) carries the detail. The
 project's existing [factoring guide](../factoring-and-proofs.md) and
 [factoring research page](../research-factoring.md) describe what the library
@@ -190,9 +180,9 @@ Counted as issues, twenty-four sit on the prime side. Seven are now in the
 library, four were measured and closed without a change, and thirteen are still
 open, each with its own section in
 [Open research questions on finding and proving primes](open-questions-primes.md).
-Twenty-eight factoring ideas are recorded for a later phase. Three of them are
-closed, three are now in the library, and the other twenty-two are open. The
-twenty-five that are not closed are described in
+Twenty-nine factoring ideas are recorded for a later phase; the status column of
+the factoring table above says which are in the library, which are closed and
+which are still open. All but the closed ones are described in
 [Open research questions on factoring](open-questions-factoring.md). To pick up
 any one of them, open its issue and read the section the table points to.
 

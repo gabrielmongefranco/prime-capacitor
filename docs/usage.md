@@ -1197,9 +1197,13 @@ expanded integer and returns u and the two parts.
 | `fifth_at_five` | x^4 + x^3 + x^2 + x + 1 with x = 5u^2 | (x^2 + 3x + 1) - 5u(x + 1) and (x^2 + 3x + 1) + 5u(x + 1) |
 | `sixth_at_three` | y^2 - y + 1 with y = 3u^2 | 3u^2 - 3u + 1 and 3u^2 + 3u + 1 |
 
-These are the 5^n - 1 and 3^n + 1 columns of the Cunningham tables. The first
-family needs u of at least 1 and the second u of at least 2, since u = 1 there
-would make the smaller part 1.
+Each family meets a Cunningham column in one special case. When u is itself a
+power of five, u = 5^j, the first family's value is
+(5^(5(2j+1)) - 1) / (5^(2j+1) - 1), which is a 5^n - 1 entry; when u is a power
+of three the second family's value is (3^(3(2j+1)) + 1) / (3^(2j+1) + 1), a
+3^n + 1 entry. Most members have neither form, since u is any whole number. The
+first family needs u of at least 1 and the second u of at least 2, since u = 1
+there would make the smaller part 1.
 
 This is worth doing because nothing else in the library finds these splits once
 they grow. Every prime factor of such a number has order 5 or 6 for its base, so

@@ -3,7 +3,7 @@ This file is part of Prime Capacitor
 structured-numbers.hpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-28
+Last Modified: 2026-12-29
 Summary: C++17 interface for recognizing central binomial coefficients,
          Catalan numbers, and ternary Fuss-Catalan numbers from their value,
          for factoring any number with the bound that is enough for every
@@ -302,7 +302,10 @@ enum class AurifeuilleanFamily {
     /// Most members have no such form, since u is any whole number.
     fifth_at_five,
     /// y^2 - y + 1 with y = 3u^2, the sixth cyclotomic polynomial at three
-    /// times a square. Covers the 3^n + 1 column of the same tables.
+    /// times a square. When u is itself a power of three, u = 3^j, the value
+    /// is (3^(3(2j+1)) + 1) / (3^(2j+1) + 1), which is where the family meets
+    /// the 3^n + 1 column of the same tables. As with the fifth family, most
+    /// members have no such form.
     sixth_at_three,
 };
 
