@@ -48,16 +48,15 @@ results. They agreed on all seven decisions.
 Four further pages hold the detail that used to live only in the issue tracker.
 
 - [Open research questions on finding and proving primes](open-questions-primes.md)
-  takes each prime-side idea that is still open and says what it is, what has been
-  measured, and what a person would have to build or settle first.
+  takes each prime-side idea and says what it is, what has been measured, and what
+  a person would have to build or settle first. Most are still open, and it keeps
+  the measurement for one after its issue closes.
 - [Open research questions on factoring](open-questions-factoring.md) does the same
-  for the factoring ideas, which are a later phase. Two of them,
-  [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) and
-  [#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), are in
-  the library; the rest are not built.
+  for the factoring ideas, which are a later phase. The status column of the
+  factoring table below says which of them are in the library.
 - [Research questions already settled](settled-questions.md)
   records the ideas that were measured far enough to decide against them, and the
-  two that shipped, with the evidence that would reopen each.
+  three that shipped, with the evidence that would reopen each.
 - [Measurements and ideas from the project's history](engineering-history.md)
   recovers the work the project tried and then dropped, replaced or never finished,
   including the constants chosen from benchmarks whose tables live in the source.
@@ -92,7 +91,7 @@ current round of work.
 | [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78) | Compare exact transform squaring with Karatsuba for giant Mersenne primes | low | Measured, not built | Two transforms measured, reconstruction included, each checked against the library at every width timed. An ordinary one costs 7.9 times the shipped square at the 131,072-bit input limit on a dense input. A vector one using the 52-bit multiply-add is 1.8 times faster than the shipped square at that same limit, and runs the whole recurrence at exponent 131,071 in 48.4 seconds against 61.7. So the shipped square is not the right one at every width the library accepts, on that processor family. What stays open is whether to carry a second squaring route for it. [Detail](open-questions-primes.md). |
 | [#79](https://github.com/gabrielmongefranco/prime-capacitor/issues/79) | Use the large-modulus arithmetic for Proth powers when it wins | medium | In the library ([pull request #122](https://github.com/gabrielmongefranco/prime-capacitor/pull/122)) | Measured: the schoolbook arithmetic squares in place while the large-modulus one allocates, which puts the crossover at 320 words rather than the 192 that ordinary powers use. From there it wins, and `is_prime` on a 28,673-bit Proth number fell from 3.68 to 2.86 seconds. |
 | [#80](https://github.com/gabrielmongefranco/prime-capacitor/issues/80) | Review a smaller finite witness bound for the exact Miller-Rabin test | medium | Closed | Built and measured, then left out on purpose: it would make the library's exactness rest on a lemma no number theorist has reviewed, no test can confirm such a limit, and the saving is 7 to 13 percent. The mathematics, the figures and what a future attempt would need are in [a page of its own](smaller-witness-bound.md). [Detail](settled-questions.md). |
-| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | Measure when a deeper GCD presieve pays across many prime candidates | low | Measured, not built | Measured at the three widths where the raw file has presieve costs, with each sieve bound paired to its own yield: a net loss at every width, -13.4% of a search at 128 bits, -2.5% at 256 and -0.6% at 512 for the shallower bound, and seventeen to twenty-nine times worse for the deeper one. A presieve costing nothing is estimated to win 1.11% at 128 bits and 0.32% at 512 with the shallower bound, or 1.77% and 0.51% with the deeper one, on this candidate stream; those are model estimates built from an expected hit rate and a mean rejection cost, so they are the figure to compare a batch against rather than a bound on it. Skip it for an ordinary search. [Detail](open-questions-primes.md). |
+| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | Measure when a deeper GCD presieve pays across many prime candidates | low | Closed | Measured at the three widths where the raw file has presieve costs, with each sieve bound paired to its own yield: a net loss at every width, -13.4% of a search at 128 bits, -2.5% at 256 and -0.6% at 512 for the shallower bound, and seventeen to twenty-nine times worse for the deeper one. A presieve costing nothing is estimated to win 1.11% at 128 bits and 0.32% at 512 with the shallower bound, or 1.77% and 0.51% with the deeper one, on this candidate stream; those are model estimates built from an expected hit rate and a mean rejection cost, so they are the figure to compare a batch against rather than a bound on it. Skip it for an ordinary search. [Detail](open-questions-primes.md), [decision](settled-questions.md). |
 | [#82](https://github.com/gabrielmongefranco/prime-capacitor/issues/82) | Share Miller–Rabin tail squarings across lanes when the odd part is short | high | In the library ([pull request #121](https://github.com/gabrielmongefranco/prime-capacitor/pull/121)) | Each factor of two in n - 1 costs about 5.6 ordinary squarings, because the tail runs one base at a time. Kept only if a build confirms the gain. |
 | [#83](https://github.com/gabrielmongefranco/prime-capacitor/issues/83) | Evaluate exact interval queries as a way to find the least prime above an integer | low | Closed | The published result is explicitly asymptotic, and bisection with the oracles available today loses to direct search by a factor of 10,000 or more. [Detail](settled-questions.md). |
 | [#84](https://github.com/gabrielmongefranco/prime-capacitor/issues/84) | Evaluate batch remainder trees across candidate ECPP curve orders | low | Open | Elliptic-curve proofs. Not measured by either study. [Detail](open-questions-primes.md). |
@@ -179,7 +178,7 @@ geometric ideas are closed, and the reasons are in
 
 Seven ideas for finding and proving primes were studied twice and decided.
 Counted as issues, twenty-four sit on the prime side. Seven are now in the
-library, four were measured and closed without a change, and thirteen are still
+library, five were measured and closed without a change, and twelve are still
 open, each with its own section in
 [Open research questions on finding and proving primes](open-questions-primes.md).
 Twenty-nine factoring ideas are recorded for a later phase; the status column of
