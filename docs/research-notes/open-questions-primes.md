@@ -603,9 +603,14 @@ assume this and never state it.
 A fair comparison has to put transform setup, carry propagation and exact
 reconstruction inside the cost of one complete Lucas-Lehmer round rather than
 outside it. It should report setup cost separately from the cost of a round
-that reuses it, CPU for each complete round, and the final answers for both a
-prime and a composite exponent, on dense states rather than on a value whose
-bits are all set. The measurements below do all of that except scratch bytes. The
+that reuses it, the cost of each complete round, and the final answers for both
+a prime and a composite exponent, on dense states rather than on a value whose
+bits are all set. The measurements below do all of that except scratch bytes,
+with two limits on how they were taken. Every figure is elapsed time on an
+otherwise idle pinned core, not process CPU time. And in the whole-recurrence
+comparison the transform's clock starts after its own setup, while the
+library's covers everything the public call does, so the transform column is
+the rounds alone. The
 GMP oracle already used for windows checks multiplication, subtraction of 2 and
 the ordinary remainder, so it can validate a transform path unchanged, in
 `experiment-evidence/05-mersenne/bench.cpp`. What decides whether a crossover
@@ -729,15 +734,21 @@ to powers of two, or a cyclic transform that halves the length, would remove
 that; neither is in this prototype.
 
 Two limits on all of these numbers. The public primality test includes
-screening and wrapper work that the prototype does not, so the recurrence
-column is not a measured speedup of an integrated interface. And this
-prototype is itself not the fastest possible, and it is not even stable against
-its own build. An independent run on a Xeon Platinum 8573C reported 132.6
-microseconds for a kept-plan square at 131,072 bits, where this one takes 352.
-Splitting this program's kernel into its own translation unit, with no change
-to the code, ran the 131,071 recurrence in 38.4 seconds rather than 48.4. So
-the measured column here is one build of one implementation's number, not a
-bound in either direction.
+screening and wrapper work that the prototype does not, and the prototype's
+clock starts after its own setup, so the recurrence column is not a measured
+speedup of an integrated interface. The setup left out builds the same
+16,384-point plan that the fresh-plan column above pays for, which is under a
+millisecond against tens of seconds of rounds, so it does not explain the
+difference either way. And this prototype is itself not the fastest possible,
+and it is not even stable against its own build. An independent run on a Xeon
+Platinum 8573C reported 132.6 microseconds for a kept-plan square at 131,072
+bits on a value with every bit set. This one takes 352 on that same pattern and
+352 on a dense random value: unlike the ordinary transform above, its
+butterflies are branch-free, so the input pattern does not change their cost
+and does not account for the gap. Splitting this program's kernel into its own
+translation unit, with no change to the code, ran the 131,071 recurrence in
+38.4 seconds rather than 48.4. So the measured column here is one build of one
+implementation's number, not a bound in either direction.
 
 What this settles and what it does not. It settles that the shipped square is
 not the right one at every width the library accepts: on a processor with this
@@ -819,11 +830,10 @@ turning into a gain. Everything other than the proof of the answer is 24.0% of
 The proof of the one number that turns out to be prime is the rest, and no
 screening change can reach it.
 
-That bounds the batch case the issue actually asks about, for this stream.
+That leads to an estimate for the batch case the issue actually asks about.
 Amortizing the product across a stream can only reduce the cost column; it
-cannot raise the column of what is saved. So the most a batch presieve could
-take out of these searches is the saving with a presieve that cost nothing at
-all:
+cannot raise the column of what is saved. So the figure to compare a batch
+presieve against is the saving with a presieve that cost nothing at all:
 
 | Width | Shallow bound, free | Deep bound, free |
 |---|---|---|
@@ -831,23 +841,34 @@ all:
 | 256 bits | 0.41% | 0.66% |
 | 512 bits | 0.32% | 0.51% |
 
-Read that as a ceiling for this candidate stream and this machine, not as a
-general one. It is built from the survivor counts and rejection costs of
-ordinary `next_prime` calls at three widths. A different workload changes both:
-a stream with longer gaps reaches more survivors per answer, and a stream of
-fixed-size candidates with no proof at the end has no proof to be dwarfed by.
+Read those as model estimates for this candidate stream and this machine, not
+as a ceiling on anything. Two of the three inputs are modelled rather than
+measured. The hit fraction is the expected one for uniform residues, 24.86% and
+39.87%, while the hits actually seen on a stream differ from it; an independent
+run on another machine saw 25.80%, 24.16% and 26.17% at the shallow bound. And
+the cost charged to a removed candidate is the mean cost of all rejections, not
+the cost of the particular candidates a presieve removes, which was never timed
+on its own. Either input can move the figure in either direction, so it bounds
+nothing. The survivor counts and rejection costs behind it also come from
+ordinary `next_prime` calls at three widths, and a different workload changes
+them: a stream with longer gaps reaches more survivors per answer, and a stream
+of fixed-size candidates with no proof at the end has no proof to be dwarfed by.
+
 An independent batch replay on another machine, charging for the product tree,
 the greatest common divisors and the remaining rejections, found the shallow
 bound a small win at 512 bits, worth 0.103% of search CPU in 15 paired blocks
-out of 15, and a loss at 128 and 256. That sits under the 0.32% ceiling above,
-which is the agreement one should expect.
+out of 15, and a loss at 128 and 256. The same run's free estimate for its own
+stream was 0.359%, so the measured saving is about a third of what the model
+allows for that stream. The 0.32% above is this project's estimate for a
+different stream, and the two are close, but a measured saving and a modelled
+one are not the same quantity and neither limits the other.
 
-That also corrects a looser bound given earlier. Taking the screening share of
+That also corrects a looser figure given earlier. Taking the screening share of
 a search, 24.0% at 128 bits, and removing two candidates in five from it
-suggests a ceiling near a tenth of a search, but that treats the whole non-proof
+suggests something near a tenth of a search, but that treats the whole non-proof
 share as rejections. It is not: at 128 bits the rejections measure 0.048
-milliseconds of the 0.26 that the non-proof share covers, the rest being the
-sieving itself.
+milliseconds of the 0.26 that the non-proof share covers. What the remaining
+0.21 goes to was not timed here, so this page does not say.
 
 Two things are deliberately not claimed. There is no 768-bit presieve sample, so
 no net figure is given at that width. And none of this is a measurement of a
@@ -904,7 +925,7 @@ reuse it rather than build one.
 | [#75](https://github.com/gabrielmongefranco/prime-capacitor/issues/75) | #64, in the library; a checker prototype and a format version before shipping | Derived only; nothing measured for a general `q` |
 | [#77](https://github.com/gabrielmongefranco/prime-capacitor/issues/77) | None; #78 no longer has to come first | Measured for the arithmetic; the hours-per-exponent figures are scenarios from one square time, and the interface was never built |
 | [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78) | None to measure; #77 to use a win above 131,072 bits | Measured on one processor family: two transforms timed against the shipped square at four widths and against two whole recurrences, all checked for agreement; nothing built into the library |
-| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | None; the sieve, the prime tables and `src/batch-gcd.cpp` are in the library | Measured for one candidate at a time, at three widths and both sieve bounds; the batch case here is a bound from those measurements, not a measurement |
+| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | None; the sieve, the prime tables and `src/batch-gcd.cpp` are in the library | Measured for one candidate at a time, at three widths and both sieve bounds; the batch case here is an estimate modelled from those measurements, not a measurement and not a bound |
 
 ### Conclusion
 
