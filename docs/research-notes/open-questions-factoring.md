@@ -1357,9 +1357,11 @@ sharpen the peak, it destroys it, which closes the one case the geometry page
 left open. Evidence: closed, premise does not hold.
 ### Issue status and prerequisites
 
-Every issue on this page is open. The evidence column below says which ones are built
-in the library, which were prototyped or derived only, and which were measured; rows for
-the built ones are kept so they are not lost. "None" in the last column means
+This page keeps the research result for every idea studied, whether or not its issue is
+still open, so nothing is lost when one is closed. For the current state of an issue,
+open it on GitHub; this table records evidence and decisions, not issue status. The
+evidence column says which ideas are built in the library, which were prototyped or
+derived only, and which were measured. "None" in the last column means
 the issue needs nothing from another issue, which is not the same as needing nothing
 at all; several still need code or an outside tool that the project does not have.
 

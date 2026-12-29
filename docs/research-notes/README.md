@@ -181,10 +181,12 @@ library, four were measured and closed without a change, and thirteen are still
 open, each with its own section in
 [Open research questions on finding and proving primes](open-questions-primes.md).
 Twenty-nine factoring ideas are recorded for a later phase; the status column of
-the factoring table above says which are in the library, which are closed and
-which are still open. All but the closed ones are described in
-[Open research questions on factoring](open-questions-factoring.md). To pick up
-any one of them, open its issue and read the section the table points to.
+the factoring table above says which are in the library and which were closed
+by a decision. Most of them are described in
+[Open research questions on factoring](open-questions-factoring.md), which keeps
+the research result whether or not the issue is still open. To pick up any one
+of them, open its issue on GitHub for the current state and read the section the
+table points to.
 
 ### Additional resources
 
