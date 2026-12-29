@@ -135,6 +135,62 @@ through the ordinary checker. Compiling a precomputed subset into the binary is
 offered as a useful comparison for size and startup time rather than the full
 answer. This issue has no prerequisite of its own, and it blocks issue #67.
 
+#### The precomputed subset, measured
+
+The comparison the issue asks for has now been made, and the answer is that a
+larger table is not the way to supply these coefficients.
+
+Start with what the prover actually asked for. The three discriminants the
+1,536-bit proof needed beyond the stock table are `|D| = 11048`, `11747` and
+`12323`, with class numbers 26, 26 and 29. Those class numbers were checked
+against Wolfram's `NumberFieldClassNumber`, along with the largest `|D|` found
+at each class number from 17 to 29, and all ten agreed with the enumeration
+here. So a table that covers that proof has to reach class number 29, not the
+24 that a first guess suggested.
+
+Enumerating every fundamental discriminant with `|D|` at most 300,000 gives
+3,538 of them with class number at most 29. The counts by class number up to 16
+match Watkins' Table 4, which the generator already checks. For class numbers 17
+through 25 the same table as reproduced by Wolfram MathWorld, which cites page
+907 of that paper, gives 45, 150, 47, 350, 85, 139, 68, 511 and 95, and all nine
+agree with the enumeration here. Above class number 25 the paper itself was not
+reachable, so those counts rest on this enumeration alone; the largest `|D|`
+found at class number 29 is 166,147, which leaves a wide margin below the search
+limit but is not a proof of completeness.
+
+Generating all 3,538 polynomials with every self-check enabled took 551 seconds.
+The result extends the shipped table rather than replacing it: the first 1,225
+entries and all 80,582 of their coefficient words are identical, so no existing
+proof or certificate changes. What it costs:
+
+| Class number | Entries | Coefficient words | Compiled table | Against the shipped table |
+|---|---|---|---|---|
+| 16, as shipped | 1,225 | 80,582 | 0.64 MB | 1.0 |
+| 24 | 2,620 | 354,501 | 2.84 MB | 4.4 |
+| 26 | 2,905 | 421,125 | 3.37 MB | 5.2 |
+| 29 | 3,538 | 614,265 | 4.91 MB | 7.6 |
+
+The source file grows from 1.83 MB to 13.7 MB over the same range.
+
+The cost grows faster than the coverage, which is what settles it. Class number
+28 alone adds 151,164 words, more than the whole shipped table, and buys 457
+discriminants. Paying 4.3 MB to raise the ceiling from 16 to 29 covers one
+documented proof and leaves the next input to fail in the same way: the
+experiment that motivated this issue carried descriptors for class numbers 17
+through 64, and its 3,072-bit replay had generated eleven new polynomials before
+it hit its own CPU limit. A table cannot follow that, so the remaining route is
+to compute a polynomial when the prover selects a discriminant.
+
+That leaves the method. Floating-point reconstruction, which is what the Python
+tool does, would need a high-precision complex type that this library does not
+have, and the rounding guarantee would become the whole correctness argument for
+an exact library. Computing the polynomial modulo small primes and rebuilding it
+with the Chinese remainder theorem keeps every step in exact integer arithmetic
+and reuses the modular and polynomial code already here, so that is the route
+worth trying next. Nothing of it is written, and none of its cost is measured.
+
+Evidence: measured for the table, derived only for the method; nothing built.
+
 ### Issue #69: calibration of chain-completion estimates
 
 Issue [#69](https://github.com/gabrielmongefranco/prime-capacitor/issues/69) asks
@@ -955,7 +1011,7 @@ own product tree and descent over them.
 | Issue | Prerequisites | Evidence status |
 |---|---|---|
 | [#67](https://github.com/gabrielmongefranco/prime-capacitor/issues/67) | #68 before shipping; #70 is the remaining limit at 3,072 bits | Prototyped and measured on three chosen inputs and one stress case; no population success rate |
-| [#68](https://github.com/gabrielmongefranco/prime-capacitor/issues/68) | None; it blocks #67 | Derived only, with cost context from the #67 runs; nothing written or timed |
+| [#68](https://github.com/gabrielmongefranco/prime-capacitor/issues/68) | None; it blocks #67 | Measured for the precomputed subset, at four class-number cutoffs and against the discriminants the prover asked for; derived only for the method that would replace it, and nothing of that is written or timed |
 | [#69](https://github.com/gabrielmongefranco/prime-capacitor/issues/69) | A held-out corpus and independent certification; wide-table columns need #67 and #68 | Measured in simulation; speculative for real inputs, none of which reached a terminal result |
 | [#70](https://github.com/gabrielmongefranco/prime-capacitor/issues/70) | Realistic workload needs #67 and #68; the 1,536-bit cases and the PARI control do not | Measured from one instrumented replay on one machine; no prototype |
 | [#84](https://github.com/gabrielmongefranco/prime-capacitor/issues/84) | The 76-order corpus from #71 as oracle; workload from #67 and #68; behind #70 | Derived only; the 8.725 of 108.394 CPU seconds is measured, the speedup is not |
