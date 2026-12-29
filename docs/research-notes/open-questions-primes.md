@@ -913,12 +913,18 @@ are the only ones where amortization can pay. One limit remains: the
 largest first witnesses seen in finite samples cannot bound witnesses for all
 composites.
 
-Nothing blocks the experiment. The segmented sieve and the prime tables are in
-the library, and the batch remainder tree the issue proposes comparing is not
-hypothetical either. `src/batch-gcd.cpp` provides `batch_gcd_words`, with a
-product tree, Newton reciprocals and Barrett remainders on unbounded `Words`
-values, and its header records its own measured crossover. A batch experiment can
-reuse it rather than build one.
+Nothing blocks the experiment, though it needs more writing than it first looks.
+The segmented sieve and the prime tables are in the library, and so is the
+arithmetic a batch remainder tree is built from: `src/batch-gcd.cpp` provides
+Newton reciprocals and Barrett remainders on unbounded `Words` values through
+`reciprocal_of` and `remainder_by_reciprocal`, and its header records its own
+measured crossover. What it does not provide is the predicate a presieve needs.
+`batch_gcd_words` answers a different question, the one from the weak-key paper
+it cites: for each value, the greatest common divisor of that value and the
+product of all the other values in the batch. A presieve wants each candidate
+against one fixed product of small primes, the same divisor every time. So the
+experiment can reuse the reciprocal and remainder routines, and must build its
+own product tree and descent over them.
 
 ### Issue summary
 
@@ -936,7 +942,7 @@ reuse it rather than build one.
 | [#75](https://github.com/gabrielmongefranco/prime-capacitor/issues/75) | #64, in the library; a checker prototype and a format version before shipping | Derived only; nothing measured for a general `q` |
 | [#77](https://github.com/gabrielmongefranco/prime-capacitor/issues/77) | None; #78 no longer has to come first | Measured for the arithmetic; the hours-per-exponent figures are scenarios from one square time, and the interface was never built |
 | [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78) | None to measure; #77 to use a win above 131,072 bits | Measured on one processor family: two transforms timed against the shipped square at four widths and against two whole recurrences, all checked for agreement; nothing built into the library |
-| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | None; the sieve, the prime tables and `src/batch-gcd.cpp` are in the library | Measured for one candidate at a time, at three widths and both sieve bounds; the batch case here is an estimate modelled from those measurements, not a measurement and not a bound |
+| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | None; the sieve, the prime tables and the reciprocal and remainder routines of `src/batch-gcd.cpp` are in the library, but its `batch_gcd_words` answers a different question and a presieve tree would have to be written | Measured for one candidate at a time, at three widths and both sieve bounds; the batch case here is an estimate modelled from those measurements, not a measurement and not a bound |
 
 ### Conclusion
 
