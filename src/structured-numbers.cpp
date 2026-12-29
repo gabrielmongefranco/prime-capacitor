@@ -3,11 +3,12 @@ This file is part of Prime Capacitor
 structured-numbers.cpp
 Author(s): Gabriel Mongefranco
 Created: 2026-11-30
-Last Modified: 2026-12-06
+Last Modified: 2026-12-29
 Summary: Recognizes central binomial coefficients, Catalan numbers, and
          ternary Fuss-Catalan numbers from their value, factors any number
          with the bound that is enough for every member of those families,
-         and splits numbers of the form 4y^4 + 1 into their two parts.
+         and splits numbers of the form 4y^4 + 1, and the two Aurifeuillean
+         families, into their two parts.
 Notes: See README file for documentation and full license information.
 
 Copyright © 2026 Gabriel Mongefranco
@@ -483,6 +484,146 @@ std::optional<SophieGermainSplit> split_sophie_germain(const BigInteger& value) 
         throw InternalError("The two parts of 4y^4 + 1 do not multiply back to the value.");
     }
     return SophieGermainSplit{y, classify_part(std::move(smaller)), classify_part(std::move(larger))};
+}
+
+// ### Aurifeuillean Numbers ###
+
+namespace {
+
+/// 16 * 9 * 5 * 7 * 11 * 13. One remainder by this covers every modulus the
+/// two screens below use, so a value that is not of either form is usually
+/// rejected after a single division.
+constexpr std::uint32_t aurifeuillean_filter = 720720u;
+
+bool holds(const std::uint32_t residue, const std::initializer_list<std::uint32_t> allowed) noexcept {
+    for (const std::uint32_t one : allowed) {
+        if (residue == one) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The residues of x^4 + x^3 + x^2 + x + 1 with x = 5u^2, computed by
+/// running u over a full period of each modulus. Three of the eight odd
+/// residues modulo 16 pass, and the other five moduli cut that further, so
+/// about one odd number in 890 passes all six.
+bool may_be_fifth_at_five(const std::uint32_t residue) noexcept {
+    return holds(residue % 16u, {1u, 5u, 13u}) && holds(residue % 9u, {1u, 4u, 7u}) &&
+           residue % 5u == 1u && holds(residue % 7u, {1u, 2u, 4u}) &&
+           holds(residue % 11u, {0u, 1u, 5u}) && holds(residue % 13u, {1u, 5u, 6u, 8u, 11u});
+}
+
+/// The residues of y^2 - y + 1 with y = 3u^2, found the same way. About one
+/// odd number in 250 passes all six.
+bool may_be_sixth_at_three(const std::uint32_t residue) noexcept {
+    return holds(residue % 16u, {1u, 5u, 7u, 15u}) && holds(residue % 9u, {1u, 7u}) &&
+           holds(residue % 5u, {1u, 2u, 3u}) && holds(residue % 7u, {0u, 1u, 3u}) &&
+           holds(residue % 11u, {1u, 2u, 7u, 10u}) && holds(residue % 13u, {0u, 1u, 3u, 7u, 8u});
+}
+
+/// u when argument is multiplier times a perfect square, and no value
+/// otherwise. The two families write their argument as 5u^2 and as 3u^2.
+std::optional<BigInteger> square_part(const BigInteger& argument, const std::uint32_t multiplier) {
+    const BigInteger divisor(multiplier);
+    if (!(argument % divisor).is_zero()) {
+        return std::nullopt;
+    }
+    const BigInteger quotient = argument / divisor;
+    const BigInteger root = BigInteger::from_words(detail::integer_square_root(quotient.words()));
+    if (root.times(root) != quotient) {
+        return std::nullopt;
+    }
+    return root;
+}
+
+/// The split of x^4 + x^3 + x^2 + x + 1 at x = 5u^2, or no value.
+///
+/// The fourth root recovers x exactly because x^4 is below the value and
+/// (x + 1)^4 is above it: the value exceeds x^4 by x^3 + x^2 + x + 1, which
+/// is less than the 4x^3 + 6x^2 + 4x + 1 that separates the two fourth
+/// powers.
+std::optional<AurifeuilleanSplit> split_fifth_at_five(const BigInteger& value) {
+    const BigInteger x = BigInteger::from_words(detail::integer_root(value.words(), 4));
+    const BigInteger x_squared = x.times(x);
+    if (x_squared.times(x_squared).plus(x_squared.times(x)).plus(x_squared).plus(x).plus(1) != value) {
+        return std::nullopt;
+    }
+    const std::optional<BigInteger> u = square_part(x, 5);
+    if (!u || *u < BigInteger(1)) {
+        return std::nullopt;
+    }
+    // x^2 + 3x + 1, and 5u(x + 1), whose squares differ by the value.
+    const BigInteger middle = x_squared.plus(x.times(BigInteger(3))).plus(1);
+    const BigInteger offset = u->times(BigInteger(5)).times(x.plus(1));
+    if (middle <= offset) {
+        return std::nullopt;
+    }
+    BigInteger smaller = middle.minus(offset);
+    BigInteger larger = middle.plus(offset);
+    if (smaller <= BigInteger(1) || smaller.times(larger) != value) {
+        throw InternalError("The two parts of the fifth Aurifeuillean family do not multiply back "
+                            "to the value.");
+    }
+    return AurifeuilleanSplit{AurifeuilleanFamily::fifth_at_five, *u, classify_part(std::move(smaller)),
+                              classify_part(std::move(larger))};
+}
+
+/// The split of y^2 - y + 1 at y = 3u^2, or no value.
+///
+/// The square root recovers y because the value lies between (y - 1)^2 and
+/// y^2: it exceeds (y - 1)^2 by y and falls short of y^2 by y - 1. So the
+/// root is y - 1 for every y of at least 2.
+///
+/// The membership test multiplies y by y - 1 rather than squaring y, because
+/// y^2 can need one bit more than the library can hold while the value
+/// itself fits: a value just below the largest representable one has a root
+/// of about half its width, whose successor squares to one bit too many.
+/// Since y^2 - y + 1 is y(y - 1) + 1, the same question has a form that
+/// always fits: any value the library can hold is below 2^2097152, so its
+/// root puts y at 2^1048576 or less, and y(y - 1) + 1 is then below 2^2097152
+/// as well. The intermediate is bounded by the capacity, not by the value
+/// being tested, which it can exceed: for a square input r^2 the root gives
+/// y = r + 1, and r(r + 1) is larger than r^2.
+std::optional<AurifeuilleanSplit> split_sixth_at_three(const BigInteger& value) {
+    const BigInteger y = BigInteger::from_words(detail::integer_square_root(value.words())).plus(1);
+    if (y.times(y.minus(1)).plus(1) != value) {
+        return std::nullopt;
+    }
+    const std::optional<BigInteger> u = square_part(y, 3);
+    if (!u || *u < BigInteger(2)) {
+        return std::nullopt;
+    }
+    // 3u^2 - 3u + 1 and 3u^2 + 3u + 1.
+    const BigInteger offset = u->times(BigInteger(3));
+    BigInteger smaller = y.minus(offset).plus(1);
+    BigInteger larger = y.plus(offset).plus(1);
+    if (smaller <= BigInteger(1) || smaller.times(larger) != value) {
+        throw InternalError("The two parts of the sixth Aurifeuillean family do not multiply back "
+                            "to the value.");
+    }
+    return AurifeuilleanSplit{AurifeuilleanFamily::sixth_at_three, *u, classify_part(std::move(smaller)),
+                              classify_part(std::move(larger))};
+}
+
+} // namespace
+
+std::optional<AurifeuilleanSplit> split_aurifeuillean(const BigInteger& value) {
+    // u = 2 in the sixth family gives 133, the smallest value of either.
+    if (value < BigInteger(133)) {
+        return std::nullopt;
+    }
+    const std::uint32_t residue =
+        static_cast<std::uint32_t>(remainder_of_words(value.words(), aurifeuillean_filter));
+    if (may_be_fifth_at_five(residue)) {
+        if (std::optional<AurifeuilleanSplit> found = split_fifth_at_five(value)) {
+            return found;
+        }
+    }
+    if (may_be_sixth_at_three(residue)) {
+        return split_sixth_at_three(value);
+    }
+    return std::nullopt;
 }
 
 } // namespace prime_capacitor

@@ -11,16 +11,14 @@ See <https://www.gnu.org/licenses/fdl-1.3.html>. See README for full license inf
 
 [Back to project README](../../README.md)
 
-Factoring is a later phase of this project. Four ideas below are now in the library,
-the cofactor shapes of
-[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86), whose section
-records what was built and what it cost, the divisor of
-[#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), the certified
-order of [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) and the
-Fermat stride of
-[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99), and the rest are
-unbuilt. This page records what each factoring issue adds on top of the four factoring
-reports: the proofs that were only sketched there, the worked examples, the exact
+Factoring is a later phase of this project. Several of the ideas below are now in the
+library and the rest are unbuilt; the evidence column of
+[the table at the end of this page](#issue-status-and-prerequisites) says which is
+which, issue by issue, and is the one place that count is kept. The section for
+[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) also records what
+was built and what it cost. This page records what each factoring issue adds on top of
+the four factoring reports: the proofs that were only sketched there, the worked
+examples, the exact
 costs, the work that has to come first, and the parts nobody has measured. Read it
 when you are about to pick one of these issues up, so you start from what is already
 settled instead of rediscovering it.
@@ -658,6 +656,13 @@ has to vary modulus size and hidden factor size independently. No end-to-end
 comparison has been run here, and the library has no genus-two arithmetic.
 Evidence: derived only.
 
+
+Reviewed, and not worth building. The published ratio of one genus-two first
+stage to two ordinary first stages is 1.15 at 100 digits, 1.00 at 250 and 0.89
+at 1,000, and it covers the first stage only, while the schedule the library
+runs spends most of its time in the second. The control the issue asks for now
+exists, since curves run in bounded batches on several threads, and it is
+cheaper than the thing being proposed. Evidence: derived only.
 ### Certified common orders and structured numbers
 
 #### Issue #95: carrying a certified order through a split
@@ -869,6 +874,23 @@ that the 4033 example gives no performance evidence for the lattice method, sinc
 square test already settles its balanced pair. The research pages do not record that
 gap. Evidence: speculative.
 
+
+Reviewed against the source, and not built. The threshold is never met by the
+cofactors this library holds. A certified order comes from the caller, and for
+the structured inputs that supply one the order is the cyclotomic index while
+the cofactor is about `b^phi(n)`, so the ratio of their logarithms reaches the
+one quarter the method needs only for cofactors of about 24 bits with base 2,
+which trial division settles anyway. The library's own measured case, the
+929-bit part of `2^1001 - 1` with order 1001, gives 0.0107, short of 0.25 by a
+factor of 23.
+
+The window it could serve is also only one exponent step wide, because the
+square bound already decides below `(F + 1)^2` and the cube bound below `F^3`.
+Extending the cube bound's own arithmetic to a budget of `k` candidate
+quadratics reaches `k * F^3`, which buys about six bits of cofactor for 64 extra
+square roots, and that is not worth building either. Finally the component does
+not exist: there is no lattice reduction anywhere in the library, and no
+rational or big-float type to build one on. Evidence: prototyped.
 #### Issue #99: doubling the trial stride for Fermat numbers, now in the library
 
 [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) asked the search
@@ -904,10 +926,56 @@ caller asked for.
 
 `src/structured-numbers.cpp` does contain a Sophie Germain split for `4y^4 + 1`, with
 a product recheck that throws on mismatch, so the issue's claim about the existing
-recognizer holds. A search of that file finds no cyclotomic family recognizer. The
-identity verification is written and passing; there is no library implementation and
-no cost comparison. Evidence: prototyped at the identity level.
+recognizer holds. When that paragraph was written, a search of that file found no
+cyclotomic family recognizer, and the identity verification was all that existed.
+It is now in the library as `split_aurifeuillean`, described below, for the
+expanded integer rather than for an expression. No cost comparison between
+expanding the parent and evaluating only the children was made, because without an
+expression type there is nothing to compare. Evidence: built for the expanded
+value, with the part of the issue about expressions not attempted.
 
+
+Built, as `split_aurifeuillean` in `src/structured-numbers.cpp`. One part of the
+issue was dropped: it asks to keep an expression distinct from an expanded
+integer, and the library has no expression type, so the recognizer reads the
+expanded integer, as `split_sophie_germain` does. A second family came in at the
+same time, because the same few lines cover it: the sixth cyclotomic polynomial
+at three times a square, `y^2 - y + 1` with `y = 3u^2`, which splits into
+`3u^2 - 3u + 1` and `3u^2 + 3u + 1`. Each family meets a Cunningham column in
+one special case. When `u` is itself a power of five, `u = 5^j`, the fifth
+family's value is `(5^(5(2j+1)) - 1) / (5^(2j+1) - 1)`, which is a `5^n - 1`
+entry; when `u` is a power of three the sixth family's value is
+`(3^(3(2j+1)) + 1) / (3^(2j+1) + 1)`, a `3^n + 1` entry. Most members have
+neither form, since `u` is any whole number.
+
+Recognition is exact. For the fifth family the fourth root recovers `x` exactly,
+because the value exceeds `x^4` by `x^3 + x^2 + x + 1`, which is less than the
+`4x^3 + 6x^2 + 4x + 1` separating consecutive fourth powers. For the sixth, the
+square root gives `y - 1`, since the value sits `y` above `(y - 1)^2` and
+`y - 1` below `y^2`. Both identities were checked for every `u` to 599 before
+anything was written, including that the parts are coprime. The fifth family
+starts at `u = 1` and the sixth at `u = 2`, because `u = 1` in the sixth leaves
+the smaller part equal to 1; the recognizer rejects that case. The Cunningham
+link was checked for the first four exponents of each column.
+
+The capability claim in the issue needed correcting downwards. At 98 bits
+`factor` settles such a value completely in under a millisecond, so the split
+adds nothing there. Two larger inputs were measured:
+
+| Value | `factor` on the whole value | Split first, then factor each part |
+|---|---|---|
+| 266 bits, `u = 2^32 + 1` | 1,306 ms, one part of 164 bits left unsettled | 234 ms, every part settled |
+| 394 bits, `u = 2^48 + 1` | 1,665 ms, one part of 312 bits left unsettled | 158 ms, every part settled |
+
+Those are two particular inputs, not a rule about width. The parts of a large
+member can still have small prime divisors that the search finds at once, so
+whether `factor` settles a member on its own depends on the number rather than
+on its size. What the split always gives is the algebraic factorization, at
+about 0.05 milliseconds, whatever the parts cost afterwards. The reason nothing
+else finds it is that every prime factor of these numbers has order 5 or 6 for
+its base, so a certified order is far too small for the square and cube bounds, and
+the two parts are a balanced pair, which is the worst case for the curve search.
+Evidence: built.
 ### Number field sieve selection
 
 #### Issue #101: keeping a power formula alongside the residual
@@ -944,6 +1012,13 @@ a small change. The identity `16 * (2^201)^5 - 1 = 2^1009 - 1` was checked
 independently and is exact. No sieve has been run, so there are no norm sizes,
 relation counts, matrix sizes or timings anywhere. Evidence: derived only.
 
+
+Reviewed against the source, and the premise does not hold. There is no sieve.
+The library's big-number factoring is bounded trial division, Pollard p - 1,
+Williams p + 1, the elliptic curve search, the lambda-multiple route and the
+certified-order rules. A polynomial pair cannot be handed to a special number
+field sieve that is not there, so nothing is lost by not keeping one.
+Evidence: closed, premise does not hold.
 #### Issue #102: sharing one algebraic side between two sieves
 
 [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) would sieve
@@ -974,6 +1049,12 @@ the outcome. No relation sieving has been attempted, so there are no relation co
 matrix sizes, memory figures or timings for the shared quartic. Evidence: derived
 only.
 
+
+Reviewed, and nothing in it is false, which is why it is recorded differently
+from #101. The identity and the shared norm form both check out, and the sharing
+is better founded than the issue claims. It needs a special number field sieve,
+and the library has none, so this cannot be built or measured until that exists.
+Evidence: needs a component the library does not have.
 ### Certificates for a recovered factor
 
 #### Issue #104: a two-point certificate for a recovered factor
@@ -1010,6 +1091,13 @@ its elliptic-curve step takes a single point, so the issue's claim about the cur
 grammar holds. The size and frequency of useful certificates are unknown, and the
 construction cost could exceed the existing primality proof. Evidence: prototyped.
 
+
+Reviewed, and not worth building. The mathematics is right, and the worked
+example checks out, but it is also what sinks it: because the two points
+generate a subgroup of `q^2` points, the order of the curve must be divisible by
+`q^2`, and the pairing forces `q` to divide `p - 1`. Curves with that much
+torsion are rare enough that finding one costs more than proving the factor by
+the routes already in the library. Evidence: prototyped.
 ### Analytic and geometric approaches
 
 #### Issue #105: the cost of reading boundary zeros
@@ -1054,6 +1142,12 @@ Dirichlet L-function evaluator and no numerical zero finder, and its only charac
 code is the Jacobi-sum machinery that serves APR-CL, so an experiment starts from zero
 on the oracle side. Evidence: derived only.
 
+
+Reviewed, and not worth building. The mathematics holds and was confirmed
+numerically, but every route to the measurement is either circular or costs more
+than factoring the number outright. The one continuation that uses only
+computable character values needs a sum over the residues coprime to `N`, which
+is the thing being looked for. Evidence: prototyped.
 #### Issue #106: the precision needed at the residue
 
 [#106](https://github.com/gabrielmongefranco/prime-capacitor/issues/106) asks what
@@ -1094,6 +1188,12 @@ would need to avoid. There is no totient function in the public headers and no
 numerical L-function evaluator, so the recovery step has no library support.
 Evidence: derived only.
 
+
+Reviewed, and the premise is off by one step. Precision is not the binding
+constraint: about `log2(N) + 1` bits suffice, which is free in any
+arbitrary-precision float, so measuring the precision would answer nothing. What
+costs is the evaluator, and any estimate accurate enough determines the totient
+exactly, which is equivalent to factoring. Evidence: prototyped.
 #### Issue #109: certifying where two integer hulls differ
 
 [#109](https://github.com/gabrielmongefranco/prime-capacitor/issues/109) would walk
@@ -1123,6 +1223,12 @@ factor pairs and that the supporting line exposes exactly the pair in question. 
 implements no hull walk, no skipping certificate and none of the control set.
 Evidence: prototyped for the identity, speculative for the method.
 
+
+Reviewed, and the open part is the whole factoring problem rather than an
+engineering gap. Two hulls share a support value in a direction exactly when the
+minimizer at that level is not a factor pair, which was checked on a small
+semiprime across every coprime direction. Certifying where they agree therefore
+needs what the method was meant to find. Evidence: prototyped.
 #### Issue #110: a weighted lattice count at two levels
 
 [#110](https://github.com/gabrielmongefranco/prime-capacitor/issues/110) asks whether
@@ -1159,6 +1265,12 @@ two cases above. No walk is implemented and nothing is timed. The published chec
 through `10^18` are reported second-hand and cover isolated values of `H(N)`, not the
 joint two-level evaluation. Evidence: derived only for the cost question.
 
+
+Reviewed, and the cost settles it. The identity is right, and the difference of
+the weighted counts at consecutive levels is the sum of divisors, which for a
+semiprime is the factorization itself: any method extracting it in some time is
+a factoring method of that time, so the proposal assumes its own conclusion.
+Evidence: prototyped; the cost derived only.
 #### Issue #111: rational slopes over a short interval
 
 [#111](https://github.com/gabrielmongefranco/prime-capacitor/issues/111) would choose
@@ -1193,6 +1305,12 @@ bring its own implementations. The checked-in test `test_rational_slope` passes 
 covers one input with `u = v = 1`; no other weight pair has been tried and nothing has
 been timed. Evidence: prototyped.
 
+
+Reviewed, and it is the method it proposes to be compared against. Substituting
+`d' = ud` and `M = uvN` turns the weighted level into `d' + M/d'` and the
+discriminant into `(d' - M/d')^2`, both checked over 2,000 random inputs, so the
+weighted search is Fermat's difference of squares on `uvN`, which is Lehman's
+method with multiplier `uv`. Evidence: prototyped.
 #### Issue #113: restricted Fourier sums over the product
 
 [#113](https://github.com/gabrielmongefranco/prime-capacitor/issues/113) asks what a
@@ -1231,14 +1349,19 @@ exists, since `gcd` is public in `include/prime-capacitor/big-integer.hpp`, but 
 is no exponential-sum or discrete Fourier machinery anywhere in the repository, so the
 complete-sum control would have to be written. Evidence: prototyped.
 
+
+Reviewed, and measured, and it moves the wrong way. Summing the exponential over
+a restricted square for `N = 10403 = 101 * 103` gives magnitude 33 at the
+genuine factor 101 and 1,347 at 7, which shares no factor. Restriction does not
+sharpen the peak, it destroys it, which closes the one case the geometry page
+left open. Evidence: closed, premise does not hold.
 ### Issue status and prerequisites
 
-Every issue on this page is open, and four of them,
-[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86),
-[#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87),
-[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) and
-[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99), are built in
-the library; their rows are kept so they are not lost. "None" in the last column means
+This page keeps the research result for every idea studied, whether or not its issue is
+still open, so nothing is lost when one is closed. For the current state of an issue,
+open it on GitHub; this table records evidence and decisions, not issue status. The
+evidence column says which ideas are built in the library, which were prototyped or
+derived only, and which were measured. "None" in the last column means
 the issue needs nothing from another issue, which is not the same as needing nothing
 at all; several still need code or an outside tool that the project does not have.
 
@@ -1256,27 +1379,26 @@ at all; several still need code or an outside tool that the project does not hav
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carrying a certified order through a split | In the library, measured | None; the worker now carries the claims and re-proves each one per part |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | A longer stride in Fermat's factor search | In the library | None; the search it needed turned out to belong with the certified orders rather than in the general worker |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | In the library | None; it sits straight after the square bound that [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) added, which is the lower half of the same rule |
-| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Speculative | A lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library |
+| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Prototyped | Not built: the ratio of logarithms reaches a quarter only for cofactors of about 24 bits. A lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Doubling the trial stride for Fermat numbers | In the library | None |
-| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Splitting a cyclotomic family without expanding it | Prototyped | None; shares the structured-number recognizer |
-| [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Keeping a power formula alongside the residual | Derived only | An outside research sieve, and a place to hold the formula |
-| [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Sharing one algebraic side between two sieves | Derived only | [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100), plus a sieve that can reuse one factor base |
-| [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Genus-two curves against two ordinary curves | Derived only | [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) for the control, plus genus-two arithmetic |
-| [#104](https://github.com/gabrielmongefranco/prime-capacitor/issues/104) | A two-point certificate for a recovered factor | Prototyped | A certificate-format extension and its review |
-| [#105](https://github.com/gabrielmongefranco/prime-capacitor/issues/105) | The cost of reading boundary zeros | Derived only | A certified L-function evaluator near the imaginary axis |
-| [#106](https://github.com/gabrielmongefranco/prime-capacitor/issues/106) | The precision needed at the residue | Derived only | A certified evaluator at 1 with a two-sided error bound |
-| [#109](https://github.com/gabrielmongefranco/prime-capacitor/issues/109) | Certifying where two integer hulls differ | Prototyped for the identity | An exact hull enumerator for the two control walks |
-| [#110](https://github.com/gabrielmongefranco/prime-capacitor/issues/110) | A weighted lattice count at two levels | Derived only | An implementation of the published weighted walk |
-| [#111](https://github.com/gabrielmongefranco/prime-capacitor/issues/111) | Rational slopes over a short interval | Prototyped | Lehman and Hiary implementations for the comparison |
-| [#113](https://github.com/gabrielmongefranco/prime-capacitor/issues/113) | Restricted Fourier sums over the product | Prototyped | None |
+| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Splitting a cyclotomic family without expanding it | Built, for an expanded value | None; shares the structured-number recognizer. The split itself is in the library as `split_aurifeuillean`, for both the fifth and sixth families, but it takes an expanded `BigInteger`: splitting before expansion would need an expression type the library does not have |
+| [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Keeping a power formula alongside the residual | Derived only | Closed: the premise needs a sieve the library has no equivalent of. An outside research sieve, and a place to hold the formula |
+| [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Sharing one algebraic side between two sieves | Derived only | Not built: needs a number field sieve the library does not have. [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100), plus a sieve that can reuse one factor base |
+| [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Genus-two curves against two ordinary curves | Derived only | Not built: the published ratio covers the first stage only, while the schedule spends most of its time in the second. [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) for the control, plus genus-two arithmetic |
+| [#104](https://github.com/gabrielmongefranco/prime-capacitor/issues/104) | A two-point certificate for a recovered factor | Prototyped | Not built: the curve must carry the full torsion, which costs more to find than the routes already here. A certificate-format extension and its review |
+| [#105](https://github.com/gabrielmongefranco/prime-capacitor/issues/105) | The cost of reading boundary zeros | Prototyped | Not built: every route to the continuation needs the quantity being sought. A certified L-function evaluator near the imaginary axis |
+| [#106](https://github.com/gabrielmongefranco/prime-capacitor/issues/106) | The precision needed at the residue | Prototyped | Not built: precision is not the constraint, and an accurate enough estimate is equivalent to factoring. A certified evaluator at 1 with a two-sided error bound |
+| [#109](https://github.com/gabrielmongefranco/prime-capacitor/issues/109) | Certifying where two integer hulls differ | Prototyped | Not built: the hulls agree exactly where the minimizer is not a factor pair. An exact hull enumerator for the two control walks |
+| [#110](https://github.com/gabrielmongefranco/prime-capacitor/issues/110) | A weighted lattice count at two levels | Prototyped; the cost derived only | Not built: no walk was implemented or timed, and the difference of the counts is itself the factorization. An implementation of the published weighted walk |
+| [#111](https://github.com/gabrielmongefranco/prime-capacitor/issues/111) | Rational slopes over a short interval | Prototyped | Not built: the substitution shows it is Lehman’s method with a multiplier. Lehman and Hiary implementations for the comparison |
+| [#113](https://github.com/gabrielmongefranco/prime-capacitor/issues/113) | Restricted Fourier sums over the product | Measured | Closed: restriction destroys the peak rather than sharpening it. None |
 
 ### Conclusion
 
-Most of these ideas are proved on paper and unmeasured in practice, so the next step for
-almost all of them is a measurement rather than an implementation. One of them,
-[#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94), needs nothing
-from the other issues and is small enough to try on its own. The other two that stood
-alone, [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86) and
+Most of the ideas still open are proved on paper and unmeasured in practice, so the next
+step for almost all of them is a measurement rather than an implementation. The three
+that stood alone, [#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86),
+[#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) and
 [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99), are built. The
 certified-order group is almost done:
 [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95),

@@ -1119,6 +1119,7 @@ int main() {
 | `maximum_combinatorial_index(family)` | The largest index whose member fits in a `BigInteger` |
 | `combinatorial_family_name(family)` | The name of the family as text, such as `catalan` |
 | `split_sophie_germain(value)` | The two parts of a value 4y^4 + 1, or no value. See the next section. |
+| `split_aurifeuillean(value)` | The two parts of an Aurifeuillean value, or no value. See "Aurifeuillean numbers" below. |
 
 - A match counts only when the member, built from its prime powers, equals the
   value exactly. So the recognizer never returns a wrong match.
@@ -1183,6 +1184,54 @@ value near the capacity took about 0.7 seconds. Most other values are ruled out 
 their remainders modulo 4, 16, 5, and 13, which took 0.1 milliseconds at 2,000,000
 bits. The fourth root, which took 0.6 seconds at that size, is taken only for about
 1.5 percent of the values that leave a remainder of 1 when divided by 4.
+
+#### Aurifeuillean numbers
+
+Some numbers factor for a purely algebraic reason, with no search at all,
+because the polynomial they come from is a difference of two squares at that
+argument. `split_aurifeuillean(value)` recognizes two such families from the
+expanded integer and returns u and the two parts.
+
+| Family | The value | Its two parts |
+|---|---|---|
+| `fifth_at_five` | x^4 + x^3 + x^2 + x + 1 with x = 5u^2 | (x^2 + 3x + 1) - 5u(x + 1) and (x^2 + 3x + 1) + 5u(x + 1) |
+| `sixth_at_three` | y^2 - y + 1 with y = 3u^2 | 3u^2 - 3u + 1 and 3u^2 + 3u + 1 |
+
+Each family meets a Cunningham column in one special case. When u is itself a
+power of five, u = 5^j, the first family's value is
+(5^(5(2j+1)) - 1) / (5^(2j+1) - 1), which is a 5^n - 1 entry; when u is a power
+of three the second family's value is (3^(3(2j+1)) + 1) / (3^(2j+1) + 1), a
+3^n + 1 entry. Most members have neither form, since u is any whole number. The
+first family needs u of at least 1 and the second u of at least 2, since u = 1
+there would make the smaller part 1.
+
+This is worth doing because nothing else in the library finds these splits once
+they grow. Every prime factor of such a number has order 5 or 6 for its base, so
+a certified order is far too small for the square and cube bounds to fire, and
+the two parts are a balanced pair, which is the case the elliptic curve search is
+worst at. Measured on one core of a 2026 Intel Xeon processor:
+
+| Value | `factor` on the whole value | Split first, then factor each part |
+|---|---|---|
+| 266 bits, first family, u = 2^32 + 1 | 1,306 ms, one part of 164 bits left unsettled | 234 ms, every part settled |
+| 394 bits, first family, u = 2^48 + 1 | 1,665 ms, one part of 312 bits left unsettled | 158 ms, every part settled |
+
+Those are two particular inputs, not a rule about width. The parts of a large
+member can still have small prime divisors that the search finds at once, so
+whether `factor` settles a member on its own depends on the number rather than
+on its size. What the split always gives is the algebraic factorization, at a
+cost that does not depend on how hard the parts are.
+
+The split itself costs very little. A value is rejected by one division by
+720,720 and six comparisons, which keeps about one odd number in 890 for the
+first family and one in 250 for the second; only those reach a root. The two
+parts share no factor, the library checks that they multiply back to the value,
+and they carry the same statuses as the parts of `split_sophie_germain` above.
+They are not proven prime: pass a part with the status unknown to `is_prime` or
+`factor`. A part of a large member can be wider than `is_prime` accepts, so
+check `part.value.bit_length()` against `maximum_big_integer_bits` first;
+above that width `is_prime` throws `std::length_error`. `factor` takes a part
+of any width, though it may leave it unresolved.
 
 ### Prime exponents of factorials and binomials
 

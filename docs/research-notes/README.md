@@ -102,19 +102,9 @@ current round of work.
 ### Factoring
 
 This is a later phase. The ideas below are recorded so they are not lost.
-Six of them are in the library: the cofactor shapes of
-[#86](https://github.com/gabrielmongefranco/prime-capacitor/issues/86), the
-divisor of
-[#87](https://github.com/gabrielmongefranco/prime-capacitor/issues/87), the
-certified order of
-[#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95), the
-factor sums of
-[#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96), the
-cube bound of
-[#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) and the
-Fermat stride of
-[#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99). The
-rest are unbuilt. The
+Several are in the library and the rest are unbuilt; the status column of the
+table below says which is which, issue by issue, and is the one place that
+count is kept. The
 [factoring research report](prime-factor-research.md) carries the detail. The
 project's existing [factoring guide](../factoring-and-proofs.md) and
 [factoring research page](../research-factoring.md) describe what the library
@@ -144,7 +134,7 @@ geometric ideas are closed, and the reasons are in
 | [#92](https://github.com/gabrielmongefranco/prime-capacitor/issues/92) | Choose the Williams p+1 seed order using known factor residue classes | medium | Measured, not built |
 | [#93](https://github.com/gabrielmongefranco/prime-capacitor/issues/93) | Construct Williams traces with a prescribed discriminant square class | low | Measured, not built |
 | [#94](https://github.com/gabrielmongefranco/prime-capacitor/issues/94) | Retry Pollard p−1 with additional bases when one base hits both factors | medium | In the library |
-| [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Compare split genus-two ECM with two ordinary elliptic curves at equal cost | low | Open |
+| [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Compare split genus-two ECM with two ordinary elliptic curves at equal cost | low | Derived only, not built |
 
 #### Certified common orders and structured numbers
 
@@ -153,37 +143,37 @@ geometric ideas are closed, and the reasons are in
 | [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) | Carry certified common orders to the remaining cofactors of a structured number | high | In the library (branch `feature/certified-common-orders`) |
 | [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) | Skip impossible factor sums in Fermat search using a certified common order | medium | In the library |
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Use a certified common order to prove or split residual cofactors below the cube bound | medium | In the library |
-| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Evaluate divisor enumeration in a certified residue class above the fourth-root threshold | low | Open |
+| [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Evaluate divisor enumeration in a certified residue class above the fourth-root threshold | low | Prototyped, not built |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Double the trial-factor stride for Fermat numbers with index at least two | high | In the library |
 | [#131](https://github.com/gabrielmongefranco/prime-capacitor/issues/131) | Double the trial-factor stride for any plus-one power of 2 whose exponent is a multiple of 4 | high | In the library |
-| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Split the cyclotomic family Φ₅(5u²) before expanding the full integer | medium | Open |
+| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Split the cyclotomic family Φ₅(5u²) before expanding the full integer | medium | Built, with one part of the ask left out: `split_aurifeuillean` reads an expanded `BigInteger`, because the library has no expression type to split before expansion. A second family, Φ₆ at three times a square, came with it. [Detail](open-questions-factoring.md). |
 
 #### Number field sieve selection
 
 | Issue | Idea | Priority | Status |
 |---|---|---|---|
-| [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Preserve a power formula for special number field sieve selection after removing factors | medium | Open |
-| [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Share the algebraic side of two special number field sieves for conjugate cofactors | low | Open |
+| [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Preserve a power formula for special number field sieve selection after removing factors | medium | Derived only, closed |
+| [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Share the algebraic side of two special number field sieves for conjugate cofactors | low | Derived only, not built |
 
 #### Certificates for a recovered factor
 
 | Issue | Idea | Priority | Status |
 |---|---|---|---|
-| [#104](https://github.com/gabrielmongefranco/prime-capacitor/issues/104) | Test a two-point elliptic certificate for proving a recovered prime factor | low | Open |
+| [#104](https://github.com/gabrielmongefranco/prime-capacitor/issues/104) | Test a two-point elliptic certificate for proving a recovered prime factor | low | Prototyped, not built |
 
 #### Analytic and geometric approaches
 
 | Issue | Idea | Priority | Status |
 |---|---|---|---|
-| [#105](https://github.com/gabrielmongefranco/prime-capacitor/issues/105) | Determine the cost of recovering a divisor from principal L-function boundary zeros | low | Open |
-| [#106](https://github.com/gabrielmongefranco/prime-capacitor/issues/106) | Test the precision required to factor a semiprime from a principal L-function residue | low | Open |
+| [#105](https://github.com/gabrielmongefranco/prime-capacitor/issues/105) | Determine the cost of recovering a divisor from principal L-function boundary zeros | low | Prototyped, not built |
+| [#106](https://github.com/gabrielmongefranco/prime-capacitor/issues/106) | Test the precision required to factor a semiprime from a principal L-function residue | low | Prototyped, not built |
 | [#107](https://github.com/gabrielmongefranco/prime-capacitor/issues/107) | Test factor extraction from the unit slice of a quadratic cone | low | Closed |
 | [#108](https://github.com/gabrielmongefranco/prime-capacitor/issues/108) | Evaluate exact lattice counts in the one-unit hyperbola shell | low | Closed |
-| [#109](https://github.com/gabrielmongefranco/prime-capacitor/issues/109) | Find factor pairs by certifying where two consecutive integer hulls differ | low | Open |
-| [#110](https://github.com/gabrielmongefranco/prime-capacitor/issues/110) | Recover a semiprime’s factor sum from a weighted three-dimensional lattice count | low | Open |
-| [#111](https://github.com/gabrielmongefranco/prime-capacitor/issues/111) | Choose rational slopes that minimize exact factor tests on a short interval | low | Open |
+| [#109](https://github.com/gabrielmongefranco/prime-capacitor/issues/109) | Find factor pairs by certifying where two consecutive integer hulls differ | low | Prototyped, not built |
+| [#110](https://github.com/gabrielmongefranco/prime-capacitor/issues/110) | Recover a semiprime’s factor sum from a weighted three-dimensional lattice count | low | Prototyped; cost derived only, not built |
+| [#111](https://github.com/gabrielmongefranco/prime-capacitor/issues/111) | Choose rational slopes that minimize exact factor tests on a short interval | low | Prototyped, not built |
 | [#112](https://github.com/gabrielmongefranco/prime-capacitor/issues/112) | Measure useful nontrivial square roots produced by a quadratic-form topograph walk | low | Closed |
-| [#113](https://github.com/gabrielmongefranco/prime-capacitor/issues/113) | Determine what restricted multidimensional Fourier sums can reveal beyond a GCD | low | Open |
+| [#113](https://github.com/gabrielmongefranco/prime-capacitor/issues/113) | Determine what restricted multidimensional Fourier sums can reveal beyond a GCD | low | Measured, closed |
 
 ### Conclusion
 
@@ -192,11 +182,13 @@ Counted as issues, twenty-four sit on the prime side. Seven are now in the
 library, four were measured and closed without a change, and thirteen are still
 open, each with its own section in
 [Open research questions on finding and proving primes](open-questions-primes.md).
-Twenty-eight factoring ideas are recorded for a later phase. Three of them are
-closed, three are now in the library, and the other twenty-two are open. The
-twenty-five that are not closed are described in
-[Open research questions on factoring](open-questions-factoring.md). To pick up
-any one of them, open its issue and read the section the table points to.
+Twenty-nine factoring ideas are recorded for a later phase; the status column of
+the factoring table above says which are in the library and which were closed
+by a decision. Most of them are described in
+[Open research questions on factoring](open-questions-factoring.md), which keeps
+the research result whether or not the issue is still open. To pick up any one
+of them, open its issue on GitHub for the current state and read the section the
+table points to.
 
 ### Additional resources
 
