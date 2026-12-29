@@ -154,7 +154,7 @@ geometric ideas are closed, and the reasons are in
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Evaluate divisor enumeration in a certified residue class above the fourth-root threshold | low | Prototyped, not built |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Double the trial-factor stride for Fermat numbers with index at least two | high | In the library |
 | [#131](https://github.com/gabrielmongefranco/prime-capacitor/issues/131) | Double the trial-factor stride for any plus-one power of 2 whose exponent is a multiple of 4 | high | In the library |
-| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Split the cyclotomic family Φ₅(5u²) before expanding the full integer | medium | Built |
+| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Split the cyclotomic family Φ₅(5u²) before expanding the full integer | medium | Built, with one part of the ask left out: `split_aurifeuillean` reads an expanded `BigInteger`, because the library has no expression type to split before expansion. A second family, Φ₆ at three times a square, came with it. [Detail](open-questions-factoring.md). |
 
 #### Number field sieve selection
 

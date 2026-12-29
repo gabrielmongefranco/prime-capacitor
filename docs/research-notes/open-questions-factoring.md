@@ -928,9 +928,13 @@ caller asked for.
 
 `src/structured-numbers.cpp` does contain a Sophie Germain split for `4y^4 + 1`, with
 a product recheck that throws on mismatch, so the issue's claim about the existing
-recognizer holds. A search of that file finds no cyclotomic family recognizer. The
-identity verification is written and passing; there is no library implementation and
-no cost comparison. Evidence: prototyped at the identity level.
+recognizer holds. When that paragraph was written, a search of that file found no
+cyclotomic family recognizer, and the identity verification was all that existed.
+It is now in the library as `split_aurifeuillean`, described below, for the
+expanded integer rather than for an expression. No cost comparison between
+expanding the parent and evaluating only the children was made, because without an
+expression type there is nothing to compare. Evidence: built for the expanded
+value, with the part of the issue about expressions not attempted.
 
 
 Built, as `split_aurifeuillean` in `src/structured-numbers.cpp`. One part of the
@@ -1371,7 +1375,7 @@ at all; several still need code or an outside tool that the project does not hav
 | [#97](https://github.com/gabrielmongefranco/prime-capacitor/issues/97) | Deciding a cofactor below the cube bound | In the library | None; it sits straight after the square bound that [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) added, which is the lower half of the same rule |
 | [#98](https://github.com/gabrielmongefranco/prime-capacitor/issues/98) | Listing divisors in a certified class | Prototyped | Not built: the ratio of logarithms reaches a quarter only for cofactors of about 24 bits. A lattice implementation, and [#96](https://github.com/gabrielmongefranco/prime-capacitor/issues/96) as baseline. [#95](https://github.com/gabrielmongefranco/prime-capacitor/issues/95) is in the library |
 | [#99](https://github.com/gabrielmongefranco/prime-capacitor/issues/99) | Doubling the trial stride for Fermat numbers | In the library | None |
-| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Splitting a cyclotomic family without expanding it | Built | None; shares the structured-number recognizer |
+| [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100) | Splitting a cyclotomic family without expanding it | Built, for an expanded value | None; shares the structured-number recognizer. The split itself is in the library as `split_aurifeuillean`, for both the fifth and sixth families, but it takes an expanded `BigInteger`: splitting before expansion would need an expression type the library does not have |
 | [#101](https://github.com/gabrielmongefranco/prime-capacitor/issues/101) | Keeping a power formula alongside the residual | Derived only | Closed: the premise needs a sieve the library has no equivalent of. An outside research sieve, and a place to hold the formula |
 | [#102](https://github.com/gabrielmongefranco/prime-capacitor/issues/102) | Sharing one algebraic side between two sieves | Derived only | Not built: needs a number field sieve the library does not have. [#100](https://github.com/gabrielmongefranco/prime-capacitor/issues/100), plus a sieve that can reuse one factor base |
 | [#103](https://github.com/gabrielmongefranco/prime-capacitor/issues/103) | Genus-two curves against two ordinary curves | Derived only | Not built: the published ratio covers the first stage only, while the schedule spends most of its time in the second. [#91](https://github.com/gabrielmongefranco/prime-capacitor/issues/91) for the control, plus genus-two arithmetic |
