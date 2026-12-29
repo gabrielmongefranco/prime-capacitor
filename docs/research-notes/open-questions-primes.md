@@ -751,10 +751,29 @@ only sound way to compare two programs, it is 3.95 times faster than the
 shipped square at 131,072 bits on a dense input, 585 microseconds against 148,
 and 8.60 times faster at 1,048,576, 13,376 against 1,555. The same ratios for
 this prototype are 1.78 and 4.13, so the published kernel is about twice as
-fast as this one at both widths, on this machine. The figure of 132.6 microseconds quoted in that review was taken on a
-faster processor and on a value with every bit set; this prototype costs 352 on
-that pattern as well as on a dense one, because its butterflies are branch-free,
-so the input pattern does not account for the difference. Splitting this
+fast as this one at both widths, on this machine.
+
+That rerun needs describing, because the harness published beside the kernel
+chooses a value with every bit set at every power-of-two width and so prints no
+dense row at any of the four. What ran here was the kernel alone: the review's
+`square.cpp` down to the end of its `Stock` structure, together with its
+`dense` helper, with the single `#include <gmpxx.h>` dropped, since only the
+oracle below those lines uses it. A driver timed `Transform<true>` the way the
+program above times its own, taking the library's own multiplication as the
+oracle and checking every result against it, with `dense(bits, bits * 130 + 7)`
+for the dense input and `2^bits - 1` for the all-ones one, eleven samples at
+each width and the median of those. It was built with
+`-std=c++17 -O3 -DNDEBUG -DPRIME_CAPACITOR_THREADS -march=native` against the
+static library and run under `taskset -c 2`. The clock is the review's own,
+thread CPU time, which is why the library column there is not the one in the
+table above; the ratios are taken within that single run.
+
+The figure of 132.6 microseconds quoted in that review was taken on another
+machine and on a value with every bit set. The second half of that is worth
+separating out: this prototype costs 352 on that pattern as well as on a dense
+one, because its butterflies are branch-free, so the input pattern does not
+account for the difference. How much of the remainder is the machine and how
+much is the kernel was not separated here. Splitting this
 program's kernel into its own translation unit, with no change to the code, ran
 the 131,071 recurrence in 38.4 seconds rather than 48.4. So the measured column
 here is one build of one implementation's number, not a bound in either
