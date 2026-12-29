@@ -548,20 +548,25 @@ existing exponent-based Mersenne reduction in `src/special-forms.cpp` is the
 piece this would reuse.
 
 This no longer waits on [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78)
-to be built, though the two remain linked. That issue has now been measured: an
-untuned exact transform loses to the shipped square at every width the library
-can hold, and at the public input limit it loses even against a transform five
-times faster. So an entry point could be built today on the square that is
-already there. What a faster transform would change is how far past the limit
-the entry point stays practical, which is why the two still belong together.
+to be built, though the two remain linked. An entry point could be built today
+on the square that is already there, and a faster square would change how long
+it takes rather than whether it works. The two still belong together because a
+transform is what makes the larger exponents bearable, not because one has to
+come first.
 
-What it would cost is now known too. A square at 1,048,576 bits takes 9.08
-milliseconds, so an exponent near a million needs about a million of them, which
-is two and a half hours on one core, strictly sequential. The widest value the
-library can hold is `big_integer_capacity_bits`, 2,097,152, so exponents up to
-about two million are within reach of the storage that exists; the ordinary
-input ceiling of 131,072 bits is the only thing in the way, which is exactly
-what this issue proposes to lift.
+What it would cost depends on which square is underneath, and the spread is
+wide enough that a single figure would mislead. The shipped square takes about
+13 milliseconds at 1,048,576 bits on the machine used below, so an exponent near
+a million needs about a million of them: roughly three and a half hours on one
+core, strictly sequential. The vector transform in the section on #78 does the
+same square in about 3 milliseconds on the same machine, which would be closer
+to an hour. Both are scenarios built from one square time and a round count,
+not timings of a run that was made, and neither includes the reduction each
+round needs. The widest value the library can hold is
+`big_integer_capacity_bits`, 2,097,152, so exponents up to about two million are
+within reach of the storage that exists; the ordinary input ceiling of 131,072
+bits is the only thing in the way, which is exactly what this issue proposes to
+lift.
 
 So the open question is no longer arithmetic but interface: whether the library
 should offer a call that runs for hours on one core, and what it reports when it
@@ -597,9 +602,10 @@ assume this and never state it.
 
 A fair comparison has to put transform setup, carry propagation and exact
 reconstruction inside the cost of one complete Lucas-Lehmer round rather than
-outside it. It should report setup cost, CPU for each complete round, scratch
-bytes, and the final residues for both a prime and a composite exponent, on
-identical dense states, paired with the same starting value and round count. The
+outside it. It should report setup cost separately from the cost of a round
+that reuses it, CPU for each complete round, and the final answers for both a
+prime and a composite exponent, on dense states rather than on a value whose
+bits are all set. The measurements below do all of that except scratch bytes. The
 GMP oracle already used for windows checks multiplication, subtraction of 2 and
 the ordinary remainder, so it can validate a transform path unchanged, in
 `experiment-evidence/05-mersenne/bench.cpp`. What decides whether a crossover
@@ -616,72 +622,137 @@ issue derives, implemented and in use for polynomial products. The missing piece
 is wiring an equivalent transform to integer squaring and measuring it, rather
 than inventing the reconstruction argument. The issue describes that file only as
 polynomial transform code for comparison, and no research page mentions the
-existing transform at all. Nothing blocks the measurement. Issue #77 is what
-would let any win be used above 131,072 bits.
+existing transform at all. Nothing blocked the measurement, and it has now been
+made twice. Issue #77 would let a win be used above 131,072 bits as well as at
+it.
 
-Measured, and the crossover is above everything the library can hold. The
-program is [transform-against-karatsuba.cpp](transform-against-karatsuba.cpp),
-which squares a dense value both ways and first checks that the two agree, so
-the timings are of a transform that is right. It uses two 31-bit transform
-primes with precomputed roots and Shoup multipliers, and 16-bit coefficients,
-which keeps every product coefficient below the pair's product. Taken on an
-Intel Xeon processor, built with GCC 13 at -O2.
+Measured twice, with two transforms, and the answer depends on which one.
 
-Both sides produce a whole integer. The transform's time includes the Chinese
-remainder step for every coefficient and the carry pass that follows it, not
-only the two convolutions, because the library's square returns a whole integer
-too and a comparison that left those out would be of different amounts of work.
-The program checks the rebuilt integer against the library's square before
-timing anything, over the same code path it then times.
+Both programs square a dense value both ways and check the rebuilt integer
+against the library's own square at every width they time, on every input they
+time, over the same code path they then time. Both stop with a non-zero exit
+code if any width disagrees. The runs below are on one Intel Xeon core at
+2.60 GHz, pinned, with GCC 13.3.
 
-| Width | Transform | The library's square | Transform cost |
-|---|---|---|---|
-| 131,072 bits | 2.40 ms | 0.33 ms | 7.27 times |
-| 262,144 bits | 4.92 ms | 1.03 ms | 4.78 times |
-| 524,288 bits | 10.63 ms | 3.07 ms | 3.46 times |
-| 1,048,576 bits | 22.08 ms | 9.38 ms | 2.35 times |
+Read each table against its own library column and not across the two. The two
+programs time the same library square at 131,072 bits and get 0.47 and 0.61
+milliseconds, because they do different things between timings and leave the
+caches in different states. Within one program the three columns are paired on
+the same input in the same loop, which is what the ratios rest on.
+
+#### An ordinary transform
+
+[transform-against-karatsuba.cpp](transform-against-karatsuba.cpp) is a plain
+radix-2 transform over two 31-bit primes, with precomputed roots and Shoup
+multipliers and 16-bit coefficients. Its time includes the Chinese remainder
+step for every coefficient and the carry pass that follows it, because the
+library's square returns a whole integer and a comparison that left those out
+would be of different amounts of work. Milliseconds for one square with the
+plan kept across squares, which is the figure a recurrence would see; building
+the plan afresh each time adds about 0.8 milliseconds at 131,072 bits and 6.7
+at a million:
+
+| Width | All ones | Dense | The library's square | Dense ratio |
+|---|---|---|---|---|
+| 131,072 bits | 2.24 | 3.75 | 0.47 | 7.9 |
+| 262,144 bits | 4.81 | 8.05 | 1.43 | 5.6 |
+| 524,288 bits | 10.36 | 16.80 | 4.30 | 3.9 |
+| 1,048,576 bits | 21.76 | 36.00 | 13.02 | 2.8 |
+
+The two input columns matter more than they look. An earlier run of this
+program used a value with every bit set, and that value is about 40 per cent
+cheaper for this transform than a dense random one of the same width, because
+the branches in its butterflies become predictable. A Lucas-Lehmer state is
+dense and random after the first few rounds, so the dense column is the one
+that describes the work. The all-ones column is kept because the earlier
+figures quoted in this project were taken on it.
 
 The library's square really is of the Karatsuba shape: dividing its time by the
-word count raised to 1.585 gives 1.86, 1.85, 1.91, 1.91 and 1.91 nanoseconds
-across those widths, which is flat. The transform's lead grows by about a factor
-of 1.4 for each doubling, so this implementation would draw level near 6 million
-bits.
+count of 64-bit words raised to 1.585 gives 2.65, 2.69, 2.70 and 2.72
+nanoseconds across those four widths, which is flat.
 
-That is above `big_integer_capacity_bits`, which is 2,097,152, so this
-transform loses at every width the library can represent, and at the public
-input limit of 131,072 bits it loses by a factor of 6.6.
+Taking the dense ratios alone, the lead shrinks by about a factor of 1.41 for
+each doubling, which would put this implementation level with the shipped
+square somewhere near eight million bits. That is a scenario, not a
+measurement: it extrapolates four points three doublings past the last of them,
+and four times past the widest value the library can hold.
 
-How far that carries depends on how well a transform is written, and the honest
-answer is: not as far as the paragraph above would suggest on its own. A
-transform built for speed, with a higher radix and vector instructions, is
-usually three to five times faster than this one. Dividing the measured ratios
-by that factor:
+#### A transform written for the processor
 
-| Width | As measured | Three times faster | Four times | Five times |
-|---|---|---|---|---|
-| 131,072 bits | 7.27 | 2.42 | 1.82 | 1.45 |
-| 262,144 bits | 4.78 | 1.59 | 1.19 | 0.96 |
-| 524,288 bits | 3.46 | 1.15 | 0.87 | 0.69 |
-| 1,048,576 bits | 2.35 | 0.78 | 0.59 | 0.47 |
+[ifma-square-and-recurrence.cpp](ifma-square-and-recurrence.cpp) is the same
+idea built for one instruction: the AVX-512 integer multiply-add on 52-bit
+lanes. It uses a single prime, q = 262131 * 2^32 + 1, which is below 2^50 and
+large enough that one prime recovers every coefficient of a square exactly at
+every width the library can hold. Products are reduced by Montgomery's method
+with R = 2^52, and residues are kept below 2q so that a butterfly costs one
+conditional subtraction rather than three. Median microseconds for one square
+on a dense input, on the same machine and the same core:
 
-A ratio below one means the transform wins. So a transform three times faster
-than this one would overtake the shipped square between 524,288 and 1,048,576
-bits, and one five times faster between 131,072 and 262,144. Only the figure at
-the public input limit survives whatever the implementation: even a fivefold
-transform is about half as fast again there, so for the inputs the library
-accepts today the shipped square is the right one.
+| Width | The library's square | Transform, plan built each time | Transform, plan kept |
+|---|---|---|---|
+| 131,072 bits | 627 | 765 | 352 |
+| 262,144 bits | 1,627 | 1,495 | 823 |
+| 524,288 bits | 4,592 | 3,019 | 1,706 |
+| 1,048,576 bits | 13,419 | 6,087 | 3,246 |
 
-Above that limit the question is open and turns on the implementation, which is
-the opposite of what a first reading of the measured column suggests. That also
-restores the pairing the issue asserts: a transform becomes interesting exactly
-in the range that [#77](https://github.com/gabrielmongefranco/prime-capacitor/issues/77)
-would open up, so the two belong together after all. Settling it needs a
-transform written for speed and measured, not this one.
+With the plan kept, which is what a recurrence does, this transform is 1.8
+times faster than the shipped square at 131,072 bits, the widest input the
+public interface accepts, and 4.1 times faster at 1,048,576. Built fresh for
+each square it loses at the public limit and draws level just above it. It is
+also far faster than the ordinary transform above. Comparing the two against
+each program's own library column, which is the only sound way to compare them,
+the ordinary one costs 7.9 times the shipped square at 131,072 bits on a dense
+input and this one costs 0.56 times, so the gap between the two transforms is
+about 14. That is the figure this project got wrong: an earlier version of this
+page assumed a tuned transform would be three to five times faster, divided the
+measured ratios by that, and concluded that no implementation could win at the
+public limit. The assumption was the whole basis of the conclusion, and it was
+low by a factor of three to five.
 
-The reconstruction question the issue raises does not arise here. Two transform
-primes of 31 bits cover every product coefficient exactly, checked against the
-library's own square at 1,024, 4,096 and 16,384 bits, so nothing is rounded and
-no floating-point bound is needed. Evidence: measured, not built.
+#### Whole recurrences
+
+A square is not a round, so the same program runs the whole Lucas-Lehmer
+recurrence both ways and compares the answers. Seconds on one core:
+
+| Exponent | Public primality test | Transform recurrence | Answer |
+|---|---|---|---|
+| 86,243 | 20.04 | 27.76 | Prime, both ways |
+| 131,071 | 61.65 | 48.38 | Composite, both ways |
+
+At 131,071, the public limit, the transform finishes the whole recurrence 1.27
+times faster. At 86,243 it loses, and the reason is padding rather than
+arithmetic: a state of 86,243 bits is 5,390 places of 16 bits, and the next
+power of two above twice that is 16,384, which is the same length the 131,071
+state uses. The transform does identical work for both exponents while the
+shipped square does less for the smaller one. A length that is not restricted
+to powers of two, or a cyclic transform that halves the length, would remove
+that; neither is in this prototype.
+
+Two limits on all of these numbers. The public primality test includes
+screening and wrapper work that the prototype does not, so the recurrence
+column is not a measured speedup of an integrated interface. And this
+prototype is itself not the fastest possible, and it is not even stable against
+its own build. An independent run on a Xeon Platinum 8573C reported 132.6
+microseconds for a kept-plan square at 131,072 bits, where this one takes 352.
+Splitting this program's kernel into its own translation unit, with no change
+to the code, ran the 131,071 recurrence in 38.4 seconds rather than 48.4. So
+the measured column here is one build of one implementation's number, not a
+bound in either direction.
+
+What this settles and what it does not. It settles that the shipped square is
+not the right one at every width the library accepts: on a processor with this
+instruction, a transform beats it at the public input limit, by about a factor
+of 1.8 on the square and 1.3 on a whole recurrence. It does not settle that
+such a path should ship. That needs a runtime check for the instruction, a
+scalar fallback, agreement with the existing path on a corpus rather than two
+exponents, and a decision about carrying a second squaring route for one
+processor family. Those are the questions the issue should now hold.
+
+The reconstruction question the issue raises does not arise for either
+program. Two 31-bit primes cover every product coefficient in the first, and
+one 50-bit prime covers them in the second, both checked against the library's
+own square at every width timed, so nothing is rounded and no floating-point
+bound is needed. Evidence: measured, not built.
 
 ### Issue #81: a deeper GCD presieve across a stream of candidates
 
@@ -689,80 +760,106 @@ Issue [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) ask
 whether removing candidates with a single greatest common divisor against a large
 product of small primes pays once the cost is spread over a whole stream of
 candidates. The documented conclusion covers one candidate at a time, at one
-candidate size and two product sizes, and it is negative.
+candidate size and one product size, and it is negative.
 
-The raw file holds a second, much cheaper tier that changes the conclusion.
-`experiment-evidence/06-miller-rabin/sieve-overhead.tsv` holds 60 rows, not one
-set: 30 at a product of 94,027 bits and 30 at 1,510,928 bits, all for 128-bit
-candidates. The shallow tier costs a median of 0.0256 milliseconds, with a
-minimum of 0.0198 and a maximum of 0.0568, which is roughly 5% of the 0.47
-millisecond proof rather than 83%. Only the deep tier is mentioned in the
-research page, so the documented conclusion rests on the worse of the two
-measurements.
+The raw file holds a second, much cheaper tier that the documented conclusion
+never mentions. `experiment-evidence/06-miller-rabin/sieve-overhead.tsv` holds
+60 rows, and they are three candidate widths by two product sizes by ten
+observations each. The two products are the two sieve bounds: every prime
+through 65,536, which is 94,027 bits, and every prime through 1,048,576, which
+is 1,510,928 bits. The research page quotes only the deeper of the two, so the
+documented conclusion rests on the worse of the two measurements.
 
-Measured against what a presieve would actually replace, at the widths where
-both sides have numbers, and it loses at every one of them.
+Medians by candidate width, in milliseconds, straight from that file:
 
-The shallow tier of `experiment-evidence/06-miller-rabin/sieve-overhead.tsv`
-holds medians by candidate width, not one figure: 0.022195 milliseconds at 128
-bits, 0.025405 at 256 and 0.035310 at 512, with no samples at 768. Those are the
-only presieve costs that can be used, and only at those three widths.
+| Width | Shallow product, 94,027 bits | Deep product, 1,510,928 bits |
+|---|---|---|
+| 128 bits | 0.022195 | 0.390413 |
+| 256 bits | 0.025405 | 0.367475 |
+| 512 bits | 0.035310 | 0.669143 |
 
-Against them stand two things measured here. A candidate that survives the sieve
-to 4,096 and is then rejected costs 0.0068 milliseconds at 128 bits, 0.0144 at
-256 and 0.0504 at 512. And a search reaches 7.0 such survivors at 128 bits, 10.1
-at 256 and 33.5 at 512, counted over twenty searches at each width.
+The 0.390 milliseconds quoted elsewhere in this project is the 128-bit deep
+median and is correct. An earlier version of this page said that figure matched
+nothing in the file; that was wrong, and came from pooling the deep rows across
+all three widths instead of reading the 128-bit ones.
 
-A deeper sieve would pay its own cost on every survivor and save the rejection
-of about two in five of them, since survival runs with the reciprocal of the
-logarithm of the sieve bound. That gives:
+Against those costs stand two things measured here. A candidate that survives
+the search's own screening to 4,096 and is then rejected costs 0.0068
+milliseconds at 128 bits, 0.0144 at 256 and 0.0504 at 512. And a search reaches
+7.0 such survivors at 128 bits, 10.1 at 256 and 33.5 at 512, counted over twenty
+searches at each width. A whole `next_prime` call takes about 1.07, 8.79 and
+132.0 milliseconds at those three widths.
 
-| Width | Survivors | Rejections saved | Presieve cost | Net | Share of the search |
-|---|---|---|---|---|---|
-| 128 bits | 7.0 | 0.019 ms | 0.155 ms | -0.136 ms | -12.7% |
-| 256 bits | 10.1 | 0.058 ms | 0.257 ms | -0.198 ms | -2.3% |
-| 512 bits | 33.5 | 0.675 ms | 1.183 ms | -0.508 ms | -0.4% |
+Each bound removes a different share of what is left. Survival through a sieve
+to bound B runs with the reciprocal of the logarithm of B, so among candidates
+that already survived 4,096, extending to 65,536 removes 24.86% and extending to
+1,048,576 removes 39.87%. Those two numbers are one minus the product of
+(1 - 1/p) over the primes each extension adds, and they must be paired with the
+cost of their own product. The earlier table paired the shallow cost with the
+deep yield, which flattered the shallow tier.
 
-So it is a loss at every width that has been measured, and worst where the
-headroom is largest. For the presieve to break even it would have to cost less
-than two fifths of the rejection it replaces, and at 512 bits, where it is
-closest, it costs 0.035 against a rejection of 0.050.
+Paired correctly, in milliseconds saved per search:
 
-The headroom explains why the loss shrinks rather than turning into a gain.
-Everything other than the proof of the answer is 24.0% of `next_prime` at 128
-bits, 6.1% at 192, 4.0% at 256, 1.3% at 512 and 1.4% at 768. The proof of the
-one number that turns out to be prime is the rest, and no screening change can
-reach it, so by 512 bits even a presieve that cost nothing could win only about
-one part in two hundred.
+| Width | Shallow saved | Shallow cost | Shallow net | Deep saved | Deep cost | Deep net |
+|---|---|---|---|---|---|---|
+| 128 bits | 0.012 | 0.155 | -0.144 | 0.019 | 2.733 | -2.714 |
+| 256 bits | 0.036 | 0.257 | -0.220 | 0.058 | 3.711 | -3.654 |
+| 512 bits | 0.420 | 1.183 | -0.763 | 0.673 | 22.416 | -21.743 |
 
-The batch case the issue actually asks about is bounded by the same table
-without needing its own measurement. Amortizing the product across a stream can
-only reduce the presieve column; it cannot raise the column of rejections
-saved. So the best a batch presieve could possibly do is the saving with a
-presieve that costs nothing at all, which is 0.019 milliseconds at 128 bits,
-0.058 at 256 and 0.675 at 512: **1.78%, 0.66% and 0.51%** of the searches those
-widths take. A presieve that was free, perfectly amortized and instant would
-still win under two per cent, and less as the numbers grow.
+As a share of the search that is -13.4%, -2.5% and -0.6% for the shallow bound
+and -253.6%, -41.6% and -16.5% for the deep one. So a presieve charged to every
+candidate loses at every width measured, and the deeper bound loses by an order
+of magnitude more. To break even the shallow tier would have to cost less than
+0.0017 milliseconds a candidate at 128 bits, 0.0036 at 256 and 0.0125 at 512;
+it costs 0.022, 0.025 and 0.035.
+
+The headroom explains why the loss shrinks as the numbers grow rather than
+turning into a gain. Everything other than the proof of the answer is 24.0% of
+`next_prime` at 128 bits, 6.1% at 192, 4.0% at 256, 1.3% at 512 and 1.4% at 768.
+The proof of the one number that turns out to be prime is the rest, and no
+screening change can reach it.
+
+That bounds the batch case the issue actually asks about, for this stream.
+Amortizing the product across a stream can only reduce the cost column; it
+cannot raise the column of what is saved. So the most a batch presieve could
+take out of these searches is the saving with a presieve that cost nothing at
+all:
+
+| Width | Shallow bound, free | Deep bound, free |
+|---|---|---|
+| 128 bits | 1.11% | 1.77% |
+| 256 bits | 0.41% | 0.66% |
+| 512 bits | 0.32% | 0.51% |
+
+Read that as a ceiling for this candidate stream and this machine, not as a
+general one. It is built from the survivor counts and rejection costs of
+ordinary `next_prime` calls at three widths. A different workload changes both:
+a stream with longer gaps reaches more survivors per answer, and a stream of
+fixed-size candidates with no proof at the end has no proof to be dwarfed by.
+An independent batch replay on another machine, charging for the product tree,
+the greatest common divisors and the remaining rejections, found the shallow
+bound a small win at 512 bits, worth 0.103% of search CPU in 15 paired blocks
+out of 15, and a loss at 128 and 256. That sits under the 0.32% ceiling above,
+which is the agreement one should expect.
 
 That also corrects a looser bound given earlier. Taking the screening share of
 a search, 24.0% at 128 bits, and removing two candidates in five from it
-suggests a ceiling near a tenth of a search, but that treats the whole
-non-proof share as rejections. It is not: at 128 bits the rejections measure
-0.048 milliseconds of the 0.26 that the non-proof share covers, the rest being
-the sieving itself. The free-presieve figures above are the real ceiling.
+suggests a ceiling near a tenth of a search, but that treats the whole non-proof
+share as rejections. It is not: at 128 bits the rejections measure 0.048
+milliseconds of the 0.26 that the non-proof share covers, the rest being the
+sieving itself.
 
-One thing is deliberately not claimed: there is no 768-bit presieve sample, so
-no net figure is given at that width.
+Two things are deliberately not claimed. There is no 768-bit presieve sample, so
+no net figure is given at that width. And none of this is a measurement of a
+batch implementation: the batch columns here are what the per-candidate
+measurements allow, and the one batch replay quoted above was run elsewhere.
+
 The shape of the result matches
 [#66](https://github.com/gabrielmongefranco/prime-capacitor/issues/66), screening
 candidates in parallel, which was closed for the same reason: the screening is
-not where the time goes. Evidence: measured, not built.
+not where the time goes. For an ordinary search the recommendation stands, which
+is to skip the presieve. Evidence: measured, not built.
 
-One quoted figure also does not reconcile. For the 1,510,928-bit
-product the file's 30 rows give a minimum of 0.313, a median of 0.469, a mean of
-0.493 and a maximum of 0.853 milliseconds. The quoted 0.390 milliseconds is none
-of these, and no page records how it was derived, so anyone writing this up
-should recompute it from the file or say which subset it summarizes.
 
 A presieve has two correctness traps. If `gcd(n, P_B)` equals `n`, the whole
 candidate is built from small primes and needs separate handling. If `n` is
@@ -805,9 +902,9 @@ reuse it rather than build one.
 | [#114](https://github.com/gabrielmongefranco/prime-capacitor/issues/114) | #63, which does not exist yet; #72 is already in the library and shows the exact-size contract works | Derived only |
 | [#74](https://github.com/gabrielmongefranco/prime-capacitor/issues/74) | #72, which is in the library | Measured for construction; the verification cache has never been measured |
 | [#75](https://github.com/gabrielmongefranco/prime-capacitor/issues/75) | #64, in the library; a checker prototype and a format version before shipping | Derived only; nothing measured for a general `q` |
-| [#77](https://github.com/gabrielmongefranco/prime-capacitor/issues/77) | #78 is what makes the larger sizes worth reaching | Measured for the arithmetic; speculative for the interface, which was never built |
-| [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78) | None to measure; #77 to use a win above 131,072 bits | Derived only; no transform was ever timed against the recurrence |
-| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | None; the sieve, the prime tables and `src/batch-gcd.cpp` are in the library | Measured for one candidate at a time only; the batch case is unmeasured |
+| [#77](https://github.com/gabrielmongefranco/prime-capacitor/issues/77) | None; #78 no longer has to come first | Measured for the arithmetic; the hours-per-exponent figures are scenarios from one square time, and the interface was never built |
+| [#78](https://github.com/gabrielmongefranco/prime-capacitor/issues/78) | None to measure; #77 to use a win above 131,072 bits | Measured on one processor family: two transforms timed against the shipped square at four widths and against two whole recurrences, all checked for agreement; nothing built into the library |
+| [#81](https://github.com/gabrielmongefranco/prime-capacitor/issues/81) | None; the sieve, the prime tables and `src/batch-gcd.cpp` are in the library | Measured for one candidate at a time, at three widths and both sieve bounds; the batch case here is a bound from those measurements, not a measurement |
 
 ### Conclusion
 
@@ -816,7 +913,10 @@ largest measured cost is polynomial powering in issue #70 and the hardest
 blocking piece of work is class polynomials inside the library in issue #68. Four
 concern prime generation, where the pieces exist in the library and what is
 missing is a generator layer. Three concern arithmetic and bounds, where the
-cheapest open measurement is the presieve in issue #81. To pick one up, open its
+two that have now been measured, the transform in issue #78 and the presieve in
+issue #81, both need a decision rather than another run: whether to carry a
+second squaring route for one processor family, and whether any real workload
+keeps enough candidates for a batch presieve to matter. To pick one up, open its
 issue, read the matching section above, and re-measure against the current
 library before trusting any figure that predates pull requests #117 to #122.
 
@@ -828,6 +928,8 @@ library before trusting any figure that predates pull requests #117 to #122.
 - [Second round of questions between the two studies](round-two.md)
 - [A smaller witness bound, written up but not used](smaller-witness-bound.md)
 - [Orders and power forms in factoring](factor-orders-and-power-forms.md)
+- [An ordinary transform against the shipped square](transform-against-karatsuba.cpp)
+- [A vector transform against the shipped square and the whole recurrence](ifma-square-and-recurrence.cpp)
 - [Certificate format](../certificate-format.md)
 - [What makes the library exact](../exact-library.md)
 - [Fast elliptic curve primality proving (Morain)](https://arxiv.org/abs/math/0502097)
